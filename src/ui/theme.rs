@@ -213,6 +213,18 @@ pub struct Theme {
 
     // Library Page Settings Section
     pub library_settings_section_title: Rgba,
+    pub settings_sidebar_bg: Rgba,
+    pub settings_sidebar_text: Rgba,
+    pub settings_sidebar_text_active: Rgba,
+    pub settings_sidebar_bg_active: Rgba,
+    pub settings_title: Rgba,
+    pub settings_text: Rgba,
+    pub settings_muted: Rgba,
+    pub settings_border: Rgba,
+    pub settings_control_bg: Rgba,
+    pub settings_control_hover: Rgba,
+    pub settings_accent: Rgba,
+    pub settings_destructive: Rgba,
 
     // Library Page Plugins Section
     pub library_plugins_section_title: Rgba,
@@ -480,6 +492,18 @@ impl Default for Theme {
             library_stats_table_meta: rgb(0x71717A),
             library_stats_row_hover: rgba(0xFFFFFF08),
             library_settings_section_title: rgb(0xFFFFFF),
+            settings_sidebar_bg: rgb(0x09090B),
+            settings_sidebar_text: rgb(0xA1A1AA),
+            settings_sidebar_text_active: rgb(0xFAFAFA),
+            settings_sidebar_bg_active: rgba(0xFFFFFF12),
+            settings_title: rgb(0xFAFAFA),
+            settings_text: rgba(0xFFFFFFE6),
+            settings_muted: rgb(0x71717A),
+            settings_border: rgba(0xFFFFFF14),
+            settings_control_bg: rgba(0xFFFFFF0A),
+            settings_control_hover: rgba(0xFFFFFF14),
+            settings_accent: rgb(0xFAFAFA),
+            settings_destructive: rgb(0xF87171),
             library_plugins_section_title: rgb(0xFFFFFF),
 
             library_tracks_section_title: rgb(0xFFFFFF),

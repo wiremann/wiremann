@@ -227,7 +227,7 @@ impl LibraryPage {
                 }
             }),
             plugins: cx.new(|_| PluginsSection),
-            settings: cx.new(|_| SettingsSection),
+            settings: cx.new(SettingsSection::new),
             stats: cx.new(|_| StatsSection {
                 scroll_handle: ScrollHandle::new(),
             }),
