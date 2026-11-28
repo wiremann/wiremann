@@ -529,7 +529,12 @@ pub(super) fn shortcut_row(
                         .hover(|style| style.bg(theme.settings_control_hover))
                         .on_click(move |_, _, cx| {
                             settings_for_record.update(cx, |settings, cx| {
-                                settings.recording_shortcut = !settings.recording_shortcut;
+                                settings.recording_shortcut =
+                                    if settings.recording_shortcut == Some(id) {
+                                        None
+                                    } else {
+                                        Some(id)
+                                    };
                                 cx.notify();
                             });
                         })

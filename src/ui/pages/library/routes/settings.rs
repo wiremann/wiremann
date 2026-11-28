@@ -145,7 +145,7 @@ pub struct SettingsSection {
     pub(super) text_size: Entity<SliderState>,
     pub(super) lyrics_sync: Entity<SliderState>,
     pub(super) search: String,
-    recording_shortcut: bool,
+    recording_shortcut: Option<&'static str>,
 }
 
 impl SettingsSection {
@@ -199,7 +199,7 @@ impl SettingsSection {
                     .default_value(80.0)
             }),
             search: String::new(),
-            recording_shortcut: false,
+            recording_shortcut: None,
         }
     }
 

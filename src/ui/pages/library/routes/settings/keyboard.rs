@@ -37,14 +37,14 @@ pub(super) fn render(
     let filtered = SHORTCUTS
         .iter()
         .filter(|(_, action, _, _)| action.to_lowercase().contains(&query))
-        .map(|(id, action, binding, conflict)| {
+        .map(|&(id, action, binding, conflict)| {
             shortcut_row(
                 id,
                 action,
                 binding,
-                *conflict,
+                conflict,
                 entity.clone(),
-                settings.recording_shortcut,
+                settings.recording_shortcut == Some(id),
                 theme,
             )
             .into_any_element()
