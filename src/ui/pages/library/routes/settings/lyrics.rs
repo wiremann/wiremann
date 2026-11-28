@@ -4,7 +4,7 @@ use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{action_row, group, placeholder_note, slider_row, toggle_row},
+    components::{action_row, checkbox_row, group, placeholder_note, slider_row, toggle_row},
 };
 
 pub(super) fn render(
@@ -31,7 +31,7 @@ pub(super) fn render(
                 )
                 .into_any_element(),
                 placeholder_note("Provider priority", theme).into_any_element(),
-                toggle_row(
+                checkbox_row(
                     "provider_youly",
                     "1 · YouLY",
                     "Preferred lyrics provider.",
@@ -40,7 +40,7 @@ pub(super) fn render(
                     theme,
                 )
                 .into_any_element(),
-                toggle_row(
+                checkbox_row(
                     "provider_lrclib",
                     "2 · LRCLIB",
                     "Secondary lyrics provider.",

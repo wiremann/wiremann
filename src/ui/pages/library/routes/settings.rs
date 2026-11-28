@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use gpui::{
     AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    Styled, Window, div, prelude::FluentBuilder,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
 };
 use wgpui_motion::prelude::MotionExt;
 
@@ -244,7 +244,7 @@ impl Render for SettingsSection {
                 let outgoing_generation = self.outgoing_generation;
                 let entity_for_exit = entity.clone();
                 category
-                    .page(self, entity, &theme, text_size, lyrics_sync)
+                    .page(self, entity.clone(), &theme, text_size, lyrics_sync)
                     .motion(ElementId::NamedInteger(
                         "settings_outgoing".into(),
                         outgoing_generation,
