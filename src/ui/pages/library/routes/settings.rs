@@ -15,11 +15,18 @@ use std::collections::HashMap;
 
 use gpui::{
     AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use wgpui_motion::prelude::MotionExt;
 
-use crate::ui::{animations::page_transition, components::slider::SliderState, theme::Theme};
+use crate::ui::{
+    animations::page_transition,
+    components::{
+        scrollbar::{RightPad, floating_scrollbar},
+        slider::SliderState,
+    },
+    theme::Theme,
+};
 
 use self::components::page_header;
 
@@ -119,6 +126,7 @@ impl SettingsCategory {
         theme: &Theme,
         text_size: f32,
         lyrics_sync: f32,
+        scroll_handle: ScrollHandle,
     ) -> gpui::Stateful<gpui::Div> {
         let header = page_header(self.title(), self.description(), theme);
         let content = match self {
@@ -136,17 +144,32 @@ impl SettingsCategory {
 
         div()
             .id(format!("settings_page_{}", self.key()))
+            .relative()
             .w_full()
             .h_full()
             .min_h_0()
-            .flex()
-            .flex_col()
-            .overflow_scroll()
-            .px_6()
-            .pt_8()
-            .pb_10()
-            .child(header)
-            .children(content)
+            .overflow_hidden()
+            .child(
+                div()
+                    .id(format!("settings_scroll_{}", self.key()))
+                    .w_full()
+                    .h_full()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_scroll()
+                    .track_scroll(&scroll_handle)
+                    .px_6()
+                    .pt_8()
+                    .pb_10()
+                    .child(header)
+                    .children(content),
+            )
+            .child(floating_scrollbar(
+                format!("settings_scrollbar_{}", self.key()),
+                scroll_handle,
+                RightPad::Pad,
+            ))
     }
 
     const fn description(self) -> &'static str {
@@ -176,6 +199,7 @@ pub struct SettingsSection {
     pub(super) lyrics_sync: Entity<SliderState>,
     pub(super) search: String,
     recording_shortcut: Option<&'static str>,
+    scroll_handles: [ScrollHandle; 10],
 }
 
 impl SettingsSection {
@@ -229,6 +253,7 @@ impl SettingsSection {
             }),
             search: String::new(),
             recording_shortcut: None,
+            scroll_handles: std::array::from_fn(|_| ScrollHandle::new()),
         }
     }
 
@@ -259,7 +284,15 @@ impl Render for SettingsSection {
                 -1.0
             }
         });
-        let incoming_page = selected.page(self, entity.clone(), &theme, text_size, lyrics_sync);
+        let scroll_handle = self.scroll_handles[selected.index()].clone();
+        let incoming_page = selected.page(
+            self,
+            entity.clone(),
+            &theme,
+            text_size,
+            lyrics_sync,
+            scroll_handle,
+        );
         let incoming = if reduce_motion || !is_transitioning {
             incoming_page.into_any_element()
         } else {

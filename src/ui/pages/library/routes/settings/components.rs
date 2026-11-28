@@ -44,7 +44,7 @@ pub(super) fn group(
     description: &'static str,
     _index: usize,
     rows: Vec<AnyElement>,
-    settings: &SettingsSection,
+    _settings: &SettingsSection,
     theme: &Theme,
 ) -> impl IntoElement {
     let group = div()
