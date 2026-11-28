@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use gpui::{
     AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use wgpui_motion::prelude::MotionExt;
 
@@ -81,6 +81,21 @@ impl SettingsCategory {
         }
     }
 
+    const fn index(self) -> usize {
+        match self {
+            Self::General => 0,
+            Self::Appearance => 1,
+            Self::Playback => 2,
+            Self::Audio => 3,
+            Self::Library => 4,
+            Self::Lyrics => 5,
+            Self::Artwork => 6,
+            Self::Privacy => 7,
+            Self::Keyboard => 8,
+            Self::Advanced => 9,
+        }
+    }
+
     fn page(
         self,
         settings: &SettingsSection,
@@ -138,7 +153,6 @@ pub struct SettingsSection {
     selected: SettingsCategory,
     outgoing: Option<SettingsCategory>,
     generation: u64,
-    outgoing_generation: u64,
     toggles: HashMap<&'static str, bool>,
     dropdown_values: HashMap<&'static str, usize>,
     open_dropdown: Option<&'static str>,
@@ -154,7 +168,6 @@ impl SettingsSection {
             selected: SettingsCategory::General,
             outgoing: None,
             generation: 0,
-            outgoing_generation: 0,
             toggles: HashMap::from([
                 ("resume_playback", true),
                 ("remember_window", true),
@@ -222,45 +235,37 @@ impl Render for SettingsSection {
         let lyrics_sync = self.lyrics_sync.read(cx).value();
         let reduce_motion = self.toggle("reduce_motion");
 
+        let is_transitioning = self.outgoing.is_some() && self.outgoing != Some(selected);
+        let direction = self.outgoing.map_or(0.0, |from| {
+            if selected.index() > from.index() {
+                1.0
+            } else {
+                -1.0
+            }
+        });
         let incoming_page = selected.page(self, entity.clone(), &theme, text_size, lyrics_sync);
-        let incoming = if reduce_motion {
+        let incoming = if reduce_motion || !is_transitioning {
             incoming_page.into_any_element()
         } else {
+            let entity_for_settle = entity.clone();
             incoming_page
                 .motion(ElementId::NamedInteger(
                     "settings_incoming".into(),
                     generation,
                 ))
                 .transition(page_transition())
-                .enter(|style| style.opacity(0.0))
-                .base(|style| style.opacity(1.0))
+                .enter(move |style| style.left(px(24.0 * direction)).opacity(0.0))
+                .base(|style| style.left(px(0.0)).opacity(1.0))
+                .on_settle(move |_, _, cx| {
+                    entity_for_settle.update(cx, |settings, cx| {
+                        if settings.generation == generation && settings.selected == selected {
+                            settings.outgoing = None;
+                            cx.notify();
+                        }
+                    });
+                })
                 .into_any_element()
         };
-
-        let outgoing = (!reduce_motion)
-            .then_some(self.outgoing)
-            .flatten()
-            .map(|category| {
-                let outgoing_generation = self.outgoing_generation;
-                let entity_for_exit = entity.clone();
-                category
-                    .page(self, entity.clone(), &theme, text_size, lyrics_sync)
-                    .motion(ElementId::NamedInteger(
-                        "settings_outgoing".into(),
-                        outgoing_generation,
-                    ))
-                    .transition(page_transition())
-                    .exit_when(true, |style| style.opacity(0.0))
-                    .on_exit_complete(move |_, _, cx| {
-                        entity_for_exit.update(cx, |settings, cx| {
-                            if settings.outgoing_generation == outgoing_generation {
-                                settings.outgoing = None;
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .into_any_element()
-            });
 
         div()
             .id("settings_page")
@@ -280,17 +285,6 @@ impl Render for SettingsSection {
                     .min_h_0()
                     .flex_1()
                     .overflow_hidden()
-                    .when_some(outgoing, |this, outgoing| {
-                        this.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .w_full()
-                                .h_full()
-                                .child(outgoing),
-                        )
-                    })
                     .child(incoming),
             )
     }

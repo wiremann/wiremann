@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px, rems,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px, relative, rems,
 };
 use wgpui_motion::prelude::{MotionExt, presets};
 
@@ -94,28 +94,43 @@ pub(super) fn setting_row(
         .py_3()
         .flex()
         .flex_col()
-        .gap_2()
         .child(
             div()
                 .w_full()
-                .min_w_0()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_4()
                 .child(
                     div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.settings_text)
-                        .child(title),
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.settings_text)
+                                .child(title),
+                        )
+                        .child(
+                            div()
+                                .pt_1()
+                                .text_xs()
+                                .text_color(theme.settings_muted)
+                                .child(description),
+                        ),
                 )
                 .child(
                     div()
-                        .pt_1()
-                        .text_xs()
-                        .text_color(theme.settings_muted)
-                        .child(description),
+                        .w(relative(0.45))
+                        .max_w(relative(0.45))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_end()
+                        .child(control),
                 ),
         )
-        .child(control)
-        .child(div().w_full().h(px(1.0)).bg(theme.settings_border))
+        .child(div().mt_3().w_full().h(px(1.0)).bg(theme.settings_border))
 }
 
 pub(super) fn toggle_row(
@@ -160,7 +175,7 @@ pub(super) fn toggle_row(
                 .size(px(16.0))
                 .rounded_full()
                 .bg(if value {
-                    theme.settings_control_bg
+                    theme.app_bg
                 } else {
                     theme.settings_muted
                 })
@@ -187,7 +202,7 @@ pub(super) fn dropdown_row(
     let control = div()
         .relative()
         .w_full()
-        .max_w(px(280.0))
+        .max_w(relative(1.0))
         .child(
             div()
                 .id(format!("settings_dropdown_{id}"))
@@ -198,7 +213,7 @@ pub(super) fn dropdown_row(
                 .rounded_md()
                 .border_1()
                 .border_color(theme.settings_border)
-                .bg(theme.settings_control_bg)
+                .bg(theme.library_sort_controls_bg)
                 .text_sm()
                 .text_color(theme.settings_text)
                 .cursor_pointer()
@@ -247,18 +262,23 @@ pub(super) fn dropdown_row(
                         div()
                             .id(format!("settings_dropdown_{id}_option_{index}"))
                             .w_full()
+                            .min_w(px(160.0))
                             .px_2()
                             .py_2()
                             .rounded_sm()
                             .text_sm()
                             .text_color(theme.settings_text)
                             .bg(if index == current {
-                                theme.settings_control_hover
+                                theme.library_sort_menu_item_bg_selected
                             } else {
                                 theme.library_sort_menu_bg
                             })
                             .cursor_pointer()
-                            .hover(|style| style.bg(theme.settings_control_hover))
+                            .hover(|style| {
+                                style
+                                    .bg(theme.library_sort_menu_item_bg_hover)
+                                    .text_color(theme.library_sort_menu_item_text_hover)
+                            })
                             .on_click(move |_, _, cx| {
                                 state.update(cx, |state, cx| {
                                     state.dropdown_values.insert(id, index);
@@ -330,7 +350,7 @@ pub(super) fn action_row(
     let button = div()
         .id(format!("settings_action_{id}"))
         .w_full()
-        .max_w(px(280.0))
+        .max_w(relative(1.0))
         .px_3()
         .py_2()
         .rounded_md()
@@ -368,7 +388,8 @@ pub(super) fn slider_row(
 ) -> impl IntoElement {
     let control = div()
         .w_full()
-        .max_w(px(360.0))
+        .w_full()
+        .max_w(relative(1.0))
         .flex()
         .flex_col()
         .gap_1()

@@ -15,7 +15,7 @@ pub(super) fn render(
 ) -> impl IntoElement {
     div()
         .id("settings_sidebar")
-        .w(px(150.0))
+        .w(px(220.0))
         .h_full()
         .flex_shrink_0()
         .flex()
@@ -65,8 +65,11 @@ pub(super) fn render(
                 .on_click(move |_, _, cx| {
                     entity.update(cx, |settings, cx| {
                         if settings.selected != category {
-                            settings.outgoing = Some(settings.selected);
-                            settings.outgoing_generation = settings.generation;
+                            settings.outgoing = if settings.toggle("reduce_motion") {
+                                None
+                            } else {
+                                Some(settings.selected)
+                            };
                             settings.selected = category;
                             settings.generation = settings.generation.wrapping_add(1);
                             cx.notify();

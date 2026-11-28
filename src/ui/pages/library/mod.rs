@@ -268,7 +268,8 @@ impl Render for LibraryPage {
 
         let sidebar_width = self.sidebar_width.read(cx).width();
         let sidebar_resizing = self.sidebar_width.read(cx).is_resizing();
-        let sidebar_collapsed = *self.sidebar_collapsed.read(cx);
+        let sidebar_collapsed = *self.sidebar_collapsed.read(cx)
+            || (section == LibraryRoutes::Settings && window.bounds().size.width < px(900.0));
 
         let section_el = match section {
             LibraryRoutes::Home => div().w_full().h_full().child(self.home.clone()),
