@@ -1,13 +1,12 @@
-use std::time::Duration;
-
 use gpui::{
     AnyElement, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px, relative, rems,
 };
-use wgpui_motion::prelude::{MotionExt, presets};
+use wgpui_motion::prelude::MotionExt;
 
 use crate::ui::{
-    animations::{page_transition, sidebar_transition},
+    animations::sidebar_transition,
+    components::icons::{Icons, icon},
     components::slider::{Slider, SliderState},
     theme::Theme,
 };
@@ -43,7 +42,7 @@ pub(super) fn group(
     id: &'static str,
     title: &'static str,
     description: &'static str,
-    index: usize,
+    _index: usize,
     rows: Vec<AnyElement>,
     settings: &SettingsSection,
     theme: &Theme,
@@ -69,16 +68,7 @@ pub(super) fn group(
         )
         .children(rows);
 
-    if settings.toggle("reduce_motion") {
-        group.into_any_element()
-    } else {
-        group
-            .motion(format!("settings_group_motion_{id}"))
-            .transition(page_transition().delay(presets::stagger(index, Duration::from_millis(40))))
-            .enter(|style| style.opacity(0.0).top(px(6.0)))
-            .base(|style| style.opacity(1.0).top(px(0.0)))
-            .into_any_element()
-    }
+    group
 }
 
 pub(super) fn setting_row(
@@ -200,7 +190,6 @@ pub(super) fn dropdown_row(
     let value = options.get(current).copied().unwrap_or("");
     let state_for_toggle = settings.clone();
     let control = div()
-        .relative()
         .w_full()
         .max_w(px(280.0))
         .child(
@@ -244,14 +233,13 @@ pub(super) fn dropdown_row(
             this.child(
                 div()
                     .id(format!("settings_dropdown_menu_{id}"))
-                    .absolute()
-                    .top(px(38.0))
-                    .left_0()
                     .w_full()
                     .max_h(px(220.0))
+                    .mt_1()
                     .p_1()
                     .flex()
                     .flex_col()
+                    .gap_y(px(2.0))
                     .rounded_md()
                     .border_1()
                     .border_color(theme.settings_border)
@@ -334,7 +322,9 @@ pub(super) fn checkbox_row(
         })
         .motion(format!("settings_checkbox_motion_{id}"))
         .transition(crate::ui::animations::sidebar_transition())
-        .child(if value { "✓" } else { "" });
+        .when(value, |this| {
+            this.child(icon(Icons::Check).size_4().text_color(theme.app_bg))
+        });
 
     setting_row(id, title, description, control, theme)
 }
@@ -349,8 +339,7 @@ pub(super) fn action_row(
 ) -> impl IntoElement {
     let button = div()
         .id(format!("settings_action_{id}"))
-        .w_full()
-        .max_w(px(280.0))
+        .w_auto()
         .px_3()
         .py_2()
         .rounded_md()

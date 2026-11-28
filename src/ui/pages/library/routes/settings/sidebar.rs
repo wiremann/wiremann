@@ -4,7 +4,7 @@ use gpui::{
 };
 use wgpui_motion::prelude::MotionExt;
 
-use crate::ui::{animations::sidebar_transition, theme::Theme};
+use crate::ui::{animations::sidebar_transition, components::icons::icon, theme::Theme};
 
 use super::{SettingsCategory, SettingsSection};
 
@@ -34,7 +34,7 @@ pub(super) fn render(
                 .w_full()
                 .min_w_0()
                 .px_2()
-                .py_2()
+                .py(px(10.0))
                 .rounded_md()
                 .cursor_pointer()
                 .text_sm()
@@ -53,7 +53,7 @@ pub(super) fn render(
                 } else {
                     theme.settings_sidebar_bg
                 })
-                .hover(|style| style.bg(theme.settings_control_hover))
+                .hover(|style| style.text_color(theme.settings_sidebar_text_active))
                 .on_click(move |_, _, cx| {
                     entity.update(cx, |settings, cx| {
                         if settings.selected != category {
@@ -70,6 +70,13 @@ pub(super) fn render(
                 })
                 .motion(format!("settings_category_{}", category.key()))
                 .transition(sidebar_transition())
-                .child(category.title())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(icon(category.icon()).size_4())
+                        .child(category.title()),
+                )
         }))
 }

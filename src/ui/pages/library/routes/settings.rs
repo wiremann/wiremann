@@ -38,6 +38,22 @@ pub(super) enum SettingsCategory {
 }
 
 impl SettingsCategory {
+    const fn icon(self) -> crate::ui::components::icons::Icons {
+        use crate::ui::components::icons::Icons;
+        match self {
+            Self::General => Icons::SettingsGeneral,
+            Self::Appearance => Icons::SettingsAppearance,
+            Self::Playback => Icons::SettingsPlayback,
+            Self::Audio => Icons::SettingsAudio,
+            Self::Library => Icons::SettingsLibrary,
+            Self::Lyrics => Icons::SettingsLyrics,
+            Self::Artwork => Icons::SettingsArtwork,
+            Self::Privacy => Icons::SettingsPrivacy,
+            Self::Keyboard => Icons::SettingsKeyboard,
+            Self::Advanced => Icons::SettingsAdvanced,
+        }
+    }
+
     const ALL: [Self; 10] = [
         Self::General,
         Self::Appearance,
