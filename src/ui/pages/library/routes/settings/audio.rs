@@ -31,10 +31,12 @@ pub(super) fn render(
                     ],
                     entity,
                     settings.dropdown("output_device"),
+                    settings.open_dropdown == Some("output_device"),
                     theme,
                 )
                 .into_any_element(),
             ],
+            settings,
             theme,
         )
         .into_any_element(),

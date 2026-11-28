@@ -14,10 +14,10 @@ mod sidebar;
 use std::collections::HashMap;
 
 use gpui::{
-    Context, ElementId, Entity, FontWeight, IntoElement, ParentElement, Render, Styled, Window,
-    div, px,
+    AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Render,
+    Styled, Window, div, prelude::FluentBuilder,
 };
-use wgpui_motion::prelude::{MotionExt, presets};
+use wgpui_motion::prelude::MotionExt;
 
 use crate::ui::{animations::page_transition, components::slider::SliderState, theme::Theme};
 
@@ -88,7 +88,7 @@ impl SettingsCategory {
         theme: &Theme,
         text_size: f32,
         lyrics_sync: f32,
-    ) -> gpui::AnyElement {
+    ) -> gpui::Stateful<gpui::Div> {
         let header = page_header(self.title(), self.description(), theme);
         let content = match self {
             Self::General => general::render(settings, entity, theme),
@@ -106,6 +106,7 @@ impl SettingsCategory {
         div()
             .id(format!("settings_page_{}", self.key()))
             .w_full()
+            .h_full()
             .min_h_0()
             .flex()
             .flex_col()
@@ -115,7 +116,6 @@ impl SettingsCategory {
             .pb_10()
             .child(header)
             .children(content)
-            .into_any_element()
     }
 
     const fn description(self) -> &'static str {
@@ -220,38 +220,47 @@ impl Render for SettingsSection {
         let generation = self.generation;
         let text_size = self.text_size.read(cx).value();
         let lyrics_sync = self.lyrics_sync.read(cx).value();
+        let reduce_motion = self.toggle("reduce_motion");
 
-        let incoming = selected
-            .page(self, entity.clone(), &theme, text_size, lyrics_sync)
-            .motion(ElementId::NamedInteger(
-                "settings_incoming".into(),
-                generation,
-            ))
-            .transition(page_transition())
-            .enter(|style| style.opacity(0.0))
-            .base(|style| style.opacity(1.0));
-
-        let outgoing = self.outgoing.map(|category| {
-            let outgoing_generation = self.outgoing_generation;
-            let entity_for_exit = entity.clone();
-            category
-                .page(self, entity, &theme, text_size, lyrics_sync)
+        let incoming_page = selected.page(self, entity.clone(), &theme, text_size, lyrics_sync);
+        let incoming = if reduce_motion {
+            incoming_page.into_any_element()
+        } else {
+            incoming_page
                 .motion(ElementId::NamedInteger(
-                    "settings_outgoing".into(),
-                    outgoing_generation,
+                    "settings_incoming".into(),
+                    generation,
                 ))
                 .transition(page_transition())
-                .exit_when(true, |style| style.opacity(0.0))
-                .on_exit_complete(move |_, _, cx| {
-                    entity_for_exit.update(cx, |settings, cx| {
-                        if settings.outgoing_generation == outgoing_generation {
-                            settings.outgoing = None;
-                            cx.notify();
-                        }
-                    });
-                })
+                .enter(|style| style.opacity(0.0))
+                .base(|style| style.opacity(1.0))
                 .into_any_element()
-        });
+        };
+
+        let outgoing = (!reduce_motion)
+            .then_some(self.outgoing)
+            .flatten()
+            .map(|category| {
+                let outgoing_generation = self.outgoing_generation;
+                let entity_for_exit = entity.clone();
+                category
+                    .page(self, entity, &theme, text_size, lyrics_sync)
+                    .motion(ElementId::NamedInteger(
+                        "settings_outgoing".into(),
+                        outgoing_generation,
+                    ))
+                    .transition(page_transition())
+                    .exit_when(true, |style| style.opacity(0.0))
+                    .on_exit_complete(move |_, _, cx| {
+                        entity_for_exit.update(cx, |settings, cx| {
+                            if settings.outgoing_generation == outgoing_generation {
+                                settings.outgoing = None;
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .into_any_element()
+            });
 
         div()
             .id("settings_page")

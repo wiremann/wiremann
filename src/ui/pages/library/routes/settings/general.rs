@@ -26,6 +26,7 @@ pub(super) fn render(
                     &["Player", "Library Home"],
                     entity.clone(),
                     settings.dropdown("startup_location"),
+                    settings.open_dropdown == Some("startup_location"),
                     theme,
                 )
                 .into_any_element(),
@@ -39,6 +40,7 @@ pub(super) fn render(
                 )
                 .into_any_element(),
             ],
+            settings,
             theme,
         )
         .into_any_element(),
@@ -67,6 +69,7 @@ pub(super) fn render(
                 )
                 .into_any_element(),
             ],
+            settings,
             theme,
         )
         .into_any_element(),

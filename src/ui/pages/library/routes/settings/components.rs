@@ -1,13 +1,13 @@
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px, rems,
+    AnyElement, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px, rems,
 };
 use wgpui_motion::prelude::{MotionExt, presets};
 
 use crate::ui::{
-    animations::page_transition,
+    animations::{page_transition, sidebar_transition},
     components::slider::{Slider, SliderState},
     theme::Theme,
 };
@@ -45,16 +45,13 @@ pub(super) fn group(
     description: &'static str,
     index: usize,
     rows: Vec<AnyElement>,
+    settings: &SettingsSection,
     theme: &Theme,
 ) -> impl IntoElement {
-    div()
+    let group = div()
         .id(format!("settings_group_{id}"))
         .w_full()
         .pb_5()
-        .motion(format!("settings_group_motion_{id}"))
-        .transition(page_transition().delay(presets::stagger(index, Duration::from_millis(40))))
-        .enter(|style| style.opacity(0.0).top(px(6.0)))
-        .base(|style| style.opacity(1.0).top(px(0.0)))
         .child(
             div()
                 .pb_2()
@@ -70,7 +67,18 @@ pub(super) fn group(
                 .text_color(theme.settings_muted)
                 .child(description),
         )
-        .children(rows)
+        .children(rows);
+
+    if settings.toggle("reduce_motion") {
+        group.into_any_element()
+    } else {
+        group
+            .motion(format!("settings_group_motion_{id}"))
+            .transition(page_transition().delay(presets::stagger(index, Duration::from_millis(40))))
+            .enter(|style| style.opacity(0.0).top(px(6.0)))
+            .base(|style| style.opacity(1.0).top(px(0.0)))
+            .into_any_element()
+    }
 }
 
 pub(super) fn setting_row(
@@ -79,7 +87,7 @@ pub(super) fn setting_row(
     description: &'static str,
     control: impl IntoElement,
     theme: &Theme,
-) -> gpui::Div {
+) -> impl IntoElement {
     div()
         .id(format!("setting_row_{id}"))
         .w_full()
@@ -117,7 +125,7 @@ pub(super) fn toggle_row(
     settings: Entity<SettingsSection>,
     value: bool,
     theme: &Theme,
-) -> gpui::Div {
+) -> impl IntoElement {
     let control = div()
         .id(format!("settings_toggle_{id}"))
         .relative()
@@ -136,11 +144,14 @@ pub(super) fn toggle_row(
             settings.update(cx, |state, cx| {
                 let enabled = state.toggles.entry(id).or_insert(value);
                 *enabled = !*enabled;
+                if id == "reduce_motion" && *enabled {
+                    state.outgoing = None;
+                }
                 cx.notify();
             });
         })
         .motion(format!("settings_toggle_track_{id}"))
-        .transition(crate::ui::animations::sidebar_transition())
+        .transition(sidebar_transition())
         .child(
             div()
                 .absolute()
@@ -154,7 +165,7 @@ pub(super) fn toggle_row(
                     theme.settings_muted
                 })
                 .motion(format!("settings_toggle_thumb_{id}"))
-                .transition(crate::ui::animations::sidebar_transition()),
+                .transition(sidebar_transition()),
         );
 
     setting_row(id, title, description, control, theme)
@@ -167,9 +178,9 @@ pub(super) fn dropdown_row(
     options: &'static [&'static str],
     settings: Entity<SettingsSection>,
     selected: usize,
+    opened: bool,
     theme: &Theme,
-) -> gpui::Div {
-    let opened = settings.open_dropdown == Some(id);
+) -> impl IntoElement {
     let current = selected.min(options.len().saturating_sub(1));
     let value = options.get(current).copied().unwrap_or("");
     let state_for_toggle = settings.clone();
@@ -202,6 +213,8 @@ pub(super) fn dropdown_row(
                         cx.notify();
                     });
                 })
+                .motion(format!("settings_dropdown_button_motion_{id}"))
+                .transition(sidebar_transition())
                 .child(value)
                 .child(
                     div()
@@ -253,6 +266,8 @@ pub(super) fn dropdown_row(
                                     cx.notify();
                                 });
                             })
+                            .motion(format!("settings_dropdown_option_motion_{id}_{index}"))
+                            .transition(sidebar_transition())
                             .child(*option)
                     })),
             )
@@ -268,7 +283,7 @@ pub(super) fn checkbox_row(
     settings: Entity<SettingsSection>,
     value: bool,
     theme: &Theme,
-) -> gpui::Div {
+) -> impl IntoElement {
     let control = div()
         .id(format!("settings_checkbox_{id}"))
         .size(px(20.0))
@@ -311,7 +326,7 @@ pub(super) fn action_row(
     label: &'static str,
     destructive: bool,
     theme: &Theme,
-) -> gpui::Div {
+) -> impl IntoElement {
     let button = div()
         .id(format!("settings_action_{id}"))
         .w_full()
@@ -334,8 +349,10 @@ pub(super) fn action_row(
         .bg(theme.settings_control_bg)
         .cursor_pointer()
         .hover(|style| style.bg(theme.settings_control_hover))
-        .while_pressed(|style| style.opacity(0.72))
         .on_click(|_, _, _| {})
+        .motion(format!("settings_action_motion_{id}"))
+        .transition(sidebar_transition())
+        .while_pressed(|style| style.opacity(0.72))
         .child(label);
 
     setting_row(id, title, description, button, theme)
@@ -348,7 +365,7 @@ pub(super) fn slider_row(
     slider: &Entity<SliderState>,
     value: String,
     theme: &Theme,
-) -> gpui::Div {
+) -> impl IntoElement {
     let control = div()
         .w_full()
         .max_w(px(360.0))
@@ -359,21 +376,16 @@ pub(super) fn slider_row(
             div()
                 .w_full()
                 .flex()
-                .items_center()
-                .gap_3()
-                .child(
-                    Slider::new(slider, format!("settings_slider_{id}"), 4.0)
-                        .bg(theme.settings_control_bg)
-                        .text_color(theme.settings_accent),
-                )
-                .child(
-                    div()
-                        .w(px(64.0))
-                        .text_right()
-                        .text_xs()
-                        .text_color(theme.settings_muted)
-                        .child(value),
-                ),
+                .justify_end()
+                .text_xs()
+                .text_color(theme.settings_muted)
+                .child(value),
+        )
+        .child(
+            Slider::new(slider, format!("settings_slider_{id}"), 4.0)
+                .w_full()
+                .bg(theme.settings_control_bg)
+                .text_color(theme.settings_accent),
         );
 
     setting_row(id, title, description, control, theme)

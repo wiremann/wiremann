@@ -36,7 +36,7 @@ pub(super) fn render(
     let query = settings.search.to_lowercase();
     let filtered = SHORTCUTS
         .iter()
-        .filter(|(_, action, _)| action.to_lowercase().contains(&query))
+        .filter(|(_, action, _, _)| action.to_lowercase().contains(&query))
         .map(|(id, action, binding, conflict)| {
             shortcut_row(
                 id,
@@ -74,7 +74,7 @@ pub(super) fn render(
     if !query.is_empty()
         && !SHORTCUTS
             .iter()
-            .any(|(_, action, _)| action.to_lowercase().contains(&query))
+            .any(|(_, action, _, _)| action.to_lowercase().contains(&query))
     {
         rows.push(
             div()
@@ -93,6 +93,7 @@ pub(super) fn render(
             "Search and review the current bindings.",
             0,
             rows,
+            settings,
             theme,
         )
         .into_any_element(),

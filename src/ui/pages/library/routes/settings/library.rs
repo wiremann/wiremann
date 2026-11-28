@@ -38,6 +38,7 @@ pub(super) fn render(
                 )
                 .into_any_element(),
             ],
+            settings,
             theme,
         )
         .into_any_element(),
@@ -93,6 +94,7 @@ pub(super) fn render(
                 )
                 .into_any_element(),
             ],
+            settings,
             theme,
         )
         .into_any_element(),

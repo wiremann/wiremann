@@ -27,6 +27,7 @@ pub(super) fn render(
                     &["Dark", "Light", "System"],
                     entity.clone(),
                     settings.dropdown("theme"),
+                    settings.open_dropdown == Some("theme"),
                     theme,
                 )
                 .into_any_element(),
@@ -40,6 +41,7 @@ pub(super) fn render(
                 )
                 .into_any_element(),
             ],
+            settings,
             theme,
         )
         .into_any_element(),
@@ -77,6 +79,7 @@ pub(super) fn render(
                 )
                 .into_any_element(),
             ],
+            settings,
             theme,
         )
         .into_any_element(),

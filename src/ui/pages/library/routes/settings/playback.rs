@@ -26,10 +26,12 @@ pub(super) fn render(
                     &["5 seconds", "10 seconds", "15 seconds", "30 seconds"],
                     entity,
                     settings.dropdown("seek_amount"),
+                    settings.open_dropdown == Some("seek_amount"),
                     theme,
                 )
                 .into_any_element(),
             ],
+            settings,
             theme,
         )
         .into_any_element(),

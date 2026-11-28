@@ -26,10 +26,12 @@ pub(super) fn render(
                     &["64 MB", "128 MB", "256 MB", "512 MB", "1 GB"],
                     entity.clone(),
                     settings.dropdown("image_cache"),
+                    settings.open_dropdown == Some("image_cache"),
                     theme,
                 )
                 .into_any_element(),
             ],
+            settings,
             theme,
         )
         .into_any_element(),
@@ -58,6 +60,7 @@ pub(super) fn render(
                 )
                 .into_any_element(),
             ],
+            settings,
             theme,
         )
         .into_any_element(),
@@ -86,6 +89,7 @@ pub(super) fn render(
                 )
                 .into_any_element(),
             ],
+            settings,
             theme,
         )
         .into_any_element(),
