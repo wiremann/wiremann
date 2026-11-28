@@ -197,6 +197,7 @@ pub(super) fn dropdown_row(
         .child(
             div()
                 .id(format!("settings_dropdown_{id}"))
+                .relative()
                 .w_full()
                 .min_w_0()
                 .px_3()
@@ -223,12 +224,11 @@ pub(super) fn dropdown_row(
                 .transition(sidebar_transition())
                 .child(value)
                 .child(
-                    div()
-                        .absolute()
-                        .right(px(10.0))
-                        .top(px(7.0))
-                        .text_color(theme.settings_muted)
-                        .child("⌄"),
+                    div().absolute().right(px(10.0)).top(px(7.0)).child(
+                        icon(Icons::ChevronDown)
+                            .size_4()
+                            .text_color(theme.settings_muted),
+                    ),
                 ),
         )
         .when(opened, |this| {
