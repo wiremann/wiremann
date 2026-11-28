@@ -190,7 +190,9 @@ impl SettingsCategory {
 
 pub struct SettingsSection {
     selected: SettingsCategory,
-    outgoing: Option<SettingsCategory>,
+    settled_category: SettingsCategory,
+    previous_category: SettingsCategory,
+    target_category: SettingsCategory,
     generation: u64,
     toggles: HashMap<&'static str, bool>,
     dropdown_values: HashMap<&'static str, usize>,
@@ -206,7 +208,9 @@ impl SettingsSection {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
             selected: SettingsCategory::General,
-            outgoing: None,
+            settled_category: SettingsCategory::General,
+            previous_category: SettingsCategory::General,
+            target_category: SettingsCategory::General,
             generation: 0,
             toggles: HashMap::from([
                 ("resume_playback", true),
@@ -276,14 +280,11 @@ impl Render for SettingsSection {
         let lyrics_sync = self.lyrics_sync.read(cx).value();
         let reduce_motion = self.toggle("reduce_motion");
 
-        let is_transitioning = self.outgoing.is_some() && self.outgoing != Some(selected);
-        let direction = self.outgoing.map_or(0.0, |from| {
-            if selected.index() > from.index() {
-                1.0
-            } else {
-                -1.0
-            }
-        });
+        let is_transitioning = self.target_category != self.settled_category
+            || self.previous_category != self.target_category;
+        let direction = (self.target_category.index() as i32
+            - self.previous_category.index() as i32)
+            .signum() as f32;
         let scroll_handle = self.scroll_handles[selected.index()].clone();
         let incoming_page = selected.page(
             self,
@@ -307,8 +308,12 @@ impl Render for SettingsSection {
                 .base(|style| style.left(px(0.0)).opacity(1.0))
                 .on_settle(move |_, _, cx| {
                     entity_for_settle.update(cx, |settings, cx| {
-                        if settings.generation == generation && settings.selected == selected {
-                            settings.outgoing = None;
+                        if settings.generation == generation
+                            && settings.selected == selected
+                            && settings.target_category == selected
+                        {
+                            settings.settled_category = selected;
+                            settings.previous_category = selected;
                             cx.notify();
                         }
                     });

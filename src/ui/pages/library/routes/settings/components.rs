@@ -150,7 +150,9 @@ pub(super) fn toggle_row(
                 let enabled = state.toggles.entry(id).or_insert(value);
                 *enabled = !*enabled;
                 if id == "reduce_motion" && *enabled {
-                    state.outgoing = None;
+                    state.settled_category = state.selected;
+                    state.previous_category = state.selected;
+                    state.target_category = state.selected;
                 }
                 cx.notify();
             });

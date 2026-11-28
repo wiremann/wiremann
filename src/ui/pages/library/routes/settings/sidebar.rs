@@ -57,13 +57,16 @@ pub(super) fn render(
                 .on_click(move |_, _, cx| {
                     entity.update(cx, |settings, cx| {
                         if settings.selected != category {
-                            settings.outgoing = if settings.toggle("reduce_motion") {
-                                None
-                            } else {
-                                Some(settings.selected)
-                            };
                             settings.selected = category;
                             settings.generation = settings.generation.wrapping_add(1);
+                            if settings.toggle("reduce_motion") {
+                                settings.settled_category = category;
+                                settings.previous_category = category;
+                                settings.target_category = category;
+                            } else {
+                                settings.previous_category = settings.target_category;
+                                settings.target_category = category;
+                            }
                             cx.notify();
                         }
                     });
