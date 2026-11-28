@@ -11,11 +11,12 @@ use super::{SettingsCategory, SettingsSection};
 pub(super) fn render(
     settings: Entity<SettingsSection>,
     selected: SettingsCategory,
+    width: f32,
     theme: &Theme,
 ) -> impl IntoElement {
     div()
         .id("settings_sidebar")
-        .w(px(220.0))
+        .w(px(width))
         .h_full()
         .flex_shrink_0()
         .flex()
@@ -24,16 +25,7 @@ pub(super) fn render(
         .border_color(theme.settings_border)
         .bg(theme.settings_sidebar_bg)
         .px_3()
-        .pt_7()
-        .child(
-            div()
-                .px_2()
-                .pb_4()
-                .text_lg()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.settings_title)
-                .child("Settings"),
-        )
+        .pt_5()
         .children(SettingsCategory::ALL.into_iter().map(|category| {
             let active = category == selected;
             let entity = settings.clone();

@@ -226,7 +226,7 @@ impl SettingsSection {
 }
 
 impl Render for SettingsSection {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<Theme>();
         let entity = cx.entity();
         let selected = self.selected;
@@ -275,7 +275,16 @@ impl Render for SettingsSection {
             .min_h_0()
             .flex()
             .text_color(theme.settings_text)
-            .child(sidebar::render(entity.clone(), selected, &theme))
+            .child(sidebar::render(
+                entity.clone(),
+                selected,
+                if window.bounds().size.width < px(620.0) {
+                    180.0
+                } else {
+                    220.0
+                },
+                &theme,
+            ))
             .child(
                 div()
                     .relative()
