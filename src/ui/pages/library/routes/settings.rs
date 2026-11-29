@@ -11,7 +11,7 @@ mod playback;
 mod privacy;
 mod sidebar;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
     AppContext, Bounds, Context, ElementId, Entity, InteractiveElement, IntoElement, IsZero,
@@ -20,12 +20,15 @@ use gpui::{
 };
 use wgpui_motion::prelude::MotionExt;
 
+use crate::settings::{
+    AudioFileType, LyricsProvider, Settings, SettingsStore, StartupDestination, ThemePreference,
+};
 use crate::ui::{
     animations::page_transition,
     components::{
         bounds_observer::observe_bounds,
         scrollbar::{RightPad, floating_scrollbar},
-        slider::SliderState,
+        slider::{SliderEvent, SliderState},
     },
     theme::Theme,
 };
@@ -283,6 +286,7 @@ pub struct SettingsSection {
     dropdown_bounds: Option<Bounds<Pixels>>,
     page_bounds: Option<Bounds<Pixels>>,
     smooth_scroll: [SmoothScrollState; 10],
+    preferences: Settings,
     pub(super) text_size: Entity<SliderState>,
     pub(super) lyrics_sync: Entity<SliderState>,
     pub(super) search: String,
@@ -292,58 +296,147 @@ pub struct SettingsSection {
 
 impl SettingsSection {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let preferences = cx.global::<SettingsStore>().settings.clone();
+        let text_size = cx.new(|_| {
+            SliderState::new()
+                .min(75.0)
+                .max(150.0)
+                .step(1.0)
+                .default_value(f32::from(preferences.appearance.text_size_percent))
+        });
+        let lyrics_sync = cx.new(|_| {
+            SliderState::new()
+                .min(-500.0)
+                .max(500.0)
+                .step(10.0)
+                .default_value(f32::from(preferences.lyrics.sync_adjustment_ms))
+        });
+        cx.subscribe(&text_size, |settings, _, event: &SliderEvent, cx| {
+            let SliderEvent::Change(value) = event;
+            settings.preferences.appearance.text_size_percent = value.round() as u16;
+            settings.persist_preferences(cx);
+            cx.notify();
+        })
+        .detach();
+        cx.subscribe(&lyrics_sync, |settings, _, event: &SliderEvent, cx| {
+            let SliderEvent::Change(value) = event;
+            settings.preferences.lyrics.sync_adjustment_ms = value.round() as i16;
+            settings.persist_preferences(cx);
+            cx.notify();
+        })
+        .detach();
+        let toggles = HashMap::from([
+            ("resume_playback", preferences.general.resume_playback),
+            (
+                "remember_window",
+                preferences.general.remember_window_size_and_position,
+            ),
+            ("remember_layout", preferences.general.remember_layout),
+            ("system_media", preferences.general.system_media_integration),
+            (
+                "album_art_colors",
+                preferences.appearance.use_album_art_colors,
+            ),
+            ("reduce_motion", preferences.appearance.reduce_motion),
+            ("high_contrast", preferences.appearance.high_contrast),
+            (
+                "remember_sorting",
+                preferences.library.remember_sorting_choices,
+            ),
+            ("fetch_lyrics", preferences.lyrics.fetch_online),
+            (
+                "provider_youly",
+                provider_enabled(&preferences, LyricsProvider::Youly),
+            ),
+            (
+                "provider_lrclib",
+                provider_enabled(&preferences, LyricsProvider::Lrclib),
+            ),
+            ("fetch_artwork", preferences.artwork.fetch_online),
+            ("online_lookups", preferences.privacy.allow_online_lookups),
+            (
+                "listening_statistics",
+                preferences.privacy.collect_listening_statistics,
+            ),
+            (
+                "scan_mp3",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::Mp3),
+            ),
+            (
+                "scan_flac",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::Flac),
+            ),
+            (
+                "scan_wav",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::Wav),
+            ),
+            (
+                "scan_m4a",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::M4a),
+            ),
+            (
+                "scan_ogg",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::Ogg),
+            ),
+        ]);
+        let dropdown_values = HashMap::from([
+            (
+                "startup_location",
+                usize::from(
+                    preferences.general.startup_destination == StartupDestination::LibraryHome,
+                ),
+            ),
+            (
+                "theme",
+                match preferences.appearance.theme {
+                    ThemePreference::Dark => 0,
+                    ThemePreference::Light => 1,
+                    ThemePreference::System => 2,
+                },
+            ),
+            (
+                "seek_amount",
+                seek_amount_index(preferences.playback.seek_amount_seconds),
+            ),
+            (
+                "output_device",
+                output_device_index(preferences.audio.output_device_id.as_deref()),
+            ),
+            (
+                "image_cache",
+                cache_capacity_index(preferences.advanced.image_cache_capacity_mb),
+            ),
+        ]);
         Self {
             selected: SettingsCategory::General,
             settled_category: SettingsCategory::General,
             previous_category: SettingsCategory::General,
             target_category: SettingsCategory::General,
             generation: 0,
-            toggles: HashMap::from([
-                ("resume_playback", true),
-                ("remember_window", true),
-                ("remember_layout", true),
-                ("album_art_colors", false),
-                ("reduce_motion", false),
-                ("high_contrast", false),
-                ("remember_sorting", true),
-                ("fetch_lyrics", true),
-                ("provider_youly", true),
-                ("provider_lrclib", true),
-                ("fetch_artwork", true),
-                ("online_lookups", true),
-                ("listening_statistics", false),
-                ("system_media", true),
-                ("scan_mp3", true),
-                ("scan_flac", true),
-                ("scan_wav", true),
-                ("scan_m4a", true),
-                ("scan_ogg", true),
-            ]),
-            dropdown_values: HashMap::from([
-                ("startup_location", 0),
-                ("theme", 0),
-                ("seek_amount", 1),
-                ("output_device", 0),
-                ("image_cache", 2),
-            ]),
+            toggles,
+            dropdown_values,
             open_dropdown: None,
             dropdown_bounds: None,
             page_bounds: None,
             smooth_scroll: std::array::from_fn(|_| SmoothScrollState::default()),
-            text_size: cx.new(|_| {
-                SliderState::new()
-                    .min(75.0)
-                    .max(150.0)
-                    .step(1.0)
-                    .default_value(100.0)
-            }),
-            lyrics_sync: cx.new(|_| {
-                SliderState::new()
-                    .min(-500.0)
-                    .max(500.0)
-                    .step(10.0)
-                    .default_value(80.0)
-            }),
+            preferences,
+            text_size,
+            lyrics_sync,
             search: String::new(),
             recording_shortcut: None,
             scroll_handles: std::array::from_fn(|_| ScrollHandle::new()),
@@ -372,6 +465,160 @@ impl SettingsSection {
 
     pub(super) fn dropdown(&self, key: &'static str) -> usize {
         self.dropdown_values.get(key).copied().unwrap_or(0)
+    }
+
+    pub(super) fn set_dropdown_value(&mut self, key: &'static str, value: usize) {
+        self.dropdown_values.insert(key, value);
+        if key == "output_device" {
+            self.preferences.audio.output_device_id = match value {
+                1 => Some("builtin-speakers".to_string()),
+                2 => Some("usb-audio-device".to_string()),
+                3 => Some("bluetooth-headphones".to_string()),
+                _ => None,
+            };
+        }
+    }
+
+    pub(super) fn persist_preferences(&mut self, cx: &mut Context<Self>) {
+        let toggles = self.toggles.clone();
+        let dropdown_values = self.dropdown_values.clone();
+        let toggle = |key| toggles.get(key).copied().unwrap_or(false);
+        let dropdown = |key| dropdown_values.get(key).copied().unwrap_or(0);
+
+        self.preferences.general.resume_playback = toggle("resume_playback");
+        self.preferences.general.remember_window_size_and_position = toggle("remember_window");
+        self.preferences.general.remember_layout = toggle("remember_layout");
+        self.preferences.general.system_media_integration = toggle("system_media");
+        self.preferences.appearance.use_album_art_colors = toggle("album_art_colors");
+        self.preferences.appearance.reduce_motion = toggle("reduce_motion");
+        self.preferences.appearance.high_contrast = toggle("high_contrast");
+        self.preferences.library.remember_sorting_choices = toggle("remember_sorting");
+        self.preferences.lyrics.fetch_online = toggle("fetch_lyrics");
+        set_provider_enabled(
+            &mut self.preferences,
+            LyricsProvider::Youly,
+            toggle("provider_youly"),
+        );
+        set_provider_enabled(
+            &mut self.preferences,
+            LyricsProvider::Lrclib,
+            toggle("provider_lrclib"),
+        );
+        self.preferences.artwork.fetch_online = toggle("fetch_artwork");
+        self.preferences.privacy.allow_online_lookups = toggle("online_lookups");
+        self.preferences.privacy.collect_listening_statistics = toggle("listening_statistics");
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::Mp3,
+            toggle("scan_mp3"),
+        );
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::Flac,
+            toggle("scan_flac"),
+        );
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::Wav,
+            toggle("scan_wav"),
+        );
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::M4a,
+            toggle("scan_m4a"),
+        );
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::Ogg,
+            toggle("scan_ogg"),
+        );
+        self.preferences.general.startup_destination = if dropdown("startup_location") == 0 {
+            StartupDestination::Player
+        } else {
+            StartupDestination::LibraryHome
+        };
+        self.preferences.appearance.theme = match dropdown("theme") {
+            1 => ThemePreference::Light,
+            2 => ThemePreference::System,
+            _ => ThemePreference::Dark,
+        };
+        self.preferences.playback.seek_amount_seconds =
+            [5, 10, 15, 30][dropdown("seek_amount").min(3)];
+        self.preferences.advanced.image_cache_capacity_mb =
+            [64, 128, 256, 512, 1024][dropdown("image_cache").min(4)];
+
+        let store = cx.global_mut::<SettingsStore>();
+        store.settings = self.preferences.clone();
+        if let Err(error) = store.save() {
+            tracing::error!(path = %store.path().display(), %error, "failed to save settings");
+        }
+    }
+}
+
+fn provider_enabled(settings: &Settings, provider: LyricsProvider) -> bool {
+    settings
+        .lyrics
+        .providers
+        .iter()
+        .find(|preference| preference.provider == provider)
+        .map_or(true, |preference| preference.enabled)
+}
+
+fn set_provider_enabled(settings: &mut Settings, provider: LyricsProvider, enabled: bool) {
+    if let Some(preference) = settings
+        .lyrics
+        .providers
+        .iter_mut()
+        .find(|preference| preference.provider == provider)
+    {
+        preference.enabled = enabled;
+    } else {
+        settings
+            .lyrics
+            .providers
+            .push(crate::settings::LyricsProviderPreference { provider, enabled });
+    }
+}
+
+fn set_file_type(
+    file_types: &mut BTreeSet<AudioFileType>,
+    file_type: AudioFileType,
+    enabled: bool,
+) {
+    if enabled {
+        file_types.insert(file_type);
+    } else {
+        file_types.remove(&file_type);
+    }
+}
+
+const fn seek_amount_index(seconds: u16) -> usize {
+    match seconds {
+        5 => 0,
+        10 => 1,
+        15 => 2,
+        30 => 3,
+        _ => 1,
+    }
+}
+
+fn output_device_index(device_id: Option<&str>) -> usize {
+    match device_id {
+        Some("builtin-speakers") => 1,
+        Some("usb-audio-device") => 2,
+        Some("bluetooth-headphones") => 3,
+        _ => 0,
+    }
+}
+
+const fn cache_capacity_index(megabytes: u16) -> usize {
+    match megabytes {
+        64 => 0,
+        128 => 1,
+        256 => 2,
+        512 => 3,
+        1024 => 4,
+        _ => 2,
     }
 }
 

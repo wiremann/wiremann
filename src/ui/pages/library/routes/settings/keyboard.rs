@@ -4,7 +4,7 @@ use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{action_row, group, search_input, shortcut_row},
+    components::{action_row_with_click, group, search_input, shortcut_row},
 };
 
 const SHORTCUTS: &[(&str, &str, &str, bool)] = &[
@@ -37,7 +37,14 @@ pub(super) fn render(
     let filtered = SHORTCUTS
         .iter()
         .filter(|(_, action, _, _)| action.to_lowercase().contains(&query))
-        .map(|&(id, action, binding, conflict)| {
+        .map(|&(id, action, default_binding, conflict)| {
+            let binding = settings
+                .preferences
+                .keyboard
+                .binding_overrides
+                .get(id)
+                .map(|bindings| bindings.join(", "))
+                .unwrap_or_else(|| default_binding.to_string());
             shortcut_row(
                 id,
                 action,
@@ -53,13 +60,23 @@ pub(super) fn render(
 
     let mut rows = vec![
         search_input(entity.clone(), &settings.search, theme).into_any_element(),
-        action_row(
+        action_row_with_click(
             "restore_shortcut_defaults",
             "Shortcut bindings",
             "Restore the displayed placeholder bindings.",
             "Restore defaults",
             false,
             theme,
+            {
+                let entity = entity.clone();
+                move |_, _, cx| {
+                    entity.update(cx, |settings, cx| {
+                        settings.preferences.keyboard.binding_overrides.clear();
+                        settings.persist_preferences(cx);
+                        cx.notify();
+                    });
+                }
+            },
         )
         .into_any_element(),
         div()

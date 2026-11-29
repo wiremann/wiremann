@@ -17,6 +17,8 @@ pub enum SettingsError {
     Io(#[from] std::io::Error),
     #[error("failed to parse settings RON: {0}")]
     Ron(#[from] ron::de::SpannedError),
+    #[error("failed to serialize settings RON: {0}")]
+    Serialize(#[from] ron::Error),
     #[error("settings file uses unsupported schema version {0}")]
     UnsupportedVersion(u32),
 }
@@ -272,14 +274,15 @@ impl SettingsStore {
         if settings.schema_version < SETTINGS_SCHEMA_VERSION {
             settings.schema_version = SETTINGS_SCHEMA_VERSION;
         }
+        settings.validate();
 
         Ok(Self { settings, path })
     }
 
     pub fn save(&mut self) -> Result<(), SettingsError> {
         self.settings.schema_version = SETTINGS_SCHEMA_VERSION;
-        let data = ron::ser::to_string_pretty(&self.settings, ron::ser::PrettyConfig::default())
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        self.settings.validate();
+        let data = ron::ser::to_string_pretty(&self.settings, ron::ser::PrettyConfig::default())?;
         let temporary_path = self.path.with_extension("ron.tmp");
 
         {
@@ -297,11 +300,40 @@ impl SettingsStore {
     }
 }
 
+impl Settings {
+    fn validate(&mut self) {
+        self.appearance.text_size_percent = self.appearance.text_size_percent.clamp(75, 150);
+        self.playback.seek_amount_seconds = match self.playback.seek_amount_seconds {
+            5 | 10 | 15 | 30 => self.playback.seek_amount_seconds,
+            _ => PlaybackSettings::default().seek_amount_seconds,
+        };
+        self.lyrics.sync_adjustment_ms = self.lyrics.sync_adjustment_ms.clamp(-500, 500);
+        if !matches!(
+            self.advanced.image_cache_capacity_mb,
+            64 | 128 | 256 | 512 | 1024
+        ) {
+            self.advanced.image_cache_capacity_mb =
+                AdvancedSettings::default().image_cache_capacity_mb;
+        }
+    }
+}
+
 impl Global for SettingsStore {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temporary_settings_path() -> PathBuf {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "wiremann-settings-{}-{timestamp}.ron",
+            std::process::id()
+        ))
+    }
 
     #[test]
     fn settings_round_trip_through_ron() {
@@ -315,5 +347,35 @@ mod tests {
     fn missing_fields_use_current_defaults() {
         let decoded: Settings = ron::from_str("(schema_version: 1)").unwrap();
         assert_eq!(decoded, Settings::default());
+    }
+
+    #[test]
+    fn settings_store_persists_updates_atomically() {
+        let path = temporary_settings_path();
+        let mut store = SettingsStore {
+            settings: Settings::default(),
+            path: path.clone(),
+        };
+        store.settings.general.resume_playback = false;
+
+        store.save().unwrap();
+        let loaded = SettingsStore::load(&path).unwrap();
+
+        assert_eq!(loaded.settings, store.settings);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn settings_store_rejects_future_versions_without_overwriting_them() {
+        let path = temporary_settings_path();
+        let contents = "(schema_version: 2)";
+        fs::write(&path, contents).unwrap();
+
+        assert!(matches!(
+            SettingsStore::load(&path),
+            Err(SettingsError::UnsupportedVersion(2))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), contents);
+        fs::remove_file(path).unwrap();
     }
 }

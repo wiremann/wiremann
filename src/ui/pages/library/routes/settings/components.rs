@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, Bounds, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
-    StatefulInteractiveElement, Styled, div, px, relative, rems,
+    AnyElement, App, Bounds, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Pixels, StatefulInteractiveElement, Styled, Window, div, px, relative, rems,
 };
 use wgpui_motion::prelude::MotionExt;
 
@@ -155,6 +155,7 @@ pub(super) fn toggle_row(
                     state.previous_category = state.selected;
                     state.target_category = state.selected;
                 }
+                state.persist_preferences(cx);
                 cx.notify();
             });
         })
@@ -313,8 +314,9 @@ pub(super) fn dropdown_menu(
                 })
                 .on_click(move |_, _, cx| {
                     state.update(cx, |state, cx| {
-                        state.dropdown_values.insert(id, index);
+                        state.set_dropdown_value(id, index);
                         state.open_dropdown = None;
+                        state.persist_preferences(cx);
                         cx.notify();
                     });
                 })
@@ -357,6 +359,7 @@ pub(super) fn checkbox_row(
             settings.update(cx, |state, cx| {
                 let enabled = state.toggles.entry(id).or_insert(value);
                 *enabled = !*enabled;
+                state.persist_preferences(cx);
                 cx.notify();
             });
         })
@@ -376,6 +379,26 @@ pub(super) fn action_row(
     label: &'static str,
     destructive: bool,
     theme: &Theme,
+) -> impl IntoElement {
+    action_row_with_click(
+        id,
+        title,
+        description,
+        label,
+        destructive,
+        theme,
+        |_, _, _| {},
+    )
+}
+
+pub(super) fn action_row_with_click(
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    label: &'static str,
+    destructive: bool,
+    theme: &Theme,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let button = div()
         .id(format!("settings_action_{id}"))
@@ -398,7 +421,7 @@ pub(super) fn action_row(
         .bg(theme.settings_control_bg)
         .cursor_pointer()
         .hover(|style| style.bg(theme.settings_control_hover))
-        .on_click(|_, _, _| {})
+        .on_click(on_click)
         .motion(format!("settings_action_motion_{id}"))
         .transition(sidebar_transition())
         .while_pressed(|style| style.opacity(0.72))
@@ -500,13 +523,14 @@ pub(super) fn search_input(
 pub(super) fn shortcut_row(
     id: &'static str,
     action: &'static str,
-    binding: &'static str,
+    binding: String,
     conflict: bool,
     settings: Entity<SettingsSection>,
     recording: bool,
     theme: &Theme,
 ) -> impl IntoElement {
     let settings_for_record = settings.clone();
+    let settings_for_keystroke = settings.clone();
     div()
         .id(format!("settings_shortcut_row_{id}"))
         .w_full()
@@ -576,6 +600,7 @@ pub(super) fn shortcut_row(
                         .text_xs()
                         .text_color(theme.settings_text)
                         .cursor_pointer()
+                        .tab_index(0)
                         .hover(|style| style.bg(theme.settings_control_hover))
                         .on_click(move |_, _, cx| {
                             settings_for_record.update(cx, |settings, cx| {
@@ -587,6 +612,33 @@ pub(super) fn shortcut_row(
                                     };
                                 cx.notify();
                             });
+                        })
+                        .on_key_down(move |event, _, cx| {
+                            if event.is_held {
+                                return;
+                            }
+
+                            let key = event.keystroke.to_string();
+                            let recorded = settings_for_keystroke.update(cx, |settings, cx| {
+                                let Some(action) = settings.recording_shortcut.take() else {
+                                    return false;
+                                };
+                                if event.keystroke.key.eq_ignore_ascii_case("escape") {
+                                    cx.notify();
+                                    return true;
+                                }
+                                settings
+                                    .preferences
+                                    .keyboard
+                                    .binding_overrides
+                                    .insert(action.to_string(), vec![key]);
+                                settings.persist_preferences(cx);
+                                cx.notify();
+                                true
+                            });
+                            if recorded {
+                                cx.stop_propagation();
+                            }
                         })
                         .child(if recording {
                             "Press a key…"
