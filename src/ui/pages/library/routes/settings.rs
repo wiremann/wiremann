@@ -14,21 +14,23 @@ mod sidebar;
 use std::collections::HashMap;
 
 use gpui::{
-    AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px,
+    AppContext, Bounds, Context, ElementId, Entity, InteractiveElement, IntoElement, IsZero,
+    ParentElement, Pixels, Render, ScrollHandle, SmoothScrollState, StatefulInteractiveElement,
+    Styled, Window, div, point, px,
 };
 use wgpui_motion::prelude::MotionExt;
 
 use crate::ui::{
     animations::page_transition,
     components::{
+        bounds_observer::observe_bounds,
         scrollbar::{RightPad, floating_scrollbar},
         slider::SliderState,
     },
     theme::Theme,
 };
 
-use self::components::page_header;
+use self::components::{dropdown_menu, page_header};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SettingsCategory {
@@ -83,7 +85,7 @@ impl SettingsCategory {
             Self::Library => "Library",
             Self::Lyrics => "Lyrics",
             Self::Artwork => "Artwork",
-            Self::Privacy => "Privacy & Integration",
+            Self::Privacy => "Privacy",
             Self::Keyboard => "Keyboard",
             Self::Advanced => "Advanced",
         }
@@ -130,19 +132,41 @@ impl SettingsCategory {
     ) -> gpui::Stateful<gpui::Div> {
         let header = page_header(self.title(), self.description(), theme);
         let content = match self {
-            Self::General => general::render(settings, entity, theme),
-            Self::Appearance => appearance::render(settings, entity, text_size, theme),
-            Self::Playback => playback::render(settings, entity, theme),
-            Self::Audio => audio::render(settings, entity, theme),
-            Self::Library => library::render(settings, entity, theme),
-            Self::Lyrics => lyrics::render(settings, entity, lyrics_sync, theme),
-            Self::Artwork => artwork::render(settings, entity, theme),
-            Self::Privacy => privacy::render(settings, entity, theme),
-            Self::Keyboard => keyboard::render(settings, entity, theme),
-            Self::Advanced => advanced::render(settings, entity, theme),
+            Self::General => general::render(settings, entity.clone(), theme),
+            Self::Appearance => appearance::render(settings, entity.clone(), text_size, theme),
+            Self::Playback => playback::render(settings, entity.clone(), theme),
+            Self::Audio => audio::render(settings, entity.clone(), theme),
+            Self::Library => library::render(settings, entity.clone(), theme),
+            Self::Lyrics => lyrics::render(settings, entity.clone(), lyrics_sync, theme),
+            Self::Artwork => artwork::render(settings, entity.clone(), theme),
+            Self::Privacy => privacy::render(settings, entity.clone(), theme),
+            Self::Keyboard => keyboard::render(settings, entity.clone(), theme),
+            Self::Advanced => advanced::render(settings, entity.clone(), theme),
         };
 
-        div()
+        let dropdown = settings.open_dropdown.and_then(|id| {
+            let options = SettingsSection::dropdown_options(id)?;
+            let anchor = settings.dropdown_bounds?;
+            let page = settings.page_bounds?;
+            Some(
+                dropdown_menu(
+                    id,
+                    options,
+                    entity.clone(),
+                    settings.dropdown(id),
+                    anchor,
+                    page,
+                    theme,
+                )
+                .into_any_element(),
+            )
+        });
+
+        let page_entity = entity.clone();
+        let scroll_entity = entity.clone();
+        let scroll_for_wheel = scroll_handle.clone();
+        let category_index = self.index();
+        let root = div()
             .id(format!("settings_page_{}", self.key()))
             .relative()
             .w_full()
@@ -159,9 +183,50 @@ impl SettingsCategory {
                     .flex_col()
                     .overflow_scroll()
                     .track_scroll(&scroll_handle)
+                    .on_scroll_wheel(move |event, window, cx| {
+                        let delta = event.delta.pixel_delta(window.line_height()).y;
+                        if delta.is_zero() {
+                            return;
+                        }
+
+                        let offset = scroll_for_wheel.offset().y;
+                        let max_offset = scroll_for_wheel.max_offset().height;
+                        let (start_animation, moved) = scroll_entity.update(cx, |state, cx| {
+                            let smooth = &mut state.smooth_scroll[category_index];
+                            let already_animating = smooth.animating;
+                            let target_base = if smooth.animating {
+                                smooth.target_offset
+                            } else {
+                                offset
+                            };
+                            let target = (target_base + delta).clamp(-max_offset, px(0.0));
+                            if target == target_base {
+                                return (false, false);
+                            }
+                            if !smooth.animating {
+                                smooth.visual_offset = offset;
+                            }
+                            smooth.set_target(target);
+                            cx.notify();
+                            (!already_animating, true)
+                        });
+
+                        if moved {
+                            cx.stop_propagation();
+                            if start_animation {
+                                window.request_animation_frame();
+                                advance_settings_scroll(
+                                    scroll_entity.clone(),
+                                    scroll_for_wheel.clone(),
+                                    category_index,
+                                    window,
+                                );
+                            }
+                        }
+                    })
                     .px_6()
                     .pt_8()
-                    .pb_10()
+                    .pb(px(120.0))
                     .child(header)
                     .children(content),
             )
@@ -170,6 +235,24 @@ impl SettingsCategory {
                 scroll_handle,
                 RightPad::Pad,
             ))
+            .child(observe_bounds(
+                format!("settings_page_bounds_{}", self.key()),
+                div().absolute().inset_0(),
+                move |bounds, _, cx| {
+                    page_entity.update(cx, |state, cx| {
+                        if state.page_bounds != Some(bounds) {
+                            state.page_bounds = Some(bounds);
+                            cx.notify();
+                        }
+                    });
+                },
+            ));
+
+        if let Some(dropdown) = dropdown {
+            root.child(dropdown)
+        } else {
+            root
+        }
     }
 
     const fn description(self) -> &'static str {
@@ -181,7 +264,7 @@ impl SettingsCategory {
             Self::Library => "Manage library display and supported files.",
             Self::Lyrics => "Configure lyrics sources and synchronization.",
             Self::Artwork => "Configure online artwork lookup.",
-            Self::Privacy => "Control online services and system integration.",
+            Self::Privacy => "Control online services and optional listening data.",
             Self::Keyboard => "Review and customize keyboard shortcuts.",
             Self::Advanced => "Performance, diagnostics, and cache controls.",
         }
@@ -197,6 +280,9 @@ pub struct SettingsSection {
     toggles: HashMap<&'static str, bool>,
     dropdown_values: HashMap<&'static str, usize>,
     open_dropdown: Option<&'static str>,
+    dropdown_bounds: Option<Bounds<Pixels>>,
+    page_bounds: Option<Bounds<Pixels>>,
+    smooth_scroll: [SmoothScrollState; 10],
     pub(super) text_size: Entity<SliderState>,
     pub(super) lyrics_sync: Entity<SliderState>,
     pub(super) search: String,
@@ -241,6 +327,9 @@ impl SettingsSection {
                 ("image_cache", 2),
             ]),
             open_dropdown: None,
+            dropdown_bounds: None,
+            page_bounds: None,
+            smooth_scroll: std::array::from_fn(|_| SmoothScrollState::default()),
             text_size: cx.new(|_| {
                 SliderState::new()
                     .min(75.0)
@@ -261,6 +350,22 @@ impl SettingsSection {
         }
     }
 
+    fn dropdown_options(id: &'static str) -> Option<&'static [&'static str]> {
+        match id {
+            "startup_location" => Some(&["Player", "Library Home"]),
+            "theme" => Some(&["Dark", "Light", "System"]),
+            "seek_amount" => Some(&["5 seconds", "10 seconds", "15 seconds", "30 seconds"]),
+            "output_device" => Some(&[
+                "System Default",
+                "Built-in Speakers",
+                "USB Audio Device",
+                "Bluetooth Headphones",
+            ]),
+            "image_cache" => Some(&["64 MB", "128 MB", "256 MB", "512 MB", "1 GB"]),
+            _ => None,
+        }
+    }
+
     pub(super) fn toggle(&self, key: &'static str) -> bool {
         self.toggles.get(key).copied().unwrap_or(false)
     }
@@ -268,6 +373,29 @@ impl SettingsSection {
     pub(super) fn dropdown(&self, key: &'static str) -> usize {
         self.dropdown_values.get(key).copied().unwrap_or(0)
     }
+}
+
+fn advance_settings_scroll(
+    settings: Entity<SettingsSection>,
+    scroll_handle: ScrollHandle,
+    category_index: usize,
+    window: &mut Window,
+) {
+    window.on_next_frame(move |window, cx| {
+        let (offset, animating) = settings.update(cx, |state, cx| {
+            let smooth = &mut state.smooth_scroll[category_index];
+            let animating = smooth.update();
+            cx.notify();
+            (smooth.current(), animating)
+        });
+        let current = scroll_handle.offset();
+        scroll_handle.set_offset(point(current.x, offset));
+
+        if animating {
+            window.request_animation_frame();
+            advance_settings_scroll(settings, scroll_handle, category_index, window);
+        }
+    });
 }
 
 impl Render for SettingsSection {

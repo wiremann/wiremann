@@ -55,6 +55,8 @@ pub(super) fn render(
                         if settings.selected != category {
                             settings.selected = category;
                             settings.generation = settings.generation.wrapping_add(1);
+                            settings.open_dropdown = None;
+                            settings.dropdown_bounds = None;
                             if settings.toggle("reduce_motion") {
                                 settings.settled_category = category;
                                 settings.previous_category = category;

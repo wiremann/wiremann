@@ -1,11 +1,12 @@
 use gpui::{
-    AnyElement, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px, relative, rems,
+    AnyElement, Bounds, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
+    StatefulInteractiveElement, Styled, div, px, relative, rems,
 };
 use wgpui_motion::prelude::MotionExt;
 
 use crate::ui::{
     animations::sidebar_transition,
+    components::bounds_observer::observe_bounds,
     components::icons::{Icons, icon},
     components::slider::{Slider, SliderState},
     theme::Theme,
@@ -185,105 +186,142 @@ pub(super) fn dropdown_row(
     options: &'static [&'static str],
     settings: Entity<SettingsSection>,
     selected: usize,
-    opened: bool,
+    _opened: bool,
     theme: &Theme,
 ) -> impl IntoElement {
     let current = selected.min(options.len().saturating_sub(1));
     let value = options.get(current).copied().unwrap_or("");
     let state_for_toggle = settings.clone();
-    let control = div()
-        .w_full()
-        .max_w(px(280.0))
-        .child(
+    let settings_for_bounds = settings.clone();
+    let control = div().w_full().max_w(px(280.0)).child(observe_bounds(
+        format!("settings_dropdown_anchor_{id}"),
+        div()
+            .id(format!("settings_dropdown_{id}"))
+            .relative()
+            .w_full()
+            .min_w_0()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.settings_border)
+            .bg(theme.library_sort_controls_bg)
+            .text_sm()
+            .text_color(theme.settings_text)
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.settings_control_hover))
+            .on_click(move |_, _, cx| {
+                state_for_toggle.update(cx, |state, cx| {
+                    state.open_dropdown = if state.open_dropdown == Some(id) {
+                        None
+                    } else {
+                        Some(id)
+                    };
+                    state.dropdown_bounds = None;
+                    cx.notify();
+                });
+            })
+            .motion(format!("settings_dropdown_button_motion_{id}"))
+            .transition(sidebar_transition())
+            .child(value)
+            .child(
+                div().absolute().right(px(10.0)).top(px(7.0)).child(
+                    icon(Icons::ChevronDown)
+                        .size_4()
+                        .text_color(theme.settings_muted),
+                ),
+            ),
+        move |bounds, _, cx| {
+            settings_for_bounds.update(cx, |state, cx| {
+                if state.dropdown_bounds != Some(bounds) {
+                    state.dropdown_bounds = Some(bounds);
+                    cx.notify();
+                }
+            });
+        },
+    ));
+
+    setting_row(id, title, description, control, theme)
+}
+
+pub(super) fn dropdown_menu(
+    id: &'static str,
+    options: &'static [&'static str],
+    settings: Entity<SettingsSection>,
+    selected: usize,
+    anchor: Bounds<Pixels>,
+    page: Bounds<Pixels>,
+    theme: &Theme,
+) -> impl IntoElement {
+    let width = anchor
+        .size
+        .width
+        .max(px(180.0))
+        .min(page.size.width - px(16.0));
+    let height = px((options.len() as f32 * 34.0 + 8.0).min(220.0));
+    let left = anchor.origin.x - page.origin.x;
+    let top_below = anchor.origin.y - page.origin.y + anchor.size.height;
+    let available_below = page.size.height - top_below;
+    let top = if available_below < height && anchor.origin.y > page.origin.y + height {
+        anchor.origin.y - page.origin.y - height
+    } else {
+        top_below
+    };
+    let left = if left + width > page.size.width {
+        page.size.width - width - px(8.0)
+    } else {
+        left
+    };
+
+    div()
+        .id(format!("settings_dropdown_menu_{id}"))
+        .absolute()
+        .left(left)
+        .top(top)
+        .w(width)
+        .max_h(px(220.0))
+        .p_1()
+        .flex()
+        .flex_col()
+        .gap_y(px(2.0))
+        .rounded_md()
+        .border_1()
+        .border_color(theme.settings_border)
+        .bg(theme.library_sort_menu_bg)
+        .occlude()
+        .children(options.iter().enumerate().map(|(index, option)| {
+            let state = settings.clone();
             div()
-                .id(format!("settings_dropdown_{id}"))
-                .relative()
+                .id(format!("settings_dropdown_{id}_option_{index}"))
                 .w_full()
-                .min_w_0()
-                .px_3()
+                .min_w(px(160.0))
+                .px_2()
                 .py_2()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.settings_border)
-                .bg(theme.library_sort_controls_bg)
+                .rounded_sm()
                 .text_sm()
                 .text_color(theme.settings_text)
+                .bg(if index == selected {
+                    theme.library_sort_menu_item_bg_selected
+                } else {
+                    theme.library_sort_menu_bg
+                })
                 .cursor_pointer()
-                .hover(|style| style.bg(theme.settings_control_hover))
+                .hover(|style| {
+                    style
+                        .bg(theme.library_sort_menu_item_bg_hover)
+                        .text_color(theme.library_sort_menu_item_text_hover)
+                })
                 .on_click(move |_, _, cx| {
-                    state_for_toggle.update(cx, |state, cx| {
-                        state.open_dropdown = if state.open_dropdown == Some(id) {
-                            None
-                        } else {
-                            Some(id)
-                        };
+                    state.update(cx, |state, cx| {
+                        state.dropdown_values.insert(id, index);
+                        state.open_dropdown = None;
                         cx.notify();
                     });
                 })
-                .motion(format!("settings_dropdown_button_motion_{id}"))
+                .motion(format!("settings_dropdown_option_motion_{id}_{index}"))
                 .transition(sidebar_transition())
-                .child(value)
-                .child(
-                    div().absolute().right(px(10.0)).top(px(7.0)).child(
-                        icon(Icons::ChevronDown)
-                            .size_4()
-                            .text_color(theme.settings_muted),
-                    ),
-                ),
-        )
-        .when(opened, |this| {
-            this.child(
-                div()
-                    .id(format!("settings_dropdown_menu_{id}"))
-                    .w_full()
-                    .max_h(px(220.0))
-                    .mt_1()
-                    .p_1()
-                    .flex()
-                    .flex_col()
-                    .gap_y(px(2.0))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.settings_border)
-                    .bg(theme.library_sort_menu_bg)
-                    .occlude()
-                    .children(options.iter().enumerate().map(|(index, option)| {
-                        let state = settings.clone();
-                        div()
-                            .id(format!("settings_dropdown_{id}_option_{index}"))
-                            .w_full()
-                            .min_w(px(160.0))
-                            .px_2()
-                            .py_2()
-                            .rounded_sm()
-                            .text_sm()
-                            .text_color(theme.settings_text)
-                            .bg(if index == current {
-                                theme.library_sort_menu_item_bg_selected
-                            } else {
-                                theme.library_sort_menu_bg
-                            })
-                            .cursor_pointer()
-                            .hover(|style| {
-                                style
-                                    .bg(theme.library_sort_menu_item_bg_hover)
-                                    .text_color(theme.library_sort_menu_item_text_hover)
-                            })
-                            .on_click(move |_, _, cx| {
-                                state.update(cx, |state, cx| {
-                                    state.dropdown_values.insert(id, index);
-                                    state.open_dropdown = None;
-                                    cx.notify();
-                                });
-                            })
-                            .motion(format!("settings_dropdown_option_motion_{id}_{index}"))
-                            .transition(sidebar_transition())
-                            .child(*option)
-                    })),
-            )
-        });
-
-    setting_row(id, title, description, control, theme)
+                .child(*option)
+        }))
 }
 
 pub(super) fn checkbox_row(
