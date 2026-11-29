@@ -4,6 +4,7 @@ use gpui::{App, KeyBinding, actions};
 
 use crate::{
     controller::{Controller, state::PlaybackStatus},
+    settings::SettingsStore,
     ui::components::Page,
 };
 
@@ -112,13 +113,23 @@ fn repeat(_: &Repeat, cx: &mut App) {
 fn seek_forward(_: &SeekForward, cx: &mut App) {
     let controller = cx.global::<Controller>().clone();
     let current = controller.state.read(cx).playback.position;
-    controller.seek(current.saturating_add(Duration::from_secs(5)));
+    let seconds = cx
+        .global::<SettingsStore>()
+        .settings
+        .playback
+        .seek_amount_seconds;
+    controller.seek(current.saturating_add(Duration::from_secs(u64::from(seconds))));
 }
 
 fn seek_back(_: &SeekBack, cx: &mut App) {
     let controller = cx.global::<Controller>().clone();
     let current = controller.state.read(cx).playback.position;
-    controller.seek(current.saturating_sub(Duration::from_secs(5)));
+    let seconds = cx
+        .global::<SettingsStore>()
+        .settings
+        .playback
+        .seek_amount_seconds;
+    controller.seek(current.saturating_sub(Duration::from_secs(u64::from(seconds))));
 }
 
 fn cycle_next(_: &CycleNext, cx: &mut App) {

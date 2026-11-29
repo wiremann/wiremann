@@ -4,6 +4,7 @@ use gpui::{
     div, px, rgb, rgba,
 };
 
+use crate::settings::SettingsStore;
 use crate::ui::{animations::page_transition, theme::Theme};
 use wgpui_motion::prelude::MotionExt;
 
@@ -60,20 +61,25 @@ impl Render for KeybindsOverlay {
         self.last_visible = visible;
         let generation = self.generation;
         let overlay_entity = cx.entity();
+        let seek_amount = cx
+            .global::<SettingsStore>()
+            .settings
+            .playback
+            .seek_amount_seconds;
         let shortcuts = vec![
-            ("Space / K", "Play / Pause"),
-            ("Ctrl+Left", "Previous Track"),
-            ("Ctrl+Right", "Next Track"),
-            ("Left", "Seek Back 5s"),
-            ("Right", "Seek Forward 5s"),
-            ("Shift+S", "Toggle Shuffle"),
-            ("Shift+R", "Toggle Repeat"),
-            ("Ctrl+Tab", "Next Page"),
-            ("Ctrl+Shift+Tab", "Previous Page"),
-            ("Ctrl+1", "Library Page"),
-            ("Ctrl+2", "Player Page"),
-            ("Ctrl+3", "Playlists Page"),
-            ("?", "Toggle This Help"),
+            ("Space / K".to_string(), "Play / Pause".to_string()),
+            ("Ctrl+Left".to_string(), "Previous Track".to_string()),
+            ("Ctrl+Right".to_string(), "Next Track".to_string()),
+            ("Left".to_string(), format!("Seek Back {seek_amount}s")),
+            ("Right".to_string(), format!("Seek Forward {seek_amount}s")),
+            ("Shift+S".to_string(), "Toggle Shuffle".to_string()),
+            ("Shift+R".to_string(), "Toggle Repeat".to_string()),
+            ("Ctrl+Tab".to_string(), "Next Page".to_string()),
+            ("Ctrl+Shift+Tab".to_string(), "Previous Page".to_string()),
+            ("Ctrl+1".to_string(), "Library Page".to_string()),
+            ("Ctrl+2".to_string(), "Player Page".to_string()),
+            ("Ctrl+3".to_string(), "Playlists Page".to_string()),
+            ("?".to_string(), "Toggle This Help".to_string()),
         ];
 
         let scroll_handle = self.scroll_handle.clone();

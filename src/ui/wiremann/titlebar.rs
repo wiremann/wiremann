@@ -1,6 +1,7 @@
 use super::navbar::NavBar;
 use crate::controller::Controller;
 use crate::controller::state::PlaybackStatus;
+use crate::settings::SettingsStore;
 use crate::ui::components::icons::{Icons, icon};
 use crate::ui::popout::{PopOutState, toggle_pop_out};
 use crate::ui::theme::Theme;
@@ -335,7 +336,13 @@ fn mini_player(
                             move |_, _, cx| {
                                 let state = controller.state.read(cx);
                                 let pos = state.playback.position;
-                                let new_pos = pos.saturating_sub(Duration::from_secs(5));
+                                let seconds = cx
+                                    .global::<SettingsStore>()
+                                    .settings
+                                    .playback
+                                    .seek_amount_seconds;
+                                let new_pos =
+                                    pos.saturating_sub(Duration::from_secs(u64::from(seconds)));
                                 controller.seek(new_pos);
                             }
                         })
@@ -399,7 +406,13 @@ fn mini_player(
                                     .current
                                     .and_then(|id| state.library.tracks.get(&id));
                                 let max_dur = track.map_or(Duration::ZERO, |t| t.duration);
-                                let new_pos = (pos + Duration::from_secs(5)).min(max_dur);
+                                let seconds = cx
+                                    .global::<SettingsStore>()
+                                    .settings
+                                    .playback
+                                    .seek_amount_seconds;
+                                let new_pos =
+                                    (pos + Duration::from_secs(u64::from(seconds))).min(max_dur);
                                 controller.seek(new_pos);
                             }
                         })
