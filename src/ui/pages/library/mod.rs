@@ -66,6 +66,7 @@ struct LibraryTransitionState {
 pub struct LibraryPage {
     sidebar: Entity<Sidebar>,
     sidebar_collapsed: Entity<bool>,
+    sidebar_auto_collapsed: bool,
     sidebar_width: Entity<ResizeState>,
     album: Entity<AlbumViewSection>,
     albums: Entity<AlbumsSection>,
@@ -112,6 +113,7 @@ impl LibraryPage {
                 collapsed: sidebar_collapsed.clone(),
             }),
             sidebar_collapsed,
+            sidebar_auto_collapsed: false,
             sidebar_width: cx.new(|_| ResizeState::new(ResizeSide::Left, 256.0, 220.0, 420.0)),
             album: cx.new(|cx| AlbumViewSection {
                 album_id: cx.new(|_| None),
@@ -279,7 +281,20 @@ impl Render for LibraryPage {
                     cx.notify();
                 }
             });
+            self.sidebar_auto_collapsed = true;
             sidebar_collapsed = true;
+        } else if section == LibraryRoutes::Settings
+            && window.bounds().size.width >= px(900.0)
+            && self.sidebar_auto_collapsed
+        {
+            self.sidebar_collapsed.update(cx, |collapsed, cx| {
+                if *collapsed {
+                    *collapsed = false;
+                    cx.notify();
+                }
+            });
+            self.sidebar_auto_collapsed = false;
+            sidebar_collapsed = false;
         }
 
         let section_el = match section {

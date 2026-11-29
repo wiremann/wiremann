@@ -4,7 +4,7 @@ use gpui::{
 };
 use wgpui_motion::prelude::MotionExt;
 
-use crate::ui::{animations::sidebar_transition, components::icons::icon, theme::Theme};
+use crate::ui::{animations::page_transition, components::icons::icon, theme::Theme};
 
 use super::{SettingsCategory, SettingsSection};
 
@@ -34,7 +34,8 @@ pub(super) fn render(
                 .w_full()
                 .min_w_0()
                 .px_2()
-                .py(px(10.0))
+                .py(px(12.0))
+                .relative()
                 .rounded_md()
                 .cursor_pointer()
                 .text_sm()
@@ -47,11 +48,6 @@ pub(super) fn render(
                     theme.settings_sidebar_text_active
                 } else {
                     theme.settings_sidebar_text
-                })
-                .bg(if active {
-                    theme.settings_sidebar_bg_active
-                } else {
-                    theme.settings_sidebar_bg
                 })
                 .hover(|style| style.text_color(theme.settings_sidebar_text_active))
                 .on_click(move |_, _, cx| {
@@ -71,15 +67,26 @@ pub(super) fn render(
                         }
                     });
                 })
-                .motion(format!("settings_category_{}", category.key()))
-                .transition(sidebar_transition())
                 .child(
                     div()
+                        .absolute()
+                        .inset_0()
+                        .rounded_md()
+                        .bg(theme.settings_sidebar_bg_active)
+                        .motion(format!("settings_category_highlight_{}", category.key()))
+                        .transition(page_transition())
+                        .opacity(if active { 1.0 } else { 0.0 }),
+                )
+                .child(
+                    div()
+                        .relative()
                         .flex()
                         .items_center()
                         .gap_3()
                         .child(icon(category.icon()).size_4())
                         .child(category.title()),
                 )
+                .motion(format!("settings_category_{}", category.key()))
+                .transition(page_transition())
         }))
 }

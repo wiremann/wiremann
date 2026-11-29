@@ -63,8 +63,28 @@ pub(super) fn render(
                     "remember_layout",
                     "Remember layout",
                     "Restore sidebar and panel layout.",
-                    entity,
+                    entity.clone(),
                     settings.toggle("remember_layout"),
+                    theme,
+                )
+                .into_any_element(),
+            ],
+            settings,
+            theme,
+        )
+        .into_any_element(),
+        group(
+            "general_integration",
+            "System integration",
+            "Control integration with your desktop environment.",
+            2,
+            vec![
+                toggle_row(
+                    "system_media",
+                    "System media integration",
+                    "Expose playback controls to system media controls.",
+                    entity.clone(),
+                    settings.toggle("system_media"),
                     theme,
                 )
                 .into_any_element(),

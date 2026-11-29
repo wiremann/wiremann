@@ -51,25 +51,5 @@ pub(super) fn render(
             theme,
         )
         .into_any_element(),
-        group(
-            "privacy_integration",
-            "System integration",
-            "Control integration with your desktop environment.",
-            1,
-            vec![
-                toggle_row(
-                    "system_media",
-                    "System media integration",
-                    "Expose playback controls to system media controls.",
-                    entity,
-                    settings.toggle("system_media"),
-                    theme,
-                )
-                .into_any_element(),
-            ],
-            settings,
-            theme,
-        )
-        .into_any_element(),
     ]
 }
