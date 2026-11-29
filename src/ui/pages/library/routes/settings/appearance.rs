@@ -17,14 +17,14 @@ pub(super) fn render(
         group(
             "appearance_theme",
             "Theme",
-            "Choose a color scheme for the interface.",
+            "The interface currently uses the dark theme.",
             0,
             vec![
                 dropdown_row(
                     "theme",
                     "Color theme",
-                    "Use a fixed theme or follow your system.",
-                    &["Dark", "Light", "System"],
+                    "The dark theme is currently available.",
+                    &["Dark"],
                     entity.clone(),
                     settings.dropdown("theme"),
                     settings.open_dropdown == Some("theme"),
@@ -63,18 +63,9 @@ pub(super) fn render(
                 toggle_row(
                     "reduce_motion",
                     "Reduce motion",
-                    "Preview a reduced-motion preference.",
+                    "Reduce non-essential movement and transitions.",
                     entity.clone(),
                     settings.toggle("reduce_motion"),
-                    theme,
-                )
-                .into_any_element(),
-                toggle_row(
-                    "high_contrast",
-                    "High contrast",
-                    "Increase contrast between text and surfaces.",
-                    entity,
-                    settings.toggle("high_contrast"),
                     theme,
                 )
                 .into_any_element(),

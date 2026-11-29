@@ -126,6 +126,16 @@ impl Render for PlayerPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<Theme>();
         let dominant_colors = *cx.global::<DominantColors>();
+        let use_album_art_colors = cx
+            .global::<SettingsStore>()
+            .settings
+            .appearance
+            .use_album_art_colors;
+        let reduce_motion = cx
+            .global::<SettingsStore>()
+            .settings
+            .appearance
+            .reduce_motion;
 
         let controller = cx.global::<Controller>().clone();
         let selected_panel = *self.current_panel.read(cx);
@@ -143,9 +153,17 @@ impl Render for PlayerPage {
                 state.generation = state.generation.wrapping_add(1);
             });
         }
+        if reduce_motion {
+            panel_transition_state.update(cx, |state, _| {
+                state.settled = selected_panel;
+                state.from = selected_panel;
+                state.target = selected_panel;
+            });
+        }
         let panel_transition = *panel_transition_state.read(cx);
-        let panel_is_transitioning = panel_transition.target != panel_transition.settled
-            || panel_transition.from != panel_transition.target;
+        let panel_is_transitioning = !reduce_motion
+            && (panel_transition.target != panel_transition.settled
+                || panel_transition.from != panel_transition.target);
 
         let state = controller.state.read(cx);
         let thumbnail = cx.global::<ImageCache>().current.clone();
@@ -202,22 +220,24 @@ impl Render for PlayerPage {
             .flex()
             .items_center()
             .justify_center()
-            .child(div().absolute().size_full().bg(gpui::radial_gradient(
-                gx,
-                gy - 0.03,
-                0.72,
-                0.58,
-                gradient_color_stop(dominant_colors.color1, 0.0),
-                gradient_color_stop(rgba(0x00000000), 1.0),
-            )))
-            .child(div().absolute().size_full().bg(gpui::radial_gradient(
-                gx,
-                gy - 0.03,
-                1.9,
-                1.4,
-                gradient_color_stop(dominant_colors.color1.blend(dominant_colors.color2), 0.0),
-                gradient_color_stop(rgba(0x00000000), 1.0),
-            )))
+            .when(use_album_art_colors, |this| {
+                this.child(div().absolute().size_full().bg(gpui::radial_gradient(
+                    gx,
+                    gy - 0.03,
+                    0.72,
+                    0.58,
+                    gradient_color_stop(dominant_colors.color1, 0.0),
+                    gradient_color_stop(rgba(0x00000000), 1.0),
+                )))
+                .child(div().absolute().size_full().bg(gpui::radial_gradient(
+                    gx,
+                    gy - 0.03,
+                    1.9,
+                    1.4,
+                    gradient_color_stop(dominant_colors.color1.blend(dominant_colors.color2), 0.0),
+                    gradient_color_stop(rgba(0x00000000), 1.0),
+                )))
+            })
             .when(is_portrait, gpui::Styled::flex_col)
             .child(
                 // Main content: album art + title + controls + controlbar

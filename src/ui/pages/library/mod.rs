@@ -471,6 +471,11 @@ impl Render for LibraryPage {
                 div().w_full().h_full().child(self.playlist.clone())
             }
         };
+        let reduce_motion = cx
+            .global::<SettingsStore>()
+            .settings
+            .appearance
+            .reduce_motion;
         let transition_state =
             window.use_keyed_state("library_transition", cx, |_, _| LibraryTransitionState {
                 settled: section,
@@ -485,11 +490,18 @@ impl Render for LibraryPage {
                 state.generation = state.generation.wrapping_add(1);
             });
         }
+        if reduce_motion {
+            transition_state.update(cx, |state, _| {
+                state.settled = section;
+                state.from = section;
+                state.target = section;
+            });
+        }
         let transition = *transition_state.read(cx);
 
         let direction = (section.index() - transition.from.index()).signum() as f32;
-        let is_transitioning =
-            transition.target != transition.settled || transition.from != transition.target;
+        let is_transitioning = !reduce_motion
+            && (transition.target != transition.settled || transition.from != transition.target);
 
         let sidebar_container = div()
             .w(px(if sidebar_collapsed {

@@ -135,6 +135,14 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                             .settings
                             .general
                             .remember_layout;
+                        let store = cx.global_mut::<SettingsStore>();
+                        if let Err(error) = store.save() {
+                            tracing::error!(
+                                path = %store.path().display(),
+                                %error,
+                                "failed to save settings on window close"
+                            );
+                        }
                         let store = cx.global_mut::<LayoutStore>();
                         if let Err(error) =
                             store.save(Some(geometry), layout, remember_window, remember_layout)

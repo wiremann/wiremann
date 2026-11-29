@@ -93,7 +93,6 @@ pub struct AppearanceSettings {
     pub use_album_art_colors: bool,
     pub text_size_percent: u16,
     pub reduce_motion: bool,
-    pub high_contrast: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -103,7 +102,6 @@ impl Default for AppearanceSettings {
             use_album_art_colors: false,
             text_size_percent: 100,
             reduce_motion: false,
-            high_contrast: false,
         }
     }
 }
@@ -347,6 +345,14 @@ mod tests {
     fn missing_fields_use_current_defaults() {
         let decoded: Settings = ron::from_str("(schema_version: 1)").unwrap();
         assert_eq!(decoded, Settings::default());
+    }
+
+    #[test]
+    fn removed_high_contrast_field_is_ignored_when_loading_older_settings() {
+        let decoded: Settings =
+            ron::from_str("(schema_version: 1, appearance: (high_contrast: true))").unwrap();
+
+        assert_eq!(decoded.appearance, AppearanceSettings::default());
     }
 
     #[test]

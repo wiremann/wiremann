@@ -26,7 +26,7 @@ use components::{Page, image_cache::ImageCache, window_border::window_border};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, BorrowAppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
-    ParentElement, Render, Styled, Window, div, px,
+    ParentElement, Pixels, Render, Styled, Window, div, px,
 };
 use std::time::Duration;
 use titlebar::Titlebar;
@@ -42,6 +42,7 @@ pub struct Wiremann {
     pub popout_player: Entity<PopOutPlayer>,
     last_layout_snapshot: Option<(WindowGeometry, LayoutState)>,
     layout_save_generation: u64,
+    base_rem_size: Option<Pixels>,
 }
 
 #[derive(Clone, Copy)]
@@ -54,6 +55,12 @@ struct PageTransitionState {
 
 impl Wiremann {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        cx.observe_global::<SettingsStore>(|this, cx| {
+            let _ = this.player_page.update(cx, |_, cx| cx.notify());
+            let _ = this.library_page.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        })
+        .detach();
         let startup_destination = cx
             .global::<SettingsStore>()
             .settings
@@ -155,6 +162,7 @@ impl Wiremann {
             popout_player,
             last_layout_snapshot: None,
             layout_save_generation: 0,
+            base_rem_size: None,
         }
     }
 
@@ -240,6 +248,12 @@ impl Render for Wiremann {
         let theme = *cx.global::<Theme>();
         self.schedule_layout_save(window, cx);
 
+        let appearance = &cx.global::<SettingsStore>().settings.appearance;
+        let base_rem_size = *self.base_rem_size.get_or_insert_with(|| window.rem_size());
+        window.set_rem_size(px(base_rem_size.to_f64() as f32
+            * f32::from(appearance.text_size_percent)
+            / 100.0));
+        let reduce_motion = appearance.reduce_motion;
         let page = *cx.global::<Page>();
         let popout_enabled = cx.global::<PopOutState>().enabled;
 
@@ -257,6 +271,13 @@ impl Render for Wiremann {
                 state.generation = state.generation.wrapping_add(1);
             });
         }
+        if reduce_motion {
+            page_state.update(cx, |state, _| {
+                state.settled = page;
+                state.from = page;
+                state.target = page;
+            });
+        }
         let transition = *page_state.read(cx);
 
         let direction = match (transition.from, page) {
@@ -264,8 +285,8 @@ impl Render for Wiremann {
             (Page::Player, Page::Library) => -1.0,
             _ => 0.0,
         };
-        let is_transitioning =
-            transition.target != transition.settled || transition.from != transition.target;
+        let is_transitioning = !reduce_motion
+            && (transition.target != transition.settled || transition.from != transition.target);
 
         let page_el = match page {
             Page::Player => div().w_full().h_full().child(self.player_page.clone()),

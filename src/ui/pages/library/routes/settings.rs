@@ -21,9 +21,7 @@ use gpui::{
 use wgpui_motion::prelude::MotionExt;
 
 use crate::controller::{Controller, commands::SystemIntegrationCommand};
-use crate::settings::{
-    AudioFileType, LyricsProvider, Settings, SettingsStore, StartupDestination, ThemePreference,
-};
+use crate::settings::{AudioFileType, LyricsProvider, Settings, SettingsStore, StartupDestination};
 use crate::ui::{
     animations::page_transition,
     components::{
@@ -293,6 +291,7 @@ pub struct SettingsSection {
     pub(super) search: String,
     recording_shortcut: Option<&'static str>,
     scroll_handles: [ScrollHandle; 10],
+    preference_save_generation: u64,
 }
 
 impl SettingsSection {
@@ -350,7 +349,6 @@ impl SettingsSection {
                 preferences.appearance.use_album_art_colors,
             ),
             ("reduce_motion", preferences.appearance.reduce_motion),
-            ("high_contrast", preferences.appearance.high_contrast),
             (
                 "remember_sorting",
                 preferences.library.remember_sorting_choices,
@@ -413,14 +411,7 @@ impl SettingsSection {
                     preferences.general.startup_destination == StartupDestination::LibraryHome,
                 ),
             ),
-            (
-                "theme",
-                match preferences.appearance.theme {
-                    ThemePreference::Dark => 0,
-                    ThemePreference::Light => 1,
-                    ThemePreference::System => 2,
-                },
-            ),
+            ("theme", 0),
             (
                 "seek_amount",
                 seek_amount_index(preferences.playback.seek_amount_seconds),
@@ -452,13 +443,14 @@ impl SettingsSection {
             search: String::new(),
             recording_shortcut: None,
             scroll_handles: std::array::from_fn(|_| ScrollHandle::new()),
+            preference_save_generation: 0,
         }
     }
 
     fn dropdown_options(id: &'static str) -> Option<&'static [&'static str]> {
         match id {
             "startup_location" => Some(&["Player", "Library Home"]),
-            "theme" => Some(&["Dark", "Light", "System"]),
+            "theme" => Some(&["Dark"]),
             "seek_amount" => Some(&["5 seconds", "10 seconds", "15 seconds", "30 seconds"]),
             "output_device" => Some(&[
                 "System Default",
@@ -508,7 +500,6 @@ impl SettingsSection {
         self.preferences.general.system_media_integration = toggle("system_media");
         self.preferences.appearance.use_album_art_colors = toggle("album_art_colors");
         self.preferences.appearance.reduce_motion = toggle("reduce_motion");
-        self.preferences.appearance.high_contrast = toggle("high_contrast");
         self.preferences.library.remember_sorting_choices = toggle("remember_sorting");
         self.preferences.lyrics.fetch_online = toggle("fetch_lyrics");
         set_provider_enabled(
@@ -554,11 +545,6 @@ impl SettingsSection {
         } else {
             StartupDestination::LibraryHome
         };
-        self.preferences.appearance.theme = match dropdown("theme") {
-            1 => ThemePreference::Light,
-            2 => ThemePreference::System,
-            _ => ThemePreference::Dark,
-        };
         self.preferences.playback.seek_amount_seconds =
             [5, 10, 15, 30][dropdown("seek_amount").min(3)];
         self.preferences.advanced.image_cache_capacity_mb =
@@ -566,9 +552,26 @@ impl SettingsSection {
 
         let store = cx.global_mut::<SettingsStore>();
         store.settings = self.preferences.clone();
-        if let Err(error) = store.save() {
-            tracing::error!(path = %store.path().display(), %error, "failed to save settings");
-        }
+        self.preference_save_generation = self.preference_save_generation.wrapping_add(1);
+        let generation = self.preference_save_generation;
+        cx.spawn(async move |settings, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(500))
+                .await;
+            let _ = settings.update(cx, |settings, cx| {
+                if settings.preference_save_generation == generation {
+                    let store = cx.global_mut::<SettingsStore>();
+                    if let Err(error) = store.save() {
+                        tracing::error!(
+                            path = %store.path().display(),
+                            %error,
+                            "failed to save settings"
+                        );
+                    }
+                }
+            });
+        })
+        .detach();
         let system_media_enabled = self.preferences.general.system_media_integration;
         if system_media_enabled != previous_system_media_enabled {
             let _ = cx
