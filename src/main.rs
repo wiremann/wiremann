@@ -19,6 +19,7 @@ pub mod image_processor;
 pub mod logging;
 pub mod lyrics_manager;
 pub mod scanner;
+pub mod settings;
 pub mod system_integration;
 pub mod title;
 pub mod ui;

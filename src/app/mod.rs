@@ -12,6 +12,7 @@ use crate::{
     controller::{Controller, state::AppState},
     errors::AppError,
     scanner::Scanner,
+    settings::SettingsStore,
     ui::{assets::Assets, popout::PopOutHandle, res_handler::ResHandler, wiremann::Wiremann},
 };
 pub use paths::*;
@@ -29,6 +30,8 @@ static ICON_PNG: &[u8] = include_bytes!("../../assets/logos/logo.png");
 
 pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
     let assets = Assets {};
+    let settings =
+        SettingsStore::load(app_paths.config.join("settings.ron")).map_err(anyhow::Error::from)?;
 
     Application::new()
         .with_assets(assets.clone())
@@ -100,6 +103,7 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                 spawn_worker("lyrics manager", move || lyrics_manager.run());
 
                 cx.set_global(controller.clone());
+                cx.set_global(settings.clone());
 
                 let view = cx.new(Wiremann::new);
 
