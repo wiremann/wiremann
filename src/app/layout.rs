@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::ui::pages::library::LibraryRoutes;
 use gpui::{Global, WindowBounds, point, px, size};
 use serde::{Deserialize, Serialize};
 
@@ -86,6 +87,8 @@ impl WindowGeometry {
 pub struct LayoutState {
     pub library_sidebar_width: f32,
     pub library_sidebar_collapsed: bool,
+    pub library_route: LibraryRoutes,
+    pub library_scroll_y: f32,
     pub player_panel_width: f32,
     pub player_panel_visible: bool,
     pub player_panel_tab: PlayerPanelTab,
@@ -97,6 +100,10 @@ impl LayoutState {
             self.library_sidebar_width = Self::default().library_sidebar_width;
         }
         self.library_sidebar_width = self.library_sidebar_width.clamp(220.0, 420.0);
+        if !self.library_scroll_y.is_finite() {
+            self.library_scroll_y = 0.0;
+        }
+        self.library_scroll_y = self.library_scroll_y.clamp(0.0, 1_000_000.0);
 
         if !self.player_panel_width.is_finite() {
             self.player_panel_width = Self::default().player_panel_width;
@@ -110,6 +117,8 @@ impl Default for LayoutState {
         Self {
             library_sidebar_width: 256.0,
             library_sidebar_collapsed: false,
+            library_route: LibraryRoutes::Home,
+            library_scroll_y: 0.0,
             player_panel_width: 480.0,
             player_panel_visible: true,
             player_panel_tab: PlayerPanelTab::Queue,
@@ -291,6 +300,8 @@ mod tests {
         let layout = LayoutState {
             library_sidebar_width: 300.0,
             library_sidebar_collapsed: true,
+            library_route: LibraryRoutes::Tracks,
+            library_scroll_y: 342.0,
             player_panel_width: 600.0,
             player_panel_visible: false,
             player_panel_tab: PlayerPanelTab::Lyrics,
@@ -334,6 +345,7 @@ mod tests {
                 None,
                 LayoutState {
                     library_sidebar_width: 900.0,
+                    library_scroll_y: f32::INFINITY,
                     player_panel_width: 20.0,
                     ..LayoutState::default()
                 },
@@ -344,6 +356,7 @@ mod tests {
 
         let layout = LayoutStore::load(&path).layout();
         assert_eq!(layout.library_sidebar_width, 420.0);
+        assert_eq!(layout.library_scroll_y, 0.0);
         assert_eq!(layout.player_panel_width, 360.0);
         fs::remove_file(path).unwrap();
     }

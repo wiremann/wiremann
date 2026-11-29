@@ -110,7 +110,7 @@ impl SettingsCategory {
         }
     }
 
-    const fn index(self) -> usize {
+    pub(super) const fn index(self) -> usize {
         match self {
             Self::General => 0,
             Self::Appearance => 1,
@@ -296,6 +296,17 @@ pub struct SettingsSection {
 }
 
 impl SettingsSection {
+    pub(in crate::ui::pages::library) fn scroll_offset(&self) -> gpui::Pixels {
+        self.scroll_handles[self.selected.index()].offset().y
+    }
+
+    pub(in crate::ui::pages::library) fn set_scroll_offset(
+        &self,
+        offset: gpui::Point<gpui::Pixels>,
+    ) {
+        self.scroll_handles[self.selected.index()].set_offset(offset);
+    }
+
     pub fn new(cx: &mut Context<Self>) -> Self {
         let preferences = cx.global::<SettingsStore>().settings.clone();
         let text_size = cx.new(|_| {

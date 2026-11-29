@@ -30,12 +30,13 @@ use crate::{
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Context, ElementId, Entity, Global, InteractiveElement, IntoElement,
-    ParentElement, Render, ScrollHandle, Styled, UniformListScrollHandle, Window, div, px,
+    ParentElement, Point, Render, ScrollHandle, Styled, UniformListScrollHandle, Window, div, px,
 };
+use serde::{Deserialize, Serialize};
 use wgpui_motion::prelude::MotionExt;
 
 #[repr(u64)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum LibraryRoutes {
     // Discovery
     Home,
@@ -71,6 +72,7 @@ pub struct LibraryPage {
     sidebar: Entity<Sidebar>,
     sidebar_collapsed: Entity<bool>,
     sidebar_auto_collapsed: bool,
+    pending_scroll_restore: bool,
     sidebar_width: Entity<ResizeState>,
     album: Entity<AlbumViewSection>,
     albums: Entity<AlbumsSection>,
@@ -121,6 +123,7 @@ impl LibraryPage {
         } else {
             LayoutState::default()
         };
+        *cx.global_mut::<LibraryRoutes>() = saved_layout.library_route;
         let sidebar_collapsed = cx.new(|_| saved_layout.library_sidebar_collapsed);
         LibraryPage {
             sidebar: cx.new(|_| Sidebar {
@@ -128,6 +131,7 @@ impl LibraryPage {
             }),
             sidebar_collapsed,
             sidebar_auto_collapsed: false,
+            pending_scroll_restore: remember_layout,
             sidebar_width: cx.new(|_| {
                 ResizeState::new(
                     ResizeSide::Left,
@@ -274,11 +278,106 @@ impl LibraryPage {
     }
 
     pub fn layout_state(&self, cx: &App) -> LayoutState {
+        let route = *cx.global::<LibraryRoutes>();
         LayoutState {
             library_sidebar_width: self.sidebar_width.read(cx).width(),
             library_sidebar_collapsed: *self.sidebar_collapsed.read(cx)
                 && !self.sidebar_auto_collapsed,
+            library_route: route,
+            library_scroll_y: (-self.current_scroll_offset(route, cx).y.to_f64() as f32).max(0.0),
             ..LayoutState::default()
+        }
+    }
+
+    fn current_scroll_offset(&self, route: LibraryRoutes, cx: &App) -> Point<gpui::Pixels> {
+        match route {
+            LibraryRoutes::Home => self.home.read(cx).scroll_handle.offset(),
+            LibraryRoutes::Favorites => self
+                .favorites
+                .read(cx)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset(),
+            LibraryRoutes::Stats => self.stats.read(cx).scroll_handle.offset(),
+            LibraryRoutes::Tracks => self
+                .tracks
+                .read(cx)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset(),
+            LibraryRoutes::Albums => self.albums.read(cx).scroll_handle.offset(),
+            LibraryRoutes::Artists => self.artists.read(cx).scroll_handle.offset(),
+            LibraryRoutes::Playlists => self.playlists.read(cx).scroll_handle.offset(),
+            LibraryRoutes::Album(_) => self
+                .album
+                .read(cx)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset(),
+            LibraryRoutes::Artist(_) => self
+                .artist
+                .read(cx)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset(),
+            LibraryRoutes::Playlist(_) => self
+                .playlist
+                .read(cx)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset(),
+            LibraryRoutes::Settings => Point::new(px(0.0), self.settings.read(cx).scroll_offset()),
+            LibraryRoutes::Plugins => Point::default(),
+        }
+    }
+
+    fn restore_scroll_offset(&self, route: LibraryRoutes, y: f32, cx: &mut Context<Self>) {
+        let offset = Point::new(px(0.0), px(-y));
+        match route {
+            LibraryRoutes::Home => self
+                .home
+                .update(cx, |page, _| page.scroll_handle.set_offset(offset)),
+            LibraryRoutes::Favorites => self.favorites.update(cx, |page, _| {
+                page.scroll_handle.0.borrow().base_handle.set_offset(offset);
+            }),
+            LibraryRoutes::Stats => self
+                .stats
+                .update(cx, |page, _| page.scroll_handle.set_offset(offset)),
+            LibraryRoutes::Tracks => self.tracks.update(cx, |page, _| {
+                page.scroll_handle.0.borrow().base_handle.set_offset(offset);
+            }),
+            LibraryRoutes::Albums => self
+                .albums
+                .update(cx, |page, _| page.scroll_handle.set_offset(offset)),
+            LibraryRoutes::Artists => self
+                .artists
+                .update(cx, |page, _| page.scroll_handle.set_offset(offset)),
+            LibraryRoutes::Playlists => self
+                .playlists
+                .update(cx, |page, _| page.scroll_handle.set_offset(offset)),
+            LibraryRoutes::Album(_) => self.album.update(cx, |page, _| {
+                page.scroll_handle.0.borrow().base_handle.set_offset(offset);
+            }),
+            LibraryRoutes::Artist(_) => self.artist.update(cx, |page, _| {
+                page.scroll_handle.0.borrow().base_handle.set_offset(offset);
+            }),
+            LibraryRoutes::Playlist(_) => self.playlist.update(cx, |page, _| {
+                page.scroll_handle.0.borrow().base_handle.set_offset(offset);
+            }),
+            LibraryRoutes::Settings => self.settings.update(cx, |page, _| {
+                page.set_scroll_offset(offset);
+            }),
+            LibraryRoutes::Plugins => {}
         }
     }
 }
@@ -297,6 +396,13 @@ impl Render for LibraryPage {
         // let combined_fp = tracks_fp ^ playlists_fp;
 
         let section = *cx.global::<LibraryRoutes>();
+        if self.pending_scroll_restore {
+            let saved = cx.global::<LayoutStore>().layout();
+            if saved.library_route == section {
+                self.restore_scroll_offset(section, saved.library_scroll_y, cx);
+            }
+            self.pending_scroll_restore = false;
+        }
 
         let sidebar_width = self.sidebar_width.read(cx).width();
         let sidebar_resizing = self.sidebar_width.read(cx).is_resizing();

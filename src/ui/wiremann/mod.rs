@@ -19,7 +19,7 @@ use crate::ui::popout::{PopOutPlayer, PopOutState};
 use crate::ui::theme::{DominantColors, Theme};
 use crate::ui::{components, global_keybinds};
 use crate::{
-    app::layout::LayoutState,
+    app::layout::{LayoutState, LayoutStore, WindowGeometry},
     settings::{SettingsStore, StartupDestination},
 };
 use components::{Page, image_cache::ImageCache, window_border::window_border};
@@ -40,6 +40,8 @@ pub struct Wiremann {
     pub toast_manager: Entity<ToastManager>,
     pub keybinds_overlay: Entity<KeybindsOverlay>,
     pub popout_player: Entity<PopOutPlayer>,
+    last_layout_snapshot: Option<(WindowGeometry, LayoutState)>,
+    layout_save_generation: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -151,6 +153,8 @@ impl Wiremann {
             toast_manager,
             keybinds_overlay,
             popout_player,
+            last_layout_snapshot: None,
+            layout_save_generation: 0,
         }
     }
 
@@ -160,10 +164,63 @@ impl Wiremann {
         LayoutState {
             library_sidebar_width: library.library_sidebar_width,
             library_sidebar_collapsed: library.library_sidebar_collapsed,
+            library_route: library.library_route,
+            library_scroll_y: library.library_scroll_y,
             player_panel_width: player.player_panel_width,
             player_panel_visible: player.player_panel_visible,
             player_panel_tab: player.player_panel_tab,
         }
+    }
+
+    fn persist_layout_snapshot(
+        &mut self,
+        geometry: WindowGeometry,
+        layout: LayoutState,
+        cx: &mut App,
+    ) {
+        let remember_window = cx
+            .global::<SettingsStore>()
+            .settings
+            .general
+            .remember_window_size_and_position;
+        let remember_layout = cx
+            .global::<SettingsStore>()
+            .settings
+            .general
+            .remember_layout;
+        let store = cx.global_mut::<LayoutStore>();
+        if let Err(error) = store.save(Some(geometry), layout, remember_window, remember_layout) {
+            tracing::error!(
+                path = %store.path().display(),
+                %error,
+                "failed to save window layout"
+            );
+        }
+    }
+
+    fn schedule_layout_save(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let geometry =
+            WindowGeometry::from_bounds(window.window_bounds().get_bounds(), window.is_maximized());
+        let layout = self.layout_state(cx);
+        let snapshot = (geometry, layout);
+        if self.last_layout_snapshot == Some(snapshot) {
+            return;
+        }
+
+        self.last_layout_snapshot = Some(snapshot);
+        self.layout_save_generation = self.layout_save_generation.wrapping_add(1);
+        let generation = self.layout_save_generation;
+        cx.spawn(async move |wiremann, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(650))
+                .await;
+            let _ = wiremann.update(cx, |wiremann, cx| {
+                if wiremann.layout_save_generation == generation {
+                    wiremann.persist_layout_snapshot(geometry, layout, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn notify_image_views(&mut self, cx: &mut Context<Self>) {
@@ -181,6 +238,7 @@ impl Wiremann {
 impl Render for Wiremann {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<Theme>();
+        self.schedule_layout_save(window, cx);
 
         let page = *cx.global::<Page>();
         let popout_enabled = cx.global::<PopOutState>().enabled;
