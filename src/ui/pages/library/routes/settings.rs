@@ -20,6 +20,7 @@ use gpui::{
 };
 use wgpui_motion::prelude::MotionExt;
 
+use crate::audio::{Audio, AudioOutputDevice};
 use crate::controller::{Controller, commands::SystemIntegrationCommand};
 use crate::settings::{AudioFileType, LyricsProvider, Settings, SettingsStore, StartupDestination};
 use crate::ui::{
@@ -147,13 +148,13 @@ impl SettingsCategory {
         };
 
         let dropdown = settings.open_dropdown.and_then(|id| {
-            let options = SettingsSection::dropdown_options(id)?;
+            let options = settings.dropdown_options(id)?;
             let anchor = settings.dropdown_bounds?;
             let page = settings.page_bounds?;
             Some(
                 dropdown_menu(
                     id,
-                    options,
+                    &options,
                     entity.clone(),
                     settings.dropdown(id),
                     anchor,
@@ -292,6 +293,7 @@ pub struct SettingsSection {
     recording_shortcut: Option<&'static str>,
     scroll_handles: [ScrollHandle; 10],
     preference_save_generation: u64,
+    output_devices: Vec<AudioOutputDevice>,
 }
 
 impl SettingsSection {
@@ -403,7 +405,18 @@ impl SettingsSection {
                     .scan_file_types
                     .contains(&AudioFileType::Ogg),
             ),
+            (
+                "scan_aac",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::Aac),
+            ),
         ]);
+        let output_devices = Audio::output_devices().unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not enumerate audio output devices");
+            Vec::new()
+        });
         let dropdown_values = HashMap::from([
             (
                 "startup_location",
@@ -418,7 +431,10 @@ impl SettingsSection {
             ),
             (
                 "output_device",
-                output_device_index(preferences.audio.output_device_id.as_deref()),
+                output_device_index(
+                    &output_devices,
+                    preferences.audio.output_device_id.as_deref(),
+                ),
             ),
             (
                 "image_cache",
@@ -444,23 +460,26 @@ impl SettingsSection {
             recording_shortcut: None,
             scroll_handles: std::array::from_fn(|_| ScrollHandle::new()),
             preference_save_generation: 0,
+            output_devices,
         }
     }
 
-    fn dropdown_options(id: &'static str) -> Option<&'static [&'static str]> {
-        match id {
-            "startup_location" => Some(&["Player", "Library Home"]),
-            "theme" => Some(&["Dark"]),
-            "seek_amount" => Some(&["5 seconds", "10 seconds", "15 seconds", "30 seconds"]),
-            "output_device" => Some(&[
-                "System Default",
-                "Built-in Speakers",
-                "USB Audio Device",
-                "Bluetooth Headphones",
-            ]),
-            "image_cache" => Some(&["64 MB", "128 MB", "256 MB", "512 MB", "1 GB"]),
-            _ => None,
-        }
+    fn dropdown_options(&self, id: &'static str) -> Option<Vec<String>> {
+        let options: Vec<String> = match id {
+            "startup_location" => ["Player", "Library Home"].map(str::to_string).to_vec(),
+            "theme" => ["Dark"].map(str::to_string).to_vec(),
+            "seek_amount" => ["5 seconds", "10 seconds", "15 seconds", "30 seconds"]
+                .map(str::to_string)
+                .to_vec(),
+            "output_device" => std::iter::once("System Default".to_string())
+                .chain(self.output_devices.iter().map(|device| device.name.clone()))
+                .collect(),
+            "image_cache" => ["64 MB", "128 MB", "256 MB", "512 MB", "1 GB"]
+                .map(str::to_string)
+                .to_vec(),
+            _ => return None,
+        };
+        Some(options)
     }
 
     pub(super) fn toggle(&self, key: &'static str) -> bool {
@@ -474,13 +493,33 @@ impl SettingsSection {
     pub(super) fn set_dropdown_value(&mut self, key: &'static str, value: usize) {
         self.dropdown_values.insert(key, value);
         if key == "output_device" {
-            self.preferences.audio.output_device_id = match value {
-                1 => Some("builtin-speakers".to_string()),
-                2 => Some("usb-audio-device".to_string()),
-                3 => Some("bluetooth-headphones".to_string()),
-                _ => None,
-            };
+            self.preferences.audio.output_device_id = value
+                .checked_sub(1)
+                .and_then(|index| self.output_devices.get(index))
+                .map(|device| device.id.clone());
         }
+    }
+
+    pub(in crate::ui::pages::library) fn restore_output_device(
+        &mut self,
+        device_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.preferences.audio.output_device_id = device_id.clone();
+        self.dropdown_values.insert(
+            "output_device",
+            output_device_index(&self.output_devices, device_id.as_deref()),
+        );
+        let store = cx.global_mut::<SettingsStore>();
+        store.settings.audio.output_device_id = device_id;
+        if let Err(error) = store.save() {
+            tracing::error!(
+                path = %store.path().display(),
+                %error,
+                "failed to save active audio output device"
+            );
+        }
+        cx.notify();
     }
 
     pub(super) fn persist_preferences(&mut self, cx: &mut Context<Self>) {
@@ -489,6 +528,18 @@ impl SettingsSection {
             .settings
             .general
             .system_media_integration;
+        let previous_file_types = cx
+            .global::<SettingsStore>()
+            .settings
+            .library
+            .scan_file_types
+            .clone();
+        let previous_output_device_id = cx
+            .global::<SettingsStore>()
+            .settings
+            .audio
+            .output_device_id
+            .clone();
         let toggles = self.toggles.clone();
         let dropdown_values = self.dropdown_values.clone();
         let toggle = |key| toggles.get(key).copied().unwrap_or(false);
@@ -540,6 +591,11 @@ impl SettingsSection {
             AudioFileType::Ogg,
             toggle("scan_ogg"),
         );
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::Aac,
+            toggle("scan_aac"),
+        );
         self.preferences.general.startup_destination = if dropdown("startup_location") == 0 {
             StartupDestination::Player
         } else {
@@ -549,6 +605,12 @@ impl SettingsSection {
             [5, 10, 15, 30][dropdown("seek_amount").min(3)];
         self.preferences.advanced.image_cache_capacity_mb =
             [64, 128, 256, 512, 1024][dropdown("image_cache").min(4)];
+        self.preferences.library.sort_choices = cx
+            .global::<SettingsStore>()
+            .settings
+            .library
+            .sort_choices
+            .clone();
 
         let store = cx.global_mut::<SettingsStore>();
         store.settings = self.preferences.clone();
@@ -578,6 +640,20 @@ impl SettingsSection {
                 .global::<Controller>()
                 .system_integration_tx
                 .send(SystemIntegrationCommand::SetEnabled(system_media_enabled));
+        }
+        if self.preferences.library.scan_file_types != previous_file_types {
+            let _ = cx.global::<Controller>().scanner_tx.send(
+                crate::controller::commands::ScannerCommand::SetFileTypes(
+                    self.preferences.library.scan_file_types.clone(),
+                ),
+            );
+        }
+        if self.preferences.audio.output_device_id != previous_output_device_id {
+            let _ = cx.global::<Controller>().audio_tx.send(
+                crate::controller::commands::AudioCommand::SetOutputDevice(
+                    self.preferences.audio.output_device_id.clone(),
+                ),
+            );
         }
     }
 }
@@ -629,13 +705,10 @@ const fn seek_amount_index(seconds: u16) -> usize {
     }
 }
 
-fn output_device_index(device_id: Option<&str>) -> usize {
-    match device_id {
-        Some("builtin-speakers") => 1,
-        Some("usb-audio-device") => 2,
-        Some("bluetooth-headphones") => 3,
-        _ => 0,
-    }
+fn output_device_index(devices: &[AudioOutputDevice], device_id: Option<&str>) -> usize {
+    device_id
+        .and_then(|id| devices.iter().position(|device| device.id == id))
+        .map_or(0, |index| index + 1)
 }
 
 const fn cache_capacity_index(megabytes: u16) -> usize {

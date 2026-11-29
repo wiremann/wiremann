@@ -25,7 +25,7 @@ use crate::ui::pages::library::sort::{SortControlsState, SortField, SortMenu};
 use crate::ui::theme::Theme;
 use crate::{
     app::layout::{LayoutState, LayoutStore},
-    settings::SettingsStore,
+    settings::{LibrarySortCollection, LibrarySortField, SettingsStore, SortPreference},
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -111,13 +111,110 @@ impl LibraryRoutes {
     }
 }
 
+fn initial_sort(
+    saved: &std::collections::BTreeMap<LibrarySortCollection, SortPreference>,
+    collection: LibrarySortCollection,
+    default_field: SortField,
+) -> SortControlsState {
+    saved.get(&collection).map_or(
+        SortControlsState {
+            field: default_field,
+            descending: false,
+        },
+        |saved| SortControlsState {
+            field: match saved.field {
+                LibrarySortField::Title => SortField::Title,
+                LibrarySortField::Artist => SortField::Artist,
+                LibrarySortField::Album => SortField::Album,
+                LibrarySortField::Duration => SortField::Duration,
+                LibrarySortField::FileName => SortField::FileName,
+                LibrarySortField::Name => SortField::Name,
+                LibrarySortField::TrackCount => SortField::TrackCount,
+                LibrarySortField::AlbumCount => SortField::AlbumCount,
+            },
+            descending: saved.descending,
+        },
+    )
+}
+
+fn observe_sort_preferences<T: 'static>(
+    cx: &mut Context<T>,
+    sort: &Entity<SortControlsState>,
+    collection: LibrarySortCollection,
+) {
+    cx.observe(sort, move |_, sort, cx| {
+        let value = *sort.read(cx);
+        let store = cx.global_mut::<SettingsStore>();
+        if !store.settings.library.remember_sorting_choices {
+            return;
+        }
+
+        store.settings.library.sort_choices.insert(
+            collection,
+            SortPreference {
+                field: match value.field {
+                    SortField::Title => LibrarySortField::Title,
+                    SortField::Artist => LibrarySortField::Artist,
+                    SortField::Album => LibrarySortField::Album,
+                    SortField::Duration => LibrarySortField::Duration,
+                    SortField::FileName => LibrarySortField::FileName,
+                    SortField::Name => LibrarySortField::Name,
+                    SortField::TrackCount => LibrarySortField::TrackCount,
+                    SortField::AlbumCount => LibrarySortField::AlbumCount,
+                },
+                descending: value.descending,
+            },
+        );
+        if let Err(error) = store.save() {
+            tracing::error!(
+                path = %store.path().display(),
+                %error,
+                "failed to save library sort preference"
+            );
+        }
+    })
+    .detach();
+}
+
 impl LibraryPage {
+    pub fn restore_output_device(&mut self, device_id: Option<String>, cx: &mut Context<Self>) {
+        self.settings.update(cx, |settings, cx| {
+            settings.restore_output_device(device_id, cx);
+        });
+    }
+
     pub fn new(cx: &mut App) -> Self {
+        let settings = cx.global::<SettingsStore>().settings.clone();
         let remember_layout = cx
             .global::<SettingsStore>()
             .settings
             .general
             .remember_layout;
+        let sort_choices = if settings.library.remember_sorting_choices {
+            settings.library.sort_choices.clone()
+        } else {
+            Default::default()
+        };
+        let albums_sort = initial_sort(
+            &sort_choices,
+            LibrarySortCollection::Albums,
+            SortField::Name,
+        );
+        let artists_sort = initial_sort(
+            &sort_choices,
+            LibrarySortCollection::Artists,
+            SortField::Name,
+        );
+        let playlists_sort = initial_sort(
+            &sort_choices,
+            LibrarySortCollection::Playlists,
+            SortField::Name,
+        );
+        let tracks_sort = initial_sort(
+            &sort_choices,
+            LibrarySortCollection::Tracks,
+            SortField::Title,
+        );
         let saved_layout = if remember_layout {
             cx.global::<LayoutStore>().layout()
         } else {
@@ -145,10 +242,8 @@ impl LibraryPage {
                 scroll_handle: UniformListScrollHandle::new(),
             }),
             albums: cx.new(|cx| {
-                let sort = cx.new(|_| SortControlsState {
-                    field: SortField::Name,
-                    descending: false,
-                });
+                let sort = cx.new(|_| albums_sort);
+                observe_sort_preferences(cx, &sort, LibrarySortCollection::Albums);
                 AlbumsSection {
                     scroll_handle: ScrollHandle::new(),
                     grid_controller: VirtualGridScrollController::new(),
@@ -172,10 +267,8 @@ impl LibraryPage {
                 scroll_handle: UniformListScrollHandle::new(),
             }),
             artists: cx.new(|cx| {
-                let sort = cx.new(|_| SortControlsState {
-                    field: SortField::Name,
-                    descending: false,
-                });
+                let sort = cx.new(|_| artists_sort);
+                observe_sort_preferences(cx, &sort, LibrarySortCollection::Artists);
                 ArtistsSection {
                     scroll_handle: ScrollHandle::new(),
                     grid_controller: VirtualGridScrollController::new(),
@@ -202,10 +295,8 @@ impl LibraryPage {
                 scroll_handle: UniformListScrollHandle::new(),
             }),
             playlists: cx.new(|cx| {
-                let sort = cx.new(|_| SortControlsState {
-                    field: SortField::Name,
-                    descending: false,
-                });
+                let sort = cx.new(|_| playlists_sort);
+                observe_sort_preferences(cx, &sort, LibrarySortCollection::Playlists);
                 PlaylistsSection {
                     scroll_handle: ScrollHandle::new(),
                     grid_controller: VirtualGridScrollController::new(),
@@ -232,10 +323,8 @@ impl LibraryPage {
                 avail_width: cx.new(|_| 800.0),
             }),
             tracks: cx.new(|cx| {
-                let sort = cx.new(|_| SortControlsState {
-                    field: SortField::Title,
-                    descending: false,
-                });
+                let sort = cx.new(|_| tracks_sort);
+                observe_sort_preferences(cx, &sort, LibrarySortCollection::Tracks);
                 TracksSection {
                     scroll_handle: UniformListScrollHandle::new(),
                     sort_menu: cx.new(|_| {

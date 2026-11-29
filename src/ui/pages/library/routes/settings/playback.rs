@@ -4,7 +4,7 @@ use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{dropdown_row, group},
+    components::{dropdown_row, group, string_options},
 };
 
 pub(super) fn render(
@@ -23,7 +23,7 @@ pub(super) fn render(
                     "seek_amount",
                     "Seek amount",
                     "Time skipped by each seek action.",
-                    &["5 seconds", "10 seconds", "15 seconds", "30 seconds"],
+                    &string_options(["5 seconds", "10 seconds", "15 seconds", "30 seconds"]),
                     entity,
                     settings.dropdown("seek_amount"),
                     settings.open_dropdown == Some("seek_amount"),

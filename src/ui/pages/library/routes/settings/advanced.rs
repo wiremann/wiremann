@@ -4,7 +4,7 @@ use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{action_row, dropdown_row, group},
+    components::{action_row, dropdown_row, group, string_options},
 };
 
 pub(super) fn render(
@@ -23,7 +23,7 @@ pub(super) fn render(
                     "image_cache",
                     "Image cache capacity",
                     "Default capacity: 256 MB.",
-                    &["64 MB", "128 MB", "256 MB", "512 MB", "1 GB"],
+                    &string_options(["64 MB", "128 MB", "256 MB", "512 MB", "1 GB"]),
                     entity.clone(),
                     settings.dropdown("image_cache"),
                     settings.open_dropdown == Some("image_cache"),

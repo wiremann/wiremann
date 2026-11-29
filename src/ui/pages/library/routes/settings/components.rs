@@ -184,14 +184,14 @@ pub(super) fn dropdown_row(
     id: &'static str,
     title: &'static str,
     description: &'static str,
-    options: &'static [&'static str],
+    options: &[String],
     settings: Entity<SettingsSection>,
     selected: usize,
     _opened: bool,
     theme: &Theme,
 ) -> impl IntoElement {
     let current = selected.min(options.len().saturating_sub(1));
-    let value = options.get(current).copied().unwrap_or("");
+    let value = options.get(current).cloned().unwrap_or_default();
     let state_for_toggle = settings.clone();
     let settings_for_bounds = settings.clone();
     let control = div().w_full().max_w(px(280.0)).child(observe_bounds(
@@ -247,7 +247,7 @@ pub(super) fn dropdown_row(
 
 pub(super) fn dropdown_menu(
     id: &'static str,
-    options: &'static [&'static str],
+    options: &[String],
     settings: Entity<SettingsSection>,
     selected: usize,
     anchor: Bounds<Pixels>,
@@ -322,8 +322,12 @@ pub(super) fn dropdown_menu(
                 })
                 .motion(format!("settings_dropdown_option_motion_{id}_{index}"))
                 .transition(sidebar_transition())
-                .child(*option)
+                .child(option.clone())
         }))
+}
+
+pub(super) fn string_options<const N: usize>(options: [&str; N]) -> [String; N] {
+    options.map(str::to_string)
 }
 
 pub(super) fn checkbox_row(

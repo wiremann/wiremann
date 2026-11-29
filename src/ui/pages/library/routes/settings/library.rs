@@ -4,7 +4,7 @@ use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{action_row, checkbox_row, group, toggle_row},
+    components::{checkbox_row, group, toggle_row},
 };
 
 pub(super) fn render(
@@ -14,20 +14,11 @@ pub(super) fn render(
 ) -> Vec<AnyElement> {
     vec![
         group(
-            "library_folders",
-            "Library folders",
-            "Choose folders and supported audio formats.",
+            "library_sorting",
+            "Sorting",
+            "Keep your preferred sort order for each collection.",
             0,
             vec![
-                action_row(
-                    "manage_library_folders",
-                    "Music folders",
-                    "Folder management is not connected yet.",
-                    "Manage folders",
-                    false,
-                    theme,
-                )
-                .into_any_element(),
                 toggle_row(
                     "remember_sorting",
                     "Remember sorting choices",
@@ -88,8 +79,17 @@ pub(super) fn render(
                     "scan_ogg",
                     "OGG",
                     "Ogg Vorbis",
-                    entity,
+                    entity.clone(),
                     settings.toggle("scan_ogg"),
+                    theme,
+                )
+                .into_any_element(),
+                checkbox_row(
+                    "scan_aac",
+                    "AAC",
+                    "Advanced Audio Coding",
+                    entity,
+                    settings.toggle("scan_aac"),
                     theme,
                 )
                 .into_any_element(),

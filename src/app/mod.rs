@@ -63,9 +63,13 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
             cx.open_window(window_options, |window, cx| {
                 info!("Initializing engines...");
 
-                let (mut audio, audio_tx, audio_rx) = Audio::new();
+                let (mut audio, audio_tx, audio_rx) =
+                    Audio::new(settings.settings.audio.output_device_id.as_deref());
 
-                let (mut scanner, scanner_tx, scanner_rx) = Scanner::new(app_paths.clone());
+                let (mut scanner, scanner_tx, scanner_rx) = Scanner::new(
+                    app_paths.clone(),
+                    settings.settings.library.scan_file_types.clone(),
+                );
 
                 let (cacher, cacher_tx, cacher_rx) = Cacher::new(app_paths.clone());
 

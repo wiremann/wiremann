@@ -12,6 +12,9 @@ pub(super) fn render(
     entity: Entity<SettingsSection>,
     theme: &Theme,
 ) -> Vec<AnyElement> {
+    let options = settings
+        .dropdown_options("output_device")
+        .unwrap_or_default();
     vec![
         group(
             "audio_output",
@@ -22,13 +25,8 @@ pub(super) fn render(
                 dropdown_row(
                     "output_device",
                     "Output device",
-                    "Device selection is a visual placeholder.",
-                    &[
-                        "System Default",
-                        "Built-in Speakers",
-                        "USB Audio Device",
-                        "Bluetooth Headphones",
-                    ],
+                    "Changes the audio output used for playback.",
+                    &options,
                     entity,
                     settings.dropdown("output_device"),
                     settings.open_dropdown == Some("output_device"),

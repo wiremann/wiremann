@@ -4,7 +4,7 @@ use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{dropdown_row, group, slider_row, toggle_row},
+    components::{dropdown_row, group, slider_row, string_options, toggle_row},
 };
 
 pub(super) fn render(
@@ -24,7 +24,7 @@ pub(super) fn render(
                     "theme",
                     "Color theme",
                     "The dark theme is currently available.",
-                    &["Dark"],
+                    &string_options(["Dark"]),
                     entity.clone(),
                     settings.dropdown("theme"),
                     settings.open_dropdown == Some("theme"),

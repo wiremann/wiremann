@@ -4,7 +4,7 @@ use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{dropdown_row, group, toggle_row},
+    components::{dropdown_row, group, string_options, toggle_row},
 };
 
 pub(super) fn render(
@@ -23,7 +23,7 @@ pub(super) fn render(
                     "startup_location",
                     "Open Wiremann to",
                     "Choose the first page shown at launch.",
-                    &["Player", "Library Home"],
+                    &string_options(["Player", "Library Home"]),
                     entity.clone(),
                     settings.dropdown("startup_location"),
                     settings.open_dropdown == Some("startup_location"),

@@ -16,6 +16,11 @@ pub enum AudioEvent {
     Position(Duration),
     PlaybackStatus(PlaybackStatus),
     TrackEnded,
+    OutputDeviceFailed {
+        requested_device_id: Option<String>,
+        active_device_id: Option<String>,
+        error: String,
+    },
 }
 
 #[derive(Clone, PartialEq, Debug)]

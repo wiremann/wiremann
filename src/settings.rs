@@ -9,7 +9,7 @@ use gpui::Global;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 1;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Error)]
 pub enum SettingsError {
@@ -139,6 +139,7 @@ pub struct AudioSettings {
 pub struct LibrarySettings {
     pub folders: Vec<PathBuf>,
     pub remember_sorting_choices: bool,
+    pub sort_choices: BTreeMap<LibrarySortCollection, SortPreference>,
     pub scan_file_types: BTreeSet<AudioFileType>,
 }
 
@@ -147,15 +148,43 @@ impl Default for LibrarySettings {
         Self {
             folders: Vec::new(),
             remember_sorting_choices: true,
+            sort_choices: BTreeMap::new(),
             scan_file_types: BTreeSet::from([
                 AudioFileType::Mp3,
                 AudioFileType::Flac,
                 AudioFileType::Wav,
                 AudioFileType::M4a,
                 AudioFileType::Ogg,
+                AudioFileType::Aac,
             ]),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub enum LibrarySortCollection {
+    Tracks,
+    Albums,
+    Artists,
+    Playlists,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum LibrarySortField {
+    Title,
+    Artist,
+    Album,
+    Duration,
+    FileName,
+    Name,
+    TrackCount,
+    AlbumCount,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SortPreference {
+    pub field: LibrarySortField,
+    pub descending: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -165,6 +194,20 @@ pub enum AudioFileType {
     Wav,
     M4a,
     Ogg,
+    Aac,
+}
+
+impl AudioFileType {
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Mp3 => "mp3",
+            Self::Flac => "flac",
+            Self::Wav => "wav",
+            Self::M4a => "m4a",
+            Self::Ogg => "ogg",
+            Self::Aac => "aac",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -270,6 +313,9 @@ impl SettingsStore {
             return Err(SettingsError::UnsupportedVersion(settings.schema_version));
         }
         if settings.schema_version < SETTINGS_SCHEMA_VERSION {
+            if settings.schema_version < 2 {
+                settings.library.scan_file_types.insert(AudioFileType::Aac);
+            }
             settings.schema_version = SETTINGS_SCHEMA_VERSION;
         }
         settings.validate();
@@ -335,7 +381,14 @@ mod tests {
 
     #[test]
     fn settings_round_trip_through_ron() {
-        let original = Settings::default();
+        let mut original = Settings::default();
+        original.library.sort_choices.insert(
+            LibrarySortCollection::Tracks,
+            SortPreference {
+                field: LibrarySortField::Duration,
+                descending: true,
+            },
+        );
         let ron = ron::ser::to_string(&original).unwrap();
         let decoded: Settings = ron::from_str(&ron).unwrap();
         assert_eq!(decoded, original);
@@ -343,7 +396,7 @@ mod tests {
 
     #[test]
     fn missing_fields_use_current_defaults() {
-        let decoded: Settings = ron::from_str("(schema_version: 1)").unwrap();
+        let decoded: Settings = ron::from_str("(schema_version: 2)").unwrap();
         assert_eq!(decoded, Settings::default());
     }
 
@@ -374,14 +427,35 @@ mod tests {
     #[test]
     fn settings_store_rejects_future_versions_without_overwriting_them() {
         let path = temporary_settings_path();
-        let contents = "(schema_version: 2)";
+        let contents = "(schema_version: 3)";
         fs::write(&path, contents).unwrap();
 
         assert!(matches!(
             SettingsStore::load(&path),
-            Err(SettingsError::UnsupportedVersion(2))
+            Err(SettingsError::UnsupportedVersion(3))
         ));
         assert_eq!(fs::read_to_string(&path).unwrap(), contents);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn settings_store_migrates_existing_scan_formats() {
+        let path = temporary_settings_path();
+        let mut settings = Settings::default();
+        settings.schema_version = 1;
+        settings.library.scan_file_types.remove(&AudioFileType::Aac);
+        fs::write(&path, ron::ser::to_string(&settings).unwrap()).unwrap();
+
+        let loaded = SettingsStore::load(&path).unwrap();
+
+        assert_eq!(loaded.settings.schema_version, SETTINGS_SCHEMA_VERSION);
+        assert!(
+            loaded
+                .settings
+                .library
+                .scan_file_types
+                .contains(&AudioFileType::Aac)
+        );
         fs::remove_file(path).unwrap();
     }
 }

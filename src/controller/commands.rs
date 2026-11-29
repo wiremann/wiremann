@@ -5,6 +5,8 @@ use crate::controller::state::{
     LibraryState, ListenMetrics, PlaybackState, PlaybackStatus, QueueState,
 };
 use crate::lyrics_manager::Lyrics;
+use crate::settings::AudioFileType;
+use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -19,9 +21,11 @@ pub enum AudioCommand {
     Stop,
     SetVolume(f32),
     Seek(Duration),
+    SetOutputDevice(Option<String>),
 }
 
 pub enum ScannerCommand {
+    SetFileTypes(BTreeSet<AudioFileType>),
     ScanDir(PathBuf),
     ScanDirRescan { path: PathBuf, playlist: PlaylistId },
     ScanTrack(PathBuf),
