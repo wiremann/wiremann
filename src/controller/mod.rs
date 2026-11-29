@@ -190,6 +190,14 @@ impl Controller {
     }
 
     pub fn load_queue_current(&self, cx: &App) {
+        self.load_queue_current_with_mode(cx, true);
+    }
+
+    pub fn load_queue_current_paused(&self, cx: &App) {
+        self.load_queue_current_with_mode(cx, false);
+    }
+
+    fn load_queue_current_with_mode(&self, cx: &App, autoplay: bool) {
         let state = self.state.read(cx);
 
         info!(
@@ -203,9 +211,12 @@ impl Controller {
             && let Some(source) = track.get_valid_source()
         {
             info!(?track_id, path = ?source.path, "load_queue_current sending commands");
-            self.audio_tx
-                .send(AudioCommand::Load(track_id, source.path.clone()))
-                .ok();
+            let command = if autoplay {
+                AudioCommand::Load(track_id, source.path.clone())
+            } else {
+                AudioCommand::LoadPaused(track_id, source.path.clone())
+            };
+            self.audio_tx.send(command).ok();
             self.image_processor_tx
                 .send(ImageProcessorCommand::GetCurrentAlbumArt(
                     track_id,

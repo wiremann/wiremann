@@ -23,6 +23,10 @@ use crate::ui::pages::library::routes::tracks::TracksSection;
 use crate::ui::pages::library::sidebar::{COLLAPSED_SIDEBAR_WIDTH, Sidebar};
 use crate::ui::pages::library::sort::{SortControlsState, SortField, SortMenu};
 use crate::ui::theme::Theme;
+use crate::{
+    app::layout::{LayoutState, LayoutStore},
+    settings::SettingsStore,
+};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Context, ElementId, Entity, Global, InteractiveElement, IntoElement,
@@ -107,14 +111,31 @@ impl LibraryRoutes {
 
 impl LibraryPage {
     pub fn new(cx: &mut App) -> Self {
-        let sidebar_collapsed = cx.new(|_| false);
+        let remember_layout = cx
+            .global::<SettingsStore>()
+            .settings
+            .general
+            .remember_layout;
+        let saved_layout = if remember_layout {
+            cx.global::<LayoutStore>().layout()
+        } else {
+            LayoutState::default()
+        };
+        let sidebar_collapsed = cx.new(|_| saved_layout.library_sidebar_collapsed);
         LibraryPage {
             sidebar: cx.new(|_| Sidebar {
                 collapsed: sidebar_collapsed.clone(),
             }),
             sidebar_collapsed,
             sidebar_auto_collapsed: false,
-            sidebar_width: cx.new(|_| ResizeState::new(ResizeSide::Left, 256.0, 220.0, 420.0)),
+            sidebar_width: cx.new(|_| {
+                ResizeState::new(
+                    ResizeSide::Left,
+                    saved_layout.library_sidebar_width,
+                    220.0,
+                    420.0,
+                )
+            }),
             album: cx.new(|cx| AlbumViewSection {
                 album_id: cx.new(|_| None),
                 scroll_handle: UniformListScrollHandle::new(),
@@ -249,6 +270,15 @@ impl LibraryPage {
             LibraryRoutes::Artist(_) => self.artist.update(cx, |_, cx| cx.notify()),
             LibraryRoutes::Playlist(_) => self.playlist.update(cx, |_, cx| cx.notify()),
             LibraryRoutes::Settings | LibraryRoutes::Plugins => {}
+        }
+    }
+
+    pub fn layout_state(&self, cx: &App) -> LayoutState {
+        LayoutState {
+            library_sidebar_width: self.sidebar_width.read(cx).width(),
+            library_sidebar_collapsed: *self.sidebar_collapsed.read(cx)
+                && !self.sidebar_auto_collapsed,
+            ..LayoutState::default()
         }
     }
 }

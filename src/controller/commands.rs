@@ -11,6 +11,7 @@ use std::time::Duration;
 
 pub enum AudioCommand {
     Load(TrackId, PathBuf),
+    LoadPaused(TrackId, PathBuf),
     GetPosition,
     CheckTrackEnded,
     Play,
@@ -71,6 +72,7 @@ pub enum CacherCommand {
 }
 
 pub enum SystemIntegrationCommand {
+    SetEnabled(bool),
     SetMetadata {
         title: String,
         artist: String,

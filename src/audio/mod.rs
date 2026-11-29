@@ -44,7 +44,8 @@ impl Audio {
     pub fn run(&mut self) -> Result<(), AudioError> {
         loop {
             match self.rx.recv()? {
-                AudioCommand::Load(id, path) => self.load_path(id, path)?,
+                AudioCommand::Load(id, path) => self.load_path(id, path, true)?,
+                AudioCommand::LoadPaused(id, path) => self.load_path(id, path, false)?,
                 AudioCommand::GetPosition => self.emit_position(),
                 AudioCommand::CheckTrackEnded => self.check_track_ended(),
                 AudioCommand::Play => self.play(),
@@ -56,7 +57,7 @@ impl Audio {
         }
     }
 
-    fn load_path(&mut self, id: TrackId, path: PathBuf) -> Result<(), AudioError> {
+    fn load_path(&mut self, id: TrackId, path: PathBuf, autoplay: bool) -> Result<(), AudioError> {
         self.player.stop();
 
         let prev_vol = self.player.volume();
@@ -71,6 +72,9 @@ impl Audio {
             .with_seekable(true)
             .build()?;
 
+        if !autoplay {
+            self.player.pause();
+        }
         self.player.append(source);
 
         self.track_ended = false;
@@ -79,7 +83,9 @@ impl Audio {
 
         let _ = self.tx.send(AudioEvent::TrackLoaded(id, path));
 
-        self.play();
+        if autoplay {
+            self.play();
+        }
 
         Ok(())
     }

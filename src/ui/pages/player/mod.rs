@@ -3,7 +3,9 @@ pub mod lyrics;
 pub mod queue;
 
 use crate::{
+    app::layout::{LayoutState, LayoutStore, PlayerPanelTab},
     controller::{Controller, state::PlaybackStatus},
+    settings::SettingsStore,
     ui::{
         animations::{page_transition, sidebar_transition},
         components::{
@@ -60,11 +62,31 @@ struct PanelTransitionState {
 impl PlayerPage {
     pub fn new(cx: &mut App, controlbar: Entity<ControlBar>) -> Self {
         let queue_scroll_handle = UniformListScrollHandle::new();
-        let show_panel = cx.new(|_| true);
-        let current_panel = cx.new(|_| Panel::Queue);
+        let remember_layout = cx
+            .global::<SettingsStore>()
+            .settings
+            .general
+            .remember_layout;
+        let saved_layout = if remember_layout {
+            cx.global::<LayoutStore>().layout()
+        } else {
+            LayoutState::default()
+        };
+        let show_panel = cx.new(|_| saved_layout.player_panel_visible);
+        let current_panel = cx.new(|_| match saved_layout.player_panel_tab {
+            PlayerPanelTab::Lyrics => Panel::Lyrics,
+            PlayerPanelTab::Queue => Panel::Queue,
+        });
         let queue_tab_hovered = cx.new(|_| false);
         let lyrics_tab_hovered = cx.new(|_| false);
-        let panel_width = cx.new(|_| ResizeState::new(ResizeSide::Right, 480.0, 360.0, 760.0));
+        let panel_width = cx.new(|_| {
+            ResizeState::new(
+                ResizeSide::Right,
+                saved_layout.player_panel_width,
+                360.0,
+                760.0,
+            )
+        });
 
         PlayerPage {
             queue: Queue::new(cx, queue_scroll_handle.clone()),
@@ -84,6 +106,18 @@ impl PlayerPage {
     pub fn notify_image_views(&mut self, cx: &mut Context<Self>) {
         self.queue.update(cx, |_, cx| cx.notify());
         cx.notify();
+    }
+
+    pub fn layout_state(&self, cx: &App) -> LayoutState {
+        LayoutState {
+            player_panel_width: self.panel_width.read(cx).width(),
+            player_panel_visible: *self.show_panel.read(cx),
+            player_panel_tab: match *self.current_panel.read(cx) {
+                Panel::Lyrics => PlayerPanelTab::Lyrics,
+                Panel::Queue => PlayerPanelTab::Queue,
+            },
+            ..LayoutState::default()
+        }
     }
 }
 

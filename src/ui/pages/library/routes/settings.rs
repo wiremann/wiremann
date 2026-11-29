@@ -20,6 +20,7 @@ use gpui::{
 };
 use wgpui_motion::prelude::MotionExt;
 
+use crate::controller::{Controller, commands::SystemIntegrationCommand};
 use crate::settings::{
     AudioFileType, LyricsProvider, Settings, SettingsStore, StartupDestination, ThemePreference,
 };
@@ -480,6 +481,11 @@ impl SettingsSection {
     }
 
     pub(super) fn persist_preferences(&mut self, cx: &mut Context<Self>) {
+        let previous_system_media_enabled = cx
+            .global::<SettingsStore>()
+            .settings
+            .general
+            .system_media_integration;
         let toggles = self.toggles.clone();
         let dropdown_values = self.dropdown_values.clone();
         let toggle = |key| toggles.get(key).copied().unwrap_or(false);
@@ -551,6 +557,13 @@ impl SettingsSection {
         store.settings = self.preferences.clone();
         if let Err(error) = store.save() {
             tracing::error!(path = %store.path().display(), %error, "failed to save settings");
+        }
+        let system_media_enabled = self.preferences.general.system_media_integration;
+        if system_media_enabled != previous_system_media_enabled {
+            let _ = cx
+                .global::<Controller>()
+                .system_integration_tx
+                .send(SystemIntegrationCommand::SetEnabled(system_media_enabled));
         }
     }
 }

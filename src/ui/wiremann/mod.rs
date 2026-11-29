@@ -18,10 +18,14 @@ use crate::ui::pages::{library::LibraryPage, player::PlayerPage};
 use crate::ui::popout::{PopOutPlayer, PopOutState};
 use crate::ui::theme::{DominantColors, Theme};
 use crate::ui::{components, global_keybinds};
+use crate::{
+    app::layout::LayoutState,
+    settings::{SettingsStore, StartupDestination},
+};
 use components::{Page, image_cache::ImageCache, window_border::window_border};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, BorrowAppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
+    App, AppContext, BorrowAppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Window, div, px,
 };
 use std::time::Duration;
@@ -48,6 +52,11 @@ struct PageTransitionState {
 
 impl Wiremann {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let startup_destination = cx
+            .global::<SettingsStore>()
+            .settings
+            .general
+            .startup_destination;
         let vol_slider_state = cx.new(|_| {
             SliderState::new()
                 .min(0.0)
@@ -104,7 +113,10 @@ impl Wiremann {
 
         cx.set_global(Theme::default());
         cx.set_global(DominantColors::default());
-        cx.set_global(Page::Player);
+        cx.set_global(match startup_destination {
+            StartupDestination::Player => Page::Player,
+            StartupDestination::LibraryHome => Page::Library,
+        });
         cx.set_global(LibraryRoutes::Home);
         cx.set_global(ImageCache::default());
         let scanning_status = ScanningStatus::new(cx).clone();
@@ -139,6 +151,18 @@ impl Wiremann {
             toast_manager,
             keybinds_overlay,
             popout_player,
+        }
+    }
+
+    pub fn layout_state(&self, cx: &App) -> LayoutState {
+        let library = self.library_page.read(cx).layout_state(cx);
+        let player = self.player_page.read(cx).layout_state(cx);
+        LayoutState {
+            library_sidebar_width: library.library_sidebar_width,
+            library_sidebar_collapsed: library.library_sidebar_collapsed,
+            player_panel_width: player.player_panel_width,
+            player_panel_visible: player.player_panel_visible,
+            player_panel_tab: player.player_panel_tab,
         }
     }
 

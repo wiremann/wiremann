@@ -1,4 +1,5 @@
 mod events;
+pub mod layout;
 mod paths;
 mod window;
 mod workers;
@@ -15,6 +16,7 @@ use crate::{
     settings::SettingsStore,
     ui::{assets::Assets, popout::PopOutHandle, res_handler::ResHandler, wiremann::Wiremann},
 };
+use layout::{LayoutStore, WindowGeometry};
 pub use paths::*;
 
 use gpui::{AppContext, Application, Result};
@@ -32,6 +34,7 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
     let assets = Assets {};
     let settings =
         SettingsStore::load(app_paths.config.join("settings.ron")).map_err(anyhow::Error::from)?;
+    let layout_store = LayoutStore::load(app_paths.config.join("layout.ron"));
 
     Application::new()
         .with_assets(assets.clone())
@@ -48,7 +51,12 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                 "Worker configuration: \nMetadata: {metadata_workers:?}\nThumbnail: {thumbnail_workers:?}\nCacher: {cacher_workers:?}"
             );
             let app_icon = gpui::WindowIcon::from_png_bytes(ICON_PNG).ok();
-            let window_options = build_window_options(app_icon, cx);
+            let window_options = build_window_options(
+                app_icon,
+                cx,
+                settings.settings.general.remember_window_size_and_position,
+                layout_store.window_geometry(),
+            );
 
             info!("Spawning application window...");
 
@@ -67,7 +75,11 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                 let raw_window_handle = window.window_handle().ok().map(|this| this.as_raw());
 
                 let (mut system_integration, system_integration_tx, system_integration_rx) =
-                    SystemIntegration::new(raw_window_handle, app_paths);
+                    SystemIntegration::new(
+                        raw_window_handle,
+                        app_paths,
+                        settings.settings.general.system_media_integration,
+                    );
 
                 let (mut lyrics_manager, lyrics_manager_tx, lyrics_manager_rx) =
                     LyricsManager::new();
@@ -104,8 +116,38 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
 
                 cx.set_global(controller.clone());
                 cx.set_global(settings.clone());
+                cx.set_global(layout_store.clone());
 
                 let view = cx.new(Wiremann::new);
+                let close_view = view.clone();
+                window.on_window_should_close(cx, move |window, cx| {
+                    close_view.update(cx, |wiremann, cx| {
+                        let bounds = window.window_bounds().get_bounds();
+                        let geometry = WindowGeometry::from_bounds(bounds, window.is_maximized());
+                        let layout = wiremann.layout_state(cx);
+                        let remember_window = cx
+                            .global::<SettingsStore>()
+                            .settings
+                            .general
+                            .remember_window_size_and_position;
+                        let remember_layout = cx
+                            .global::<SettingsStore>()
+                            .settings
+                            .general
+                            .remember_layout;
+                        let store = cx.global_mut::<LayoutStore>();
+                        if let Err(error) =
+                            store.save(Some(geometry), layout, remember_window, remember_layout)
+                        {
+                            tracing::error!(
+                                path = %store.path().display(),
+                                %error,
+                                "failed to save window layout"
+                            );
+                        }
+                    });
+                    true
+                });
 
                 cx.set_global(PopOutHandle(view.clone()));
 
