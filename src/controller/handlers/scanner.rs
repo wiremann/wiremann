@@ -3,6 +3,7 @@ use super::{
     ImageProcessorCommand, Instant, PathBuf, PlaylistId, ScannerCommand, ScannerEvent,
     ScanningStatus, ToastKind, ToastPhase, TrackId, Wiremann,
 };
+use crate::settings::SettingsStore;
 use tracing::{info, trace};
 
 impl Controller {
@@ -192,7 +193,11 @@ impl Controller {
                     tracks_without_art = art_missing,
                     "requesting online album art for tracks missing embedded covers"
                 );
+                let settings = &cx.global::<SettingsStore>().settings;
                 for (id, track) in &tracks {
+                    if !settings.artwork.fetch_online || !settings.privacy.allow_online_lookups {
+                        break;
+                    }
                     if track.image_id.is_some() {
                         continue;
                     }

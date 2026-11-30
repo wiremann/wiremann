@@ -141,14 +141,17 @@ impl Controller {
                             .map(|a| a.name.to_string())
                             .unwrap_or_default();
                         clean_track_title(&mut t, &mut a);
-                        self.image_processor_tx
-                            .send(ImageProcessorCommand::FetchAlbumArtOnline {
-                                id: *track_id,
-                                title: t,
-                                artist: a,
-                                album,
-                            })
-                            .ok();
+                        let settings = &cx.global::<SettingsStore>().settings;
+                        if settings.artwork.fetch_online && settings.privacy.allow_online_lookups {
+                            self.image_processor_tx
+                                .send(ImageProcessorCommand::FetchAlbumArtOnline {
+                                    id: *track_id,
+                                    title: t,
+                                    artist: a,
+                                    album,
+                                })
+                                .ok();
+                        }
                     }
 
                     let artist_str = track
