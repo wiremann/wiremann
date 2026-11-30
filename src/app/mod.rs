@@ -40,6 +40,7 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
         .with_assets(assets.clone())
         .run(move |cx| {
             assets.load_fonts(cx).expect("Could not load fonts");
+            cx.set_global(app_paths.clone());
 
             let WorkerConfig {
                 metadata: metadata_workers,
@@ -85,7 +86,7 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                 let (mut system_integration, system_integration_tx, system_integration_rx) =
                     SystemIntegration::new(
                         raw_window_handle,
-                        app_paths,
+                        app_paths.clone(),
                         settings.settings.general.system_media_integration,
                     );
 
