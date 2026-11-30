@@ -72,7 +72,12 @@ pub(super) fn render(
                     "Open storage location",
                     false,
                     theme,
-                    |_, _, _| {},
+                    |_, _, cx| {
+                        let paths = cx.global::<AppPaths>();
+                        if let Err(error) = open_folder(&paths.data) {
+                            tracing::error!(%error, "failed to open application storage folder");
+                        }
+                    },
                 )
                 .into_any_element(),
             ],
