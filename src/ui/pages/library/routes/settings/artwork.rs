@@ -1,10 +1,11 @@
 use gpui::{AnyElement, Entity, IntoElement};
 
+use crate::controller::{Controller, commands::CacherCommand};
 use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{action_row, group, toggle_row},
+    components::{action_row_with_click, group, toggle_row},
 };
 
 pub(super) fn render(
@@ -22,19 +23,28 @@ pub(super) fn render(
                 toggle_row(
                     "fetch_artwork",
                     "Fetch artwork online",
-                    "Online artwork lookup is a visual placeholder.",
+                    "Look up artwork online when files do not contain embedded art.",
                     entity,
                     settings.toggle("fetch_artwork"),
                     theme,
                 )
                 .into_any_element(),
-                action_row(
+                action_row_with_click(
                     "clear_artwork_cache",
                     "Artwork cache",
-                    "Cache clearing is not connected yet.",
+                    "Remove cached artwork images stored on this device.",
                     "Clear artwork cache",
                     true,
                     theme,
+                    |_, _, cx| {
+                        if let Err(error) = cx
+                            .global::<Controller>()
+                            .cacher_tx
+                            .send(CacherCommand::ClearArtworkCache)
+                        {
+                            tracing::error!(%error, "failed to queue artwork cache clear");
+                        }
+                    },
                 )
                 .into_any_element(),
             ],

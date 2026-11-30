@@ -540,6 +540,20 @@ impl SettingsSection {
             .audio
             .output_device_id
             .clone();
+        let previous_statistics_enabled = cx
+            .global::<SettingsStore>()
+            .settings
+            .privacy
+            .collect_listening_statistics;
+        let previous_online_lookups_enabled = cx
+            .global::<SettingsStore>()
+            .settings
+            .privacy
+            .allow_online_lookups;
+        let previous_lyrics_fetch_enabled =
+            cx.global::<SettingsStore>().settings.lyrics.fetch_online;
+        let previous_artwork_fetch_enabled =
+            cx.global::<SettingsStore>().settings.artwork.fetch_online;
         let toggles = self.toggles.clone();
         let dropdown_values = self.dropdown_values.clone();
         let toggle = |key| toggles.get(key).copied().unwrap_or(false);
@@ -635,6 +649,39 @@ impl SettingsSection {
         })
         .detach();
         let system_media_enabled = self.preferences.general.system_media_integration;
+        if previous_statistics_enabled && !self.preferences.privacy.collect_listening_statistics {
+            let controller = cx.global::<Controller>().clone();
+            controller.state.update(cx, |state, cx| {
+                state.metrics_session = None;
+                cx.notify();
+            });
+        }
+        if previous_online_lookups_enabled != self.preferences.privacy.allow_online_lookups {
+            let enabled = self.preferences.privacy.allow_online_lookups;
+            let controller = cx.global::<Controller>();
+            let _ = controller.image_processor_tx.send(
+                crate::controller::commands::ImageProcessorCommand::SetOnlineLookupsEnabled(
+                    enabled,
+                ),
+            );
+        }
+        if previous_lyrics_fetch_enabled != self.preferences.lyrics.fetch_online
+            || previous_online_lookups_enabled != self.preferences.privacy.allow_online_lookups
+        {
+            let _ = cx.global::<Controller>().lyrics_manager_tx.send(
+                crate::controller::commands::LyricsCommand::SetOnlineLookupsEnabled(
+                    self.preferences.lyrics.fetch_online
+                        && self.preferences.privacy.allow_online_lookups,
+                ),
+            );
+        }
+        if previous_artwork_fetch_enabled != self.preferences.artwork.fetch_online {
+            let _ = cx.global::<Controller>().image_processor_tx.send(
+                crate::controller::commands::ImageProcessorCommand::SetArtworkFetchEnabled(
+                    self.preferences.artwork.fetch_online,
+                ),
+            );
+        }
         if system_media_enabled != previous_system_media_enabled {
             let _ = cx
                 .global::<Controller>()

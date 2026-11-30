@@ -1,10 +1,13 @@
 use gpui::{AnyElement, Entity, IntoElement};
 
+use crate::controller::{Controller, commands::CacherCommand};
 use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{action_row, checkbox_row, group, placeholder_note, slider_row, toggle_row},
+    components::{
+        action_row_with_click, checkbox_row, group, placeholder_note, slider_row, toggle_row,
+    },
 };
 
 pub(super) fn render(
@@ -24,7 +27,7 @@ pub(super) fn render(
                 toggle_row(
                     "fetch_lyrics",
                     "Fetch lyrics online",
-                    "Online lookup is shown as a placeholder.",
+                    "Look up lyrics when no cached lyrics are available.",
                     entity.clone(),
                     settings.toggle("fetch_lyrics"),
                     theme,
@@ -69,13 +72,22 @@ pub(super) fn render(
                     theme,
                 )
                 .into_any_element(),
-                action_row(
+                action_row_with_click(
                     "clear_lyrics_cache",
                     "Lyrics cache",
-                    "Cache clearing is not connected yet.",
+                    "Remove downloaded lyrics stored on this device.",
                     "Clear lyrics cache",
                     true,
                     theme,
+                    |_, _, cx| {
+                        if let Err(error) = cx
+                            .global::<Controller>()
+                            .cacher_tx
+                            .send(CacherCommand::ClearLyricsCache)
+                        {
+                            tracing::error!(%error, "failed to queue lyrics cache clear");
+                        }
+                    },
                 )
                 .into_any_element(),
             ],
