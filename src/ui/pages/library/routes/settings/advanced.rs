@@ -1,10 +1,11 @@
 use gpui::{AnyElement, Entity, IntoElement};
 
+use crate::controller::{Controller, commands::CacherCommand};
 use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{action_row, dropdown_row, group, string_options},
+    components::{action_row, action_row_with_click, dropdown_row, group, string_options},
 };
 
 pub(super) fn render(
@@ -67,25 +68,43 @@ pub(super) fn render(
         group(
             "advanced_cache",
             "Cache management",
-            "These actions are visual placeholders.",
+            "Remove cached online and local artwork or lyrics.",
             2,
             vec![
-                action_row(
+                action_row_with_click(
                     "advanced_clear_artwork_cache",
                     "Artwork cache",
-                    "Cache clearing is not connected yet.",
+                    "Remove cached artwork images stored on this device.",
                     "Clear artwork cache",
                     true,
                     theme,
+                    |_, _, cx| {
+                        if let Err(error) = cx
+                            .global::<Controller>()
+                            .cacher_tx
+                            .send(CacherCommand::ClearArtworkCache)
+                        {
+                            tracing::error!(%error, "failed to queue artwork cache clear");
+                        }
+                    },
                 )
                 .into_any_element(),
-                action_row(
+                action_row_with_click(
                     "advanced_clear_lyrics_cache",
                     "Lyrics cache",
-                    "Cache clearing is not connected yet.",
+                    "Remove downloaded lyrics stored on this device.",
                     "Clear lyrics cache",
                     true,
                     theme,
+                    |_, _, cx| {
+                        if let Err(error) = cx
+                            .global::<Controller>()
+                            .cacher_tx
+                            .send(CacherCommand::ClearLyricsCache)
+                        {
+                            tracing::error!(%error, "failed to queue lyrics cache clear");
+                        }
+                    },
                 )
                 .into_any_element(),
             ],
