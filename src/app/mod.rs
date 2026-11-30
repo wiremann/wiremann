@@ -74,7 +74,11 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                 let (cacher, cacher_tx, cacher_rx) = Cacher::new(app_paths.clone());
 
                 let (mut image_processor, image_processor_tx, image_processor_rx) =
-                    ImageProcessor::new(app_paths.clone());
+                    ImageProcessor::new(
+                        app_paths.clone(),
+                        settings.settings.privacy.allow_online_lookups,
+                        settings.settings.artwork.fetch_online,
+                    );
 
                 let raw_window_handle = window.window_handle().ok().map(|this| this.as_raw());
 
@@ -86,7 +90,10 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                     );
 
                 let (mut lyrics_manager, lyrics_manager_tx, lyrics_manager_rx) =
-                    LyricsManager::new();
+                    LyricsManager::new(
+                        settings.settings.privacy.allow_online_lookups
+                            && settings.settings.lyrics.fetch_online,
+                    );
 
                 let controller = Controller::new(
                     cx.new(|_| AppState::default()),

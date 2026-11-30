@@ -13,6 +13,7 @@ use crate::controller::state::PlaybackStatus;
 use crate::controller::state::{AlbumId, ArtistId, PlaylistId};
 use crate::controller::state::{MetricsSession, TrackListenMetrics};
 use crate::controller::state::{Track, TrackId};
+use crate::settings::SettingsStore;
 use crate::ui::components::toasts::scanning_status::ScanningStatus;
 use crate::ui::components::toasts::{ToastKind, ToastPhase};
 use crate::ui::helpers::{drop_images_from_app, duration_to_slider};
@@ -698,7 +699,13 @@ impl Controller {
         artist: &str,
         album: &str,
         duration: Duration,
+        cx: &App,
     ) {
+        let settings = &cx.global::<SettingsStore>().settings;
+        if !settings.lyrics.fetch_online || !settings.privacy.allow_online_lookups {
+            return;
+        }
+        let providers = settings.lyrics.enabled_providers();
         self.lyrics_manager_tx
             .send(LyricsCommand::GetLyrics {
                 id,
@@ -706,6 +713,7 @@ impl Controller {
                 artist: artist.to_string(),
                 album: album.to_string(),
                 duration,
+                providers,
             })
             .ok();
     }
@@ -748,6 +756,18 @@ impl Controller {
     }
 
     pub fn finalize_metrics_session(&self, cx: &mut App, completed: bool) {
+        if !cx
+            .global::<SettingsStore>()
+            .settings
+            .privacy
+            .collect_listening_statistics
+        {
+            self.state.update(cx, |state, cx| {
+                state.metrics_session = None;
+                cx.notify();
+            });
+            return;
+        }
         let should_send = self.state.update(cx, |this, _| {
             let Some(session) = this.metrics_session.take() else {
                 return false;
@@ -780,6 +800,14 @@ impl Controller {
     }
 
     pub fn start_metrics_session(&self, track_id: TrackId, cx: &mut App) {
+        if !cx
+            .global::<SettingsStore>()
+            .settings
+            .privacy
+            .collect_listening_statistics
+        {
+            return;
+        }
         self.state.update(cx, |this, _| {
             let now = Self::now_secs();
 
@@ -797,6 +825,17 @@ impl Controller {
 
         let metrics = self.state.read(cx).metrics.clone();
         let _ = self.cacher_tx.send(CacherCommand::WriteMetrics(metrics));
+    }
+
+    pub fn clear_listening_history(&self, cx: &mut App) {
+        self.state.update(cx, |state, cx| {
+            state.metrics = Default::default();
+            state.metrics_session = None;
+            cx.notify();
+        });
+        if let Err(error) = self.cacher_tx.send(CacherCommand::ClearListeningHistory) {
+            tracing::error!(%error, "failed to queue listening history clear");
+        }
     }
 
     pub fn top_tracks(&self, cx: &App, limit: usize) -> Vec<TrackId> {

@@ -81,6 +81,32 @@ impl Controller {
                     }
                 }
             }
+            ImageProcessorEvent::AlbumArtUnavailable(track_id) => {
+                let settings = &cx.global::<crate::settings::SettingsStore>().settings;
+                if settings.artwork.fetch_online && settings.privacy.allow_online_lookups {
+                    let state = self.state.read(cx);
+                    if let Some(track) = state.library.tracks.get(track_id) {
+                        let title = track.title.to_string();
+                        let artist = track
+                            .artists(&state.library)
+                            .map(|artist| artist.name.to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let album = track
+                            .album(&state.library)
+                            .map(|album| album.name.to_string())
+                            .unwrap_or_default();
+                        let _ = self.image_processor_tx.send(
+                            ImageProcessorCommand::FetchAlbumArtOnline {
+                                id: *track_id,
+                                title,
+                                artist,
+                                album,
+                            },
+                        );
+                    }
+                }
+            }
             ImageProcessorEvent::InsertThumbnails(thumbnails, kind) => {
                 let mut evicted_images = Vec::new();
                 let mut images_to_persist = Vec::with_capacity(thumbnails.len());

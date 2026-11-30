@@ -218,6 +218,16 @@ pub struct LyricsSettings {
     pub sync_adjustment_ms: i16,
 }
 
+impl LyricsSettings {
+    pub fn enabled_providers(&self) -> Vec<LyricsProvider> {
+        self.providers
+            .iter()
+            .filter(|preference| preference.enabled)
+            .map(|preference| preference.provider)
+            .collect()
+    }
+}
+
 impl Default for LyricsSettings {
     fn default() -> Self {
         Self {
@@ -457,5 +467,32 @@ mod tests {
                 .contains(&AudioFileType::Aac)
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn enabled_lyrics_providers_keep_the_saved_priority_order() {
+        let settings = LyricsSettings {
+            fetch_online: true,
+            providers: vec![
+                LyricsProviderPreference {
+                    provider: LyricsProvider::Lrclib,
+                    enabled: true,
+                },
+                LyricsProviderPreference {
+                    provider: LyricsProvider::Youly,
+                    enabled: false,
+                },
+                LyricsProviderPreference {
+                    provider: LyricsProvider::Youly,
+                    enabled: true,
+                },
+            ],
+            sync_adjustment_ms: 80,
+        };
+
+        assert_eq!(
+            settings.enabled_providers(),
+            vec![LyricsProvider::Lrclib, LyricsProvider::Youly]
+        );
     }
 }
