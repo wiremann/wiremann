@@ -17,6 +17,7 @@ pub enum CacheJob {
     WriteQueueState(QueueState),
     WriteFavorites(Vec<TrackId>),
     WriteMetrics(ListenMetrics),
+    ClearMetrics,
     WriteImage {
         id: ImageId,
         kind: ImageKind,

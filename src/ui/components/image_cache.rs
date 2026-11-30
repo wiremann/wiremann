@@ -76,6 +76,25 @@ impl ImageCache {
         self.images.clear();
     }
 
+    pub fn clear_kind(&mut self, kind: ImageKind) -> Vec<Arc<RenderImage>> {
+        let keys = self
+            .images
+            .iter()
+            .filter_map(|(key, _)| (key.1 == kind).then_some(*key))
+            .collect::<Vec<_>>();
+        let images = keys
+            .into_iter()
+            .filter_map(|key| self.images.pop(&key))
+            .collect();
+        self.inflight.retain(|(_, image_kind)| *image_kind != kind);
+        self.pending_tracks
+            .retain(|(_, image_kind)| *image_kind != kind);
+        if kind == ImageKind::AlbumArt {
+            self.current = None;
+        }
+        images
+    }
+
     pub fn add(&mut self, id: ImageId, image: Arc<RenderImage>) -> Option<Arc<RenderImage>> {
         self.add_kind(id, ImageKind::ThumbnailSmall, image)
     }
@@ -171,5 +190,22 @@ mod tests {
         cache.request([image_id], &tx, ImageKind::ThumbnailSmall);
 
         assert_eq!(rx.try_iter().count(), 2);
+    }
+
+    #[test]
+    fn clearing_image_kind_preserves_other_inflight_kinds() {
+        let mut cache = ImageCache::default();
+        let image_id = ImageId([2; 16]);
+        cache.inflight.insert((image_id, ImageKind::AlbumArt));
+        cache.inflight.insert((image_id, ImageKind::ThumbnailSmall));
+
+        assert!(cache.clear_kind(ImageKind::AlbumArt).is_empty());
+        assert!(!cache.inflight.contains(&(image_id, ImageKind::AlbumArt)));
+        assert!(
+            cache
+                .inflight
+                .contains(&(image_id, ImageKind::ThumbnailSmall))
+        );
+        assert!(cache.current.is_none());
     }
 }

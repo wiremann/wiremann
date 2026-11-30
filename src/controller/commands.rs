@@ -5,7 +5,7 @@ use crate::controller::state::{
     LibraryState, ListenMetrics, PlaybackState, PlaybackStatus, QueueState,
 };
 use crate::lyrics_manager::Lyrics;
-use crate::settings::AudioFileType;
+use crate::settings::{AudioFileType, LyricsProvider};
 use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -33,6 +33,8 @@ pub enum ScannerCommand {
 }
 
 pub enum ImageProcessorCommand {
+    SetOnlineLookupsEnabled(bool),
+    SetArtworkFetchEnabled(bool),
     GetThumbnails(HashSet<(TrackId, PathBuf)>, ImageKind),
     GetCurrentAlbumArt(TrackId, PathBuf),
     FetchAlbumArtOnline {
@@ -56,6 +58,9 @@ pub enum CacherCommand {
     WriteQueueState(QueueState),
     WriteFavorites(Vec<TrackId>),
     WriteMetrics(ListenMetrics),
+    ClearArtworkCache,
+    ClearLyricsCache,
+    ClearListeningHistory,
 
     /// Acknowledge that the controller has applied the initial AppState loaded
     /// from the cacher. Used to avoid race where pre-load writes overwrite
@@ -89,11 +94,13 @@ pub enum SystemIntegrationCommand {
 }
 
 pub enum LyricsCommand {
+    SetOnlineLookupsEnabled(bool),
     GetLyrics {
         id: TrackId,
         title: String,
         artist: String,
         album: String,
         duration: Duration,
+        providers: Vec<LyricsProvider>,
     },
 }

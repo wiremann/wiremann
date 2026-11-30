@@ -108,6 +108,26 @@ impl Controller {
                     });
                 });
             }
+            CacherEvent::ArtworkCacheCleared => {
+                let images = cx
+                    .global_mut::<ImageCache>()
+                    .clear_kind(ImageKind::AlbumArt);
+                let image_ids = self
+                    .state
+                    .read(cx)
+                    .library
+                    .tracks
+                    .values()
+                    .filter_map(|track| track.image_id)
+                    .collect::<HashSet<_>>();
+                cx.global_mut::<ImageCache>().request(
+                    image_ids,
+                    &self.cacher_tx,
+                    ImageKind::AlbumArt,
+                );
+                drop_images_from_app(cx, images);
+                notify_image_views(cx, view);
+            }
             CacherEvent::Thumbnails(thumbnails, kind) => {
                 let mut evicted_images = Vec::new();
                 for (id, image) in thumbnails {
@@ -321,6 +341,19 @@ impl Controller {
             }
             CacherEvent::MissingLyrics(id) => {
                 if let Some(track) = self.state.read(cx).library.tracks.get(id) {
+                    let settings = &cx.global::<SettingsStore>().settings;
+                    if !settings.lyrics.fetch_online || !settings.privacy.allow_online_lookups {
+                        if self.state.read(cx).playback.current == Some(*id) {
+                            let lyrics_state = cx.global::<LyricsState>().0.clone();
+                            lyrics_state.update(cx, |state, cx| {
+                                state.status = LyricsStatus::Unavailable;
+                                state.lyrics = None;
+                                state.track_id = Some(*id);
+                                cx.notify();
+                            });
+                        }
+                        return Ok(());
+                    }
                     let artist_str = track
                         .artists(&self.state.read(cx).library)
                         .map(|a| a.name.to_string())
@@ -347,7 +380,7 @@ impl Controller {
                             title = suffix;
                         }
                     }
-                    self.get_lyrics(*id, &title, &artist, &album_str, track.duration);
+                    self.get_lyrics(*id, &title, &artist, &album_str, track.duration, cx);
                 }
             }
         }
