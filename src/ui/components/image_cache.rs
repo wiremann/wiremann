@@ -27,17 +27,26 @@ pub struct ImageCache {
 
 impl Default for ImageCache {
     fn default() -> Self {
+        Self::with_capacity(IMAGE_CACHE_CAPACITY)
+    }
+}
+
+impl ImageCache {
+    pub fn with_capacity(capacity: usize) -> Self {
         ImageCache {
             current: None,
-            images: LruCache::new(NonZeroUsize::new(IMAGE_CACHE_CAPACITY).unwrap()),
+            images: LruCache::new(NonZeroUsize::new(capacity.max(1)).unwrap()),
             inflight: HashSet::new(),
             pending_tracks: HashSet::new(),
             pending_playlists: HashSet::new(),
         }
     }
-}
 
-impl ImageCache {
+    pub fn resize(&mut self, capacity: usize) {
+        self.images
+            .resize(NonZeroUsize::new(capacity.max(1)).unwrap());
+    }
+
     #[must_use]
     pub fn get(&mut self, id: &ImageId) -> Option<Arc<RenderImage>> {
         self.get_kind(id, ImageKind::ThumbnailSmall)
@@ -207,5 +216,17 @@ mod tests {
                 .contains(&(image_id, ImageKind::ThumbnailSmall))
         );
         assert!(cache.current.is_none());
+    }
+
+    #[test]
+    fn image_cache_capacity_can_be_resized_at_runtime() {
+        let mut cache = ImageCache::with_capacity(64);
+        assert_eq!(cache.images.cap().get(), 64);
+
+        cache.resize(512);
+        assert_eq!(cache.images.cap().get(), 512);
+
+        cache.resize(0);
+        assert_eq!(cache.images.cap().get(), 1);
     }
 }

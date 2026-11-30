@@ -9,7 +9,8 @@ use gpui::Global;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 2;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 3;
+pub const IMAGE_CACHE_ITEM_CAPACITIES: [u16; 6] = [64, 128, 256, 512, 1024, 2048];
 
 #[derive(Debug, Error)]
 pub enum SettingsError {
@@ -290,14 +291,48 @@ pub struct KeyboardSettings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AdvancedSettings {
-    pub image_cache_capacity_mb: u16,
+    #[serde(alias = "image_cache_capacity_mb")]
+    pub image_cache_capacity_items: u16,
 }
 
 impl Default for AdvancedSettings {
     fn default() -> Self {
         Self {
-            image_cache_capacity_mb: 256,
+            image_cache_capacity_items: 256,
         }
+    }
+}
+
+impl AdvancedSettings {
+    pub const fn cache_capacity_index(&self) -> usize {
+        match self.image_cache_capacity_items {
+            64 => 0,
+            128 => 1,
+            256 => 2,
+            512 => 3,
+            1024 => 4,
+            2048 => 5,
+            _ => 2,
+        }
+    }
+
+    pub const fn image_cache_capacity_label(index: usize) -> &'static str {
+        match index {
+            0 => "4–64 MB · 64 images",
+            1 => "8–128 MB · 128 images",
+            2 => "16–256 MB · 256 images",
+            3 => "32–512 MB · 512 images",
+            4 => "64 MB–1 GB · 1,024 images",
+            _ => "128 MB–2 GB · 2,048 images",
+        }
+    }
+
+    pub const fn capacity_for_index(index: usize) -> u16 {
+        IMAGE_CACHE_ITEM_CAPACITIES[if index < IMAGE_CACHE_ITEM_CAPACITIES.len() {
+            index
+        } else {
+            IMAGE_CACHE_ITEM_CAPACITIES.len() - 1
+        }]
     }
 }
 
@@ -362,12 +397,9 @@ impl Settings {
             _ => PlaybackSettings::default().seek_amount_seconds,
         };
         self.lyrics.sync_adjustment_ms = self.lyrics.sync_adjustment_ms.clamp(-500, 500);
-        if !matches!(
-            self.advanced.image_cache_capacity_mb,
-            64 | 128 | 256 | 512 | 1024
-        ) {
-            self.advanced.image_cache_capacity_mb =
-                AdvancedSettings::default().image_cache_capacity_mb;
+        if !IMAGE_CACHE_ITEM_CAPACITIES.contains(&self.advanced.image_cache_capacity_items) {
+            self.advanced.image_cache_capacity_items =
+                AdvancedSettings::default().image_cache_capacity_items;
         }
     }
 }
@@ -406,7 +438,8 @@ mod tests {
 
     #[test]
     fn missing_fields_use_current_defaults() {
-        let decoded: Settings = ron::from_str("(schema_version: 2)").unwrap();
+        let decoded: Settings =
+            ron::from_str(&format!("(schema_version: {SETTINGS_SCHEMA_VERSION})")).unwrap();
         assert_eq!(decoded, Settings::default());
     }
 
@@ -437,12 +470,12 @@ mod tests {
     #[test]
     fn settings_store_rejects_future_versions_without_overwriting_them() {
         let path = temporary_settings_path();
-        let contents = "(schema_version: 3)";
+        let contents = "(schema_version: 4)";
         fs::write(&path, contents).unwrap();
 
         assert!(matches!(
             SettingsStore::load(&path),
-            Err(SettingsError::UnsupportedVersion(3))
+            Err(SettingsError::UnsupportedVersion(4))
         ));
         assert_eq!(fs::read_to_string(&path).unwrap(), contents);
         fs::remove_file(path).unwrap();
@@ -494,5 +527,33 @@ mod tests {
             settings.enabled_providers(),
             vec![LyricsProvider::Lrclib, LyricsProvider::Youly]
         );
+    }
+
+    #[test]
+    fn advanced_cache_setting_migrates_existing_mb_value_as_item_capacity() {
+        let path = temporary_settings_path();
+        fs::write(
+            &path,
+            "(schema_version: 2, advanced: (image_cache_capacity_mb: 512))",
+        )
+        .unwrap();
+
+        let loaded = SettingsStore::load(&path).unwrap();
+
+        assert_eq!(loaded.settings.schema_version, SETTINGS_SCHEMA_VERSION);
+        assert_eq!(loaded.settings.advanced.image_cache_capacity_items, 512);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn cache_profile_labels_match_item_counts_and_defaults() {
+        let defaults = AdvancedSettings::default();
+        assert_eq!(defaults.cache_capacity_index(), 2);
+        assert_eq!(AdvancedSettings::capacity_for_index(0), 64);
+        assert_eq!(
+            AdvancedSettings::image_cache_capacity_label(2),
+            "16–256 MB · 256 images"
+        );
+        assert_eq!(AdvancedSettings::capacity_for_index(99), 2048);
     }
 }

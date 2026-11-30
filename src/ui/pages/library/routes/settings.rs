@@ -22,11 +22,14 @@ use wgpui_motion::prelude::MotionExt;
 
 use crate::audio::{Audio, AudioOutputDevice};
 use crate::controller::{Controller, commands::SystemIntegrationCommand};
-use crate::settings::{AudioFileType, LyricsProvider, Settings, SettingsStore, StartupDestination};
+use crate::settings::{
+    AdvancedSettings, AudioFileType, LyricsProvider, Settings, SettingsStore, StartupDestination,
+};
 use crate::ui::{
     animations::page_transition,
     components::{
         bounds_observer::observe_bounds,
+        image_cache::ImageCache,
         scrollbar::{RightPad, floating_scrollbar},
         slider::{SliderEvent, SliderState},
     },
@@ -436,10 +439,7 @@ impl SettingsSection {
                     preferences.audio.output_device_id.as_deref(),
                 ),
             ),
-            (
-                "image_cache",
-                cache_capacity_index(preferences.advanced.image_cache_capacity_mb),
-            ),
+            ("image_cache", preferences.advanced.cache_capacity_index()),
         ]);
         Self {
             selected: SettingsCategory::General,
@@ -474,9 +474,9 @@ impl SettingsSection {
             "output_device" => std::iter::once("System Default".to_string())
                 .chain(self.output_devices.iter().map(|device| device.name.clone()))
                 .collect(),
-            "image_cache" => ["64 MB", "128 MB", "256 MB", "512 MB", "1 GB"]
-                .map(str::to_string)
-                .to_vec(),
+            "image_cache" => (0..6)
+                .map(|index| AdvancedSettings::image_cache_capacity_label(index).to_string())
+                .collect(),
             _ => return None,
         };
         Some(options)
@@ -617,8 +617,13 @@ impl SettingsSection {
         };
         self.preferences.playback.seek_amount_seconds =
             [5, 10, 15, 30][dropdown("seek_amount").min(3)];
-        self.preferences.advanced.image_cache_capacity_mb =
-            [64, 128, 256, 512, 1024][dropdown("image_cache").min(4)];
+        self.preferences.advanced.image_cache_capacity_items =
+            AdvancedSettings::capacity_for_index(dropdown("image_cache"));
+        let cache_capacity = usize::from(self.preferences.advanced.image_cache_capacity_items);
+        let image_cache = cx.global_mut::<ImageCache>();
+        if image_cache.images.cap().get() != cache_capacity {
+            image_cache.resize(cache_capacity);
+        }
         self.preferences.library.sort_choices = cx
             .global::<SettingsStore>()
             .settings
@@ -756,17 +761,6 @@ fn output_device_index(devices: &[AudioOutputDevice], device_id: Option<&str>) -
     device_id
         .and_then(|id| devices.iter().position(|device| device.id == id))
         .map_or(0, |index| index + 1)
-}
-
-const fn cache_capacity_index(megabytes: u16) -> usize {
-    match megabytes {
-        64 => 0,
-        128 => 1,
-        256 => 2,
-        512 => 3,
-        1024 => 4,
-        _ => 2,
-    }
 }
 
 fn advance_settings_scroll(

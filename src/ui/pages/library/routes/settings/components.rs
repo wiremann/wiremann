@@ -376,25 +376,6 @@ pub(super) fn checkbox_row(
     setting_row(id, title, description, control, theme)
 }
 
-pub(super) fn action_row(
-    id: &'static str,
-    title: &'static str,
-    description: &'static str,
-    label: &'static str,
-    destructive: bool,
-    theme: &Theme,
-) -> impl IntoElement {
-    action_row_with_click(
-        id,
-        title,
-        description,
-        label,
-        destructive,
-        theme,
-        |_, _, _| {},
-    )
-}
-
 pub(super) fn action_row_with_click(
     id: &'static str,
     title: &'static str,
