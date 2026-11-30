@@ -1,10 +1,11 @@
 use gpui::{AnyElement, Entity, IntoElement};
 
+use crate::controller::Controller;
 use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{action_row, group, toggle_row},
+    components::{action_row_with_click, group, toggle_row},
 };
 
 pub(super) fn render(
@@ -22,7 +23,7 @@ pub(super) fn render(
                 toggle_row(
                     "online_lookups",
                     "Allow online lookups",
-                    "Master placeholder for online service requests.",
+                    "Enable online lyrics and artwork lookups.",
                     entity.clone(),
                     settings.toggle("online_lookups"),
                     theme,
@@ -31,19 +32,23 @@ pub(super) fn render(
                 toggle_row(
                     "listening_statistics",
                     "Collect listening statistics",
-                    "Statistics collection is not connected yet.",
+                    "Store play counts, listening time, and skips.",
                     entity.clone(),
                     settings.toggle("listening_statistics"),
                     theme,
                 )
                 .into_any_element(),
-                action_row(
+                action_row_with_click(
                     "clear_listening_history",
                     "Listening history",
-                    "History management is not connected yet.",
+                    "Delete all listening statistics stored on this device.",
                     "Clear listening history",
                     true,
                     theme,
+                    |_, _, cx| {
+                        let controller = cx.global::<Controller>().clone();
+                        controller.clear_listening_history(cx);
+                    },
                 )
                 .into_any_element(),
             ],
