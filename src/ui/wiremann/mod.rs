@@ -127,7 +127,13 @@ impl Wiremann {
             StartupDestination::LibraryHome => Page::Library,
         });
         cx.set_global(LibraryRoutes::Home);
-        cx.set_global(ImageCache::default());
+        let image_cache_capacity = usize::from(
+            cx.global::<SettingsStore>()
+                .settings
+                .advanced
+                .image_cache_capacity_items,
+        );
+        cx.set_global(ImageCache::with_capacity(image_cache_capacity));
         let scanning_status = ScanningStatus::new(cx).clone();
         cx.set_global(scanning_status);
         let lyrics_state = LyricsState(cx.new(|_| LyricsStateInner::new()));
