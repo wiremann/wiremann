@@ -1,5 +1,6 @@
 use gpui::{AnyElement, Entity, IntoElement};
 
+use crate::app::{AppPaths, open_folder};
 use crate::controller::{Controller, commands::CacherCommand};
 use crate::ui::theme::Theme;
 
@@ -56,7 +57,12 @@ pub(super) fn render(
                     "Open logs folder",
                     false,
                     theme,
-                    |_, _, _| {},
+                    |_, _, cx| {
+                        let paths = cx.global::<AppPaths>();
+                        if let Err(error) = open_folder(&paths.cache.join("logs")) {
+                            tracing::error!(%error, "failed to open application logs folder");
+                        }
+                    },
                 )
                 .into_any_element(),
                 action_row_with_click(
