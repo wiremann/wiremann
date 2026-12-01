@@ -909,7 +909,7 @@ impl Render for SettingsSection {
                 });
                 if recorded {
                     cx.stop_propagation();
-                    crate::ui::global_keybinds::rebuild_keybindings(cx);
+                    crate::ui::global_keybinds::set_shortcut_recording(false, cx);
                 }
             })
             .w_full()

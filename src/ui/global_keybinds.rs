@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui::{App, KeyBinding, actions};
+use gpui::{App, Global, KeyBinding, actions};
 
 use crate::{
     app::layout::PlayerPanelTab,
@@ -33,6 +33,11 @@ actions!(
 );
 actions!(pages, [CycleNext, CyclePrev, Library, Player, Playlists]);
 actions!(help, [ToggleKeybinds]);
+
+#[derive(Default)]
+pub struct ShortcutRecording(pub bool);
+
+impl Global for ShortcutRecording {}
 
 pub const SHORTCUTS: &[(&str, &str)] = &[
     ("play_pause", "Play / Pause"),
@@ -86,6 +91,10 @@ pub fn register_keybinds(cx: &mut App) {
 
 pub fn rebuild_keybindings(cx: &mut App) {
     cx.clear_key_bindings();
+    if cx.default_global::<ShortcutRecording>().0 {
+        return;
+    }
+
     cx.bind_keys([KeyBinding::new("?", ToggleKeybinds, None)]);
 
     let platform = if cfg!(target_os = "macos") {
@@ -112,6 +121,11 @@ pub fn rebuild_keybindings(cx: &mut App) {
             bind_shortcut(cx, id, &binding);
         }
     }
+}
+
+pub fn set_shortcut_recording(recording: bool, cx: &mut App) {
+    cx.default_global::<ShortcutRecording>().0 = recording;
+    rebuild_keybindings(cx);
 }
 
 pub fn default_bindings(id: &str) -> Vec<String> {

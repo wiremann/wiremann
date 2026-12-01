@@ -620,6 +620,9 @@ pub(super) fn shortcut_row(
                                                 settings.recording_shortcut = Some(id);
                                                 cx.notify();
                                             });
+                                            crate::ui::global_keybinds::set_shortcut_recording(
+                                                true, cx,
+                                            );
                                         })
                                         .children(key_labels.into_iter().enumerate().flat_map(
                                             |(index, key)| {

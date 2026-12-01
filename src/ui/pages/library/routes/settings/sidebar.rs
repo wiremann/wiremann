@@ -51,13 +51,13 @@ pub(super) fn render(
                 })
                 .hover(|style| style.text_color(theme.settings_sidebar_text_active))
                 .on_click(move |_, _, cx| {
-                    entity.update(cx, |settings, cx| {
+                    let stopped_recording = entity.update(cx, |settings, cx| {
                         if settings.selected != category {
                             settings.selected = category;
                             settings.generation = settings.generation.wrapping_add(1);
                             settings.open_dropdown = None;
                             settings.dropdown_bounds = None;
-                            settings.recording_shortcut = None;
+                            let stopped_recording = settings.recording_shortcut.take().is_some();
                             if settings.toggle("reduce_motion") {
                                 settings.settled_category = category;
                                 settings.previous_category = category;
@@ -67,8 +67,14 @@ pub(super) fn render(
                                 settings.target_category = category;
                             }
                             cx.notify();
+                            stopped_recording
+                        } else {
+                            false
                         }
                     });
+                    if stopped_recording {
+                        crate::ui::global_keybinds::set_shortcut_recording(false, cx);
+                    }
                 })
                 .child(
                     div()

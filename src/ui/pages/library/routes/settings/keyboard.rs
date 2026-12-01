@@ -60,12 +60,18 @@ pub(super) fn render(
             {
                 let entity = entity.clone();
                 move |_, _, cx| {
-                    entity.update(cx, |settings, cx| {
+                    let stopped_recording = entity.update(cx, |settings, cx| {
                         settings.preferences.keyboard.binding_overrides.clear();
+                        let stopped_recording = settings.recording_shortcut.take().is_some();
                         settings.persist_keybindings(cx);
                         cx.notify();
+                        stopped_recording
                     });
-                    global_keybinds::rebuild_keybindings(cx);
+                    if stopped_recording {
+                        global_keybinds::set_shortcut_recording(false, cx);
+                    } else {
+                        global_keybinds::rebuild_keybindings(cx);
+                    }
                 }
             },
         )
