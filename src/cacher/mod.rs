@@ -11,6 +11,7 @@ use crate::controller::commands::CacherCommand;
 use crate::controller::events::CacherEvent;
 use crate::errors::CacherError;
 use crossbeam_channel::{Receiver, Sender};
+use std::path::Path;
 
 pub use db::Db;
 pub use io::CacheJob;
@@ -77,6 +78,21 @@ impl Cacher {
                 }
                 CacherCommand::WriteMetrics(metrics) => {
                     let _ = app_state_tx.send(CacheJob::WriteMetrics(metrics));
+                }
+                CacherCommand::ClearListeningHistory => {
+                    let _ = app_state_tx.send(CacheJob::ClearMetrics);
+                }
+                CacherCommand::ClearArtworkCache => {
+                    if let Err(error) = self.clear_artwork_cache() {
+                        error!(%error, "failed to clear artwork cache");
+                    } else {
+                        let _ = self.tx.send(CacherEvent::ArtworkCacheCleared);
+                    }
+                }
+                CacherCommand::ClearLyricsCache => {
+                    if let Err(error) = self.clear_cached_lyrics() {
+                        error!(%error, "failed to clear lyrics cache");
+                    }
                 }
                 CacherCommand::WriteImage {
                     id,
@@ -208,7 +224,6 @@ impl Cacher {
             let mut latest_playback: Option<crate::controller::state::PlaybackState> = None;
             let mut latest_library: Option<crate::controller::state::LibraryState> = None;
             let mut latest_favorites: Option<Vec<crate::controller::state::TrackId>> = None;
-            let mut latest_metrics: Option<crate::controller::state::ListenMetrics> = None;
             loop {
                 match rx.recv() {
                     Ok(CacheJob::AckAppState) => break,
@@ -216,7 +231,9 @@ impl Cacher {
                     Ok(CacheJob::WritePlaybackState(state)) => latest_playback = Some(state),
                     Ok(CacheJob::WriteLibraryState(state)) => latest_library = Some(state),
                     Ok(CacheJob::WriteFavorites(ids)) => latest_favorites = Some(ids),
-                    Ok(CacheJob::WriteMetrics(metrics)) => latest_metrics = Some(metrics),
+                    Ok(job @ (CacheJob::WriteMetrics(_) | CacheJob::ClearMetrics)) => {
+                        backlog.push(job);
+                    }
                     Ok(job) => backlog.push(job),
                     Err(_) => break,
                 }
@@ -261,6 +278,7 @@ impl Cacher {
                         );
                         rt.block_on(db.write_metrics(&metrics)).map_err(Into::into)
                     }
+                    CacheJob::ClearMetrics => rt.block_on(db.clear_metrics()).map_err(Into::into),
                     CacheJob::WritePlaybackState(state) => {
                         info!(action = "app_state_worker::WritePlaybackState", current = ?state.current, index = state.current_index, "processing WritePlaybackState");
                         io::write_playback_state_to_disk(&cacher.app_paths.cache, &state)
@@ -301,9 +319,6 @@ impl Cacher {
             if let Some(ids) = latest_favorites {
                 process_job(CacheJob::WriteFavorites(ids));
             }
-            if let Some(metrics) = latest_metrics {
-                process_job(CacheJob::WriteMetrics(metrics));
-            }
             for job in backlog {
                 process_job(job);
             }
@@ -315,5 +330,31 @@ impl Cacher {
                 }
             }
         });
+    }
+
+    fn clear_artwork_cache(&self) -> std::io::Result<()> {
+        fn remove_artwork_files(directory: &Path) -> std::io::Result<()> {
+            let entries = match std::fs::read_dir(directory) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(error),
+            };
+            for entry in entries {
+                let entry = entry?;
+                let path = entry.path();
+                if path.is_dir() {
+                    remove_artwork_files(&path)?;
+                } else if path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.ends_with("_art.rgba.zstd"))
+                {
+                    std::fs::remove_file(path)?;
+                }
+            }
+            Ok(())
+        }
+
+        remove_artwork_files(&self.app_paths.cache.join("images"))
     }
 }

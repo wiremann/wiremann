@@ -14,15 +14,22 @@ use crate::ui::pages::player::{
     controlbar::ControlBar,
     lyrics::{LyricsState, LyricsStateInner},
 };
-use crate::ui::pages::{library::LibraryPage, player::PlayerPage};
+use crate::ui::pages::{
+    library::LibraryPage,
+    player::{PlayerPage, PlayerPageHandle},
+};
 use crate::ui::popout::{PopOutPlayer, PopOutState};
 use crate::ui::theme::{DominantColors, Theme};
 use crate::ui::{components, global_keybinds};
+use crate::{
+    app::layout::{LayoutState, LayoutStore, WindowGeometry},
+    settings::{SettingsStore, StartupDestination},
+};
 use components::{Page, image_cache::ImageCache, window_border::window_border};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, BorrowAppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
-    ParentElement, Render, Styled, Window, div, px,
+    App, AppContext, BorrowAppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Render, Styled, Window, div, px,
 };
 use std::time::Duration;
 use titlebar::Titlebar;
@@ -36,6 +43,9 @@ pub struct Wiremann {
     pub toast_manager: Entity<ToastManager>,
     pub keybinds_overlay: Entity<KeybindsOverlay>,
     pub popout_player: Entity<PopOutPlayer>,
+    last_layout_snapshot: Option<(WindowGeometry, LayoutState)>,
+    layout_save_generation: u64,
+    base_rem_size: Option<Pixels>,
 }
 
 #[derive(Clone, Copy)]
@@ -48,6 +58,17 @@ struct PageTransitionState {
 
 impl Wiremann {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        cx.observe_global::<SettingsStore>(|this, cx| {
+            let _ = this.player_page.update(cx, |_, cx| cx.notify());
+            let _ = this.library_page.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        })
+        .detach();
+        let startup_destination = cx
+            .global::<SettingsStore>()
+            .settings
+            .general
+            .startup_destination;
         let vol_slider_state = cx.new(|_| {
             SliderState::new()
                 .min(0.0)
@@ -104,9 +125,18 @@ impl Wiremann {
 
         cx.set_global(Theme::default());
         cx.set_global(DominantColors::default());
-        cx.set_global(Page::Player);
+        cx.set_global(match startup_destination {
+            StartupDestination::Player => Page::Player,
+            StartupDestination::LibraryHome => Page::Library,
+        });
         cx.set_global(LibraryRoutes::Home);
-        cx.set_global(ImageCache::default());
+        let image_cache_capacity = usize::from(
+            cx.global::<SettingsStore>()
+                .settings
+                .advanced
+                .image_cache_capacity_items,
+        );
+        cx.set_global(ImageCache::with_capacity(image_cache_capacity));
         let scanning_status = ScanningStatus::new(cx).clone();
         cx.set_global(scanning_status);
         let lyrics_state = LyricsState(cx.new(|_| LyricsStateInner::new()));
@@ -121,6 +151,7 @@ impl Wiremann {
         let controlbar =
             cx.new(|_| ControlBar::new(playback_slider_state.clone(), vol_slider_state.clone()));
         let player_page = cx.new(|cx| PlayerPage::new(cx, controlbar.clone()));
+        cx.set_global(PlayerPageHandle(player_page.clone()));
         let library_page = cx.new(|cx| LibraryPage::new(cx));
         let dock = cx.new(|_| Dock::new(playback_slider_state, vol_slider_state));
         let toast_manager = cx.new(|cx| ToastManager::new(cx));
@@ -139,7 +170,75 @@ impl Wiremann {
             toast_manager,
             keybinds_overlay,
             popout_player,
+            last_layout_snapshot: None,
+            layout_save_generation: 0,
+            base_rem_size: None,
         }
+    }
+
+    pub fn layout_state(&self, cx: &App) -> LayoutState {
+        let library = self.library_page.read(cx).layout_state(cx);
+        let player = self.player_page.read(cx).layout_state(cx);
+        LayoutState {
+            library_sidebar_width: library.library_sidebar_width,
+            library_sidebar_collapsed: library.library_sidebar_collapsed,
+            library_route: library.library_route,
+            library_scroll_y: library.library_scroll_y,
+            player_panel_width: player.player_panel_width,
+            player_panel_visible: player.player_panel_visible,
+            player_panel_tab: player.player_panel_tab,
+        }
+    }
+
+    fn persist_layout_snapshot(
+        &mut self,
+        geometry: WindowGeometry,
+        layout: LayoutState,
+        cx: &mut App,
+    ) {
+        let remember_window = cx
+            .global::<SettingsStore>()
+            .settings
+            .general
+            .remember_window_size_and_position;
+        let remember_layout = cx
+            .global::<SettingsStore>()
+            .settings
+            .general
+            .remember_layout;
+        let store = cx.global_mut::<LayoutStore>();
+        if let Err(error) = store.save(Some(geometry), layout, remember_window, remember_layout) {
+            tracing::error!(
+                path = %store.path().display(),
+                %error,
+                "failed to save window layout"
+            );
+        }
+    }
+
+    fn schedule_layout_save(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let geometry =
+            WindowGeometry::from_bounds(window.window_bounds().get_bounds(), window.is_maximized());
+        let layout = self.layout_state(cx);
+        let snapshot = (geometry, layout);
+        if self.last_layout_snapshot == Some(snapshot) {
+            return;
+        }
+
+        self.last_layout_snapshot = Some(snapshot);
+        self.layout_save_generation = self.layout_save_generation.wrapping_add(1);
+        let generation = self.layout_save_generation;
+        cx.spawn(async move |wiremann, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(650))
+                .await;
+            let _ = wiremann.update(cx, |wiremann, cx| {
+                if wiremann.layout_save_generation == generation {
+                    wiremann.persist_layout_snapshot(geometry, layout, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn notify_image_views(&mut self, cx: &mut Context<Self>) {
@@ -157,7 +256,14 @@ impl Wiremann {
 impl Render for Wiremann {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<Theme>();
+        self.schedule_layout_save(window, cx);
 
+        let appearance = &cx.global::<SettingsStore>().settings.appearance;
+        let base_rem_size = *self.base_rem_size.get_or_insert_with(|| window.rem_size());
+        window.set_rem_size(px(base_rem_size.to_f64() as f32
+            * f32::from(appearance.text_size_percent)
+            / 100.0));
+        let reduce_motion = appearance.reduce_motion;
         let page = *cx.global::<Page>();
         let popout_enabled = cx.global::<PopOutState>().enabled;
 
@@ -175,6 +281,13 @@ impl Render for Wiremann {
                 state.generation = state.generation.wrapping_add(1);
             });
         }
+        if reduce_motion {
+            page_state.update(cx, |state, _| {
+                state.settled = page;
+                state.from = page;
+                state.target = page;
+            });
+        }
         let transition = *page_state.read(cx);
 
         let direction = match (transition.from, page) {
@@ -182,8 +295,8 @@ impl Render for Wiremann {
             (Page::Player, Page::Library) => -1.0,
             _ => 0.0,
         };
-        let is_transitioning =
-            transition.target != transition.settled || transition.from != transition.target;
+        let is_transitioning = !reduce_motion
+            && (transition.target != transition.settled || transition.from != transition.target);
 
         let page_el = match page {
             Page::Player => div().w_full().h_full().child(self.player_page.clone()),

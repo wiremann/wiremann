@@ -16,6 +16,11 @@ pub enum AudioEvent {
     Position(Duration),
     PlaybackStatus(PlaybackStatus),
     TrackEnded,
+    OutputDeviceFailed {
+        requested_device_id: Option<String>,
+        active_device_id: Option<String>,
+        error: String,
+    },
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -37,6 +42,7 @@ pub enum ScannerEvent {
 #[derive(Clone, PartialEq, Debug)]
 pub enum ImageProcessorEvent {
     InsertAlbumArt(ImageId, Arc<RenderImage>),
+    AlbumArtUnavailable(TrackId),
     InsertThumbnails(HashMap<ImageId, Arc<RenderImage>>, ImageKind),
     ThumbnailJobsFinished(Vec<TrackId>, ImageKind),
     InsertPlaylistThumbnail(PlaylistId, ImageId, Arc<RenderImage>),
@@ -53,6 +59,7 @@ pub enum CacherEvent {
     PlaylistThumbnail(ImageId, Arc<RenderImage>),
 
     Lyrics(TrackId, Option<Lyrics>),
+    ArtworkCacheCleared,
 
     MissingThumbnails(Vec<ImageId>, ImageKind),
     MissingAlbumArt(ImageId),

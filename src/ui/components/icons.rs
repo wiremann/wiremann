@@ -172,6 +172,17 @@ pub enum Icons {
     ArrowDown10,
     CalendarArrowUp,
     CalendarArrowDown,
+    SettingsGeneral,
+    SettingsAppearance,
+    SettingsPlayback,
+    SettingsAudio,
+    SettingsLibrary,
+    SettingsLyrics,
+    SettingsArtwork,
+    SettingsPrivacy,
+    SettingsKeyboard,
+    SettingsAdvanced,
+    Check,
 }
 
 impl Icons {
@@ -230,6 +241,17 @@ impl IconNamed for Icons {
             Icons::ArrowDown10 => "icons/arrow-down-1-0.svg",
             Icons::CalendarArrowUp => "icons/calendar-arrow-up.svg",
             Icons::CalendarArrowDown => "icons/calendar-arrow-down.svg",
+            Icons::SettingsGeneral => "icons/general.svg",
+            Icons::SettingsAppearance => "icons/appearance.svg",
+            Icons::SettingsPlayback => "icons/playback.svg",
+            Icons::SettingsAudio => "icons/audio.svg",
+            Icons::SettingsLibrary => "icons/library.svg",
+            Icons::SettingsLyrics => "icons/lyrics.svg",
+            Icons::SettingsArtwork => "icons/artwork.svg",
+            Icons::SettingsPrivacy => "icons/privacy.svg",
+            Icons::SettingsKeyboard => "icons/keyboard.svg",
+            Icons::SettingsAdvanced => "icons/advanced.svg",
+            Icons::Check => "icons/check.svg",
         }
         .into()
     }

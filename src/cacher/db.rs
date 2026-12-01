@@ -717,6 +717,13 @@ impl Db {
         Ok(())
     }
 
+    pub async fn clear_metrics(&self) -> Result<(), CacherError> {
+        sqlx::query("DELETE FROM track_metrics")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn load_metrics(&self) -> Result<ListenMetrics, CacherError> {
         let rows = sqlx::query(
             "SELECT track_id, play_count, play_time_secs, first_played, last_played, skip_count FROM track_metrics",

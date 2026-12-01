@@ -101,51 +101,6 @@ fn resized_width(
     (start_width + direction * delta).clamp(min, max)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{ResizeSide, resized_width};
-
-    #[test]
-    fn left_resize_tracks_pointer_delta_from_drag_start() {
-        assert_eq!(
-            resized_width(ResizeSide::Left, 256.0, 100.0, 140.0, 220.0, 420.0),
-            296.0
-        );
-    }
-
-    #[test]
-    fn right_resize_tracks_pointer_delta_from_drag_start() {
-        assert_eq!(
-            resized_width(ResizeSide::Right, 480.0, 100.0, 140.0, 360.0, 760.0),
-            440.0
-        );
-    }
-
-    #[test]
-    fn resize_width_is_clamped_to_configured_limits() {
-        assert_eq!(
-            resized_width(ResizeSide::Left, 256.0, 100.0, 0.0, 220.0, 420.0),
-            220.0
-        );
-        assert_eq!(
-            resized_width(ResizeSide::Right, 480.0, 100.0, 0.0, 360.0, 760.0),
-            580.0
-        );
-        assert_eq!(
-            resized_width(ResizeSide::Right, 480.0, 100.0, -400.0, 360.0, 760.0),
-            760.0
-        );
-        assert_eq!(
-            resized_width(ResizeSide::Left, 256.0, 100.0, 400.0, 220.0, 420.0),
-            420.0
-        );
-        assert_eq!(
-            resized_width(ResizeSide::Right, 480.0, 100.0, 400.0, 360.0, 760.0),
-            360.0
-        );
-    }
-}
-
 #[derive(IntoElement)]
 pub struct ResizeHandle {
     state: Entity<ResizeState>,

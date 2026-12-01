@@ -3,6 +3,7 @@ use super::{
     ImageKind, ImageProcessorCommand, Instant, PlaybackStatus, ScannerCommand,
     SystemIntegrationCommand, Wiremann, duration_to_slider,
 };
+use crate::settings::SettingsStore;
 use crate::ui::pages::player::lyrics::{LyricsState, LyricsStatus};
 
 /// How often `session.ron` is refreshed while the playback position ticks.
@@ -140,14 +141,17 @@ impl Controller {
                             .map(|a| a.name.to_string())
                             .unwrap_or_default();
                         clean_track_title(&mut t, &mut a);
-                        self.image_processor_tx
-                            .send(ImageProcessorCommand::FetchAlbumArtOnline {
-                                id: *track_id,
-                                title: t,
-                                artist: a,
-                                album,
-                            })
-                            .ok();
+                        let settings = &cx.global::<SettingsStore>().settings;
+                        if settings.artwork.fetch_online && settings.privacy.allow_online_lookups {
+                            self.image_processor_tx
+                                .send(ImageProcessorCommand::FetchAlbumArtOnline {
+                                    id: *track_id,
+                                    title: t,
+                                    artist: a,
+                                    album,
+                                })
+                                .ok();
+                        }
                     }
 
                     let artist_str = track
@@ -241,6 +245,33 @@ impl Controller {
                 } else {
                     self.next(cx);
                 }
+            }
+            AudioEvent::OutputDeviceFailed {
+                requested_device_id,
+                active_device_id,
+                error,
+            } => {
+                tracing::warn!(
+                    requested = ?requested_device_id,
+                    active = ?active_device_id,
+                    %error,
+                    "audio output device selection failed"
+                );
+                let store = cx.global_mut::<SettingsStore>();
+                store.settings.audio.output_device_id = active_device_id.clone();
+                if let Err(save_error) = store.save() {
+                    tracing::error!(
+                        path = %store.path().display(),
+                        error = %save_error,
+                        "failed to restore active audio output preference"
+                    );
+                }
+                let active_device_id = active_device_id.clone();
+                view.update(cx, |wiremann, cx| {
+                    wiremann.library_page.update(cx, |library, cx| {
+                        library.restore_output_device(active_device_id, cx);
+                    });
+                });
             }
         }
         Ok(())

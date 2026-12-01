@@ -1,4 +1,5 @@
 mod events;
+pub mod layout;
 mod paths;
 mod window;
 mod workers;
@@ -12,8 +13,10 @@ use crate::{
     controller::{Controller, state::AppState},
     errors::AppError,
     scanner::Scanner,
+    settings::{KeyboardBindingsStore, SettingsStore},
     ui::{assets::Assets, popout::PopOutHandle, res_handler::ResHandler, wiremann::Wiremann},
 };
+use layout::{LayoutStore, WindowGeometry};
 pub use paths::*;
 
 use gpui::{AppContext, Application, Result};
@@ -29,11 +32,22 @@ static ICON_PNG: &[u8] = include_bytes!("../../assets/logos/logo.png");
 
 pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
     let assets = Assets {};
+    let mut settings =
+        SettingsStore::load(app_paths.config.join("settings.ron")).map_err(anyhow::Error::from)?;
+    let keyboard_bindings = KeyboardBindingsStore::load(
+        app_paths.config.join("keybindings.ron"),
+        settings.settings.keyboard.clone(),
+    )
+    .map_err(anyhow::Error::from)?;
+    settings.settings.keyboard = keyboard_bindings.settings.clone();
+    let layout_store = LayoutStore::load(app_paths.config.join("layout.ron"));
 
     Application::new()
         .with_assets(assets.clone())
         .run(move |cx| {
             assets.load_fonts(cx).expect("Could not load fonts");
+            cx.set_global(app_paths.clone());
+            cx.set_global(keyboard_bindings.clone());
 
             let WorkerConfig {
                 metadata: metadata_workers,
@@ -45,29 +59,49 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                 "Worker configuration: \nMetadata: {metadata_workers:?}\nThumbnail: {thumbnail_workers:?}\nCacher: {cacher_workers:?}"
             );
             let app_icon = gpui::WindowIcon::from_png_bytes(ICON_PNG).ok();
-            let window_options = build_window_options(app_icon, cx);
+            let window_options = build_window_options(
+                app_icon,
+                cx,
+                settings.settings.general.remember_window_size_and_position,
+                layout_store.window_geometry(),
+            );
 
             info!("Spawning application window...");
 
             cx.open_window(window_options, |window, cx| {
                 info!("Initializing engines...");
 
-                let (mut audio, audio_tx, audio_rx) = Audio::new();
+                let (mut audio, audio_tx, audio_rx) =
+                    Audio::new(settings.settings.audio.output_device_id.as_deref());
 
-                let (mut scanner, scanner_tx, scanner_rx) = Scanner::new(app_paths.clone());
+                let (mut scanner, scanner_tx, scanner_rx) = Scanner::new(
+                    app_paths.clone(),
+                    settings.settings.library.scan_file_types.clone(),
+                );
 
                 let (cacher, cacher_tx, cacher_rx) = Cacher::new(app_paths.clone());
 
                 let (mut image_processor, image_processor_tx, image_processor_rx) =
-                    ImageProcessor::new(app_paths.clone());
+                    ImageProcessor::new(
+                        app_paths.clone(),
+                        settings.settings.privacy.allow_online_lookups,
+                        settings.settings.artwork.fetch_online,
+                    );
 
                 let raw_window_handle = window.window_handle().ok().map(|this| this.as_raw());
 
                 let (mut system_integration, system_integration_tx, system_integration_rx) =
-                    SystemIntegration::new(raw_window_handle, app_paths);
+                    SystemIntegration::new(
+                        raw_window_handle,
+                        app_paths.clone(),
+                        settings.settings.general.system_media_integration,
+                    );
 
                 let (mut lyrics_manager, lyrics_manager_tx, lyrics_manager_rx) =
-                    LyricsManager::new();
+                    LyricsManager::new(
+                        settings.settings.privacy.allow_online_lookups
+                            && settings.settings.lyrics.fetch_online,
+                    );
 
                 let controller = Controller::new(
                     cx.new(|_| AppState::default()),
@@ -100,8 +134,47 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                 spawn_worker("lyrics manager", move || lyrics_manager.run());
 
                 cx.set_global(controller.clone());
+                cx.set_global(settings.clone());
+                cx.set_global(layout_store.clone());
 
                 let view = cx.new(Wiremann::new);
+                let close_view = view.clone();
+                window.on_window_should_close(cx, move |window, cx| {
+                    close_view.update(cx, |wiremann, cx| {
+                        let bounds = window.window_bounds().get_bounds();
+                        let geometry = WindowGeometry::from_bounds(bounds, window.is_maximized());
+                        let layout = wiremann.layout_state(cx);
+                        let remember_window = cx
+                            .global::<SettingsStore>()
+                            .settings
+                            .general
+                            .remember_window_size_and_position;
+                        let remember_layout = cx
+                            .global::<SettingsStore>()
+                            .settings
+                            .general
+                            .remember_layout;
+                        let store = cx.global_mut::<SettingsStore>();
+                        if let Err(error) = store.save() {
+                            tracing::error!(
+                                path = %store.path().display(),
+                                %error,
+                                "failed to save settings on window close"
+                            );
+                        }
+                        let store = cx.global_mut::<LayoutStore>();
+                        if let Err(error) =
+                            store.save(Some(geometry), layout, remember_window, remember_layout)
+                        {
+                            tracing::error!(
+                                path = %store.path().display(),
+                                %error,
+                                "failed to save window layout"
+                            );
+                        }
+                    });
+                    true
+                });
 
                 cx.set_global(PopOutHandle(view.clone()));
 

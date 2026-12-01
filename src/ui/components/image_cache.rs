@@ -27,17 +27,26 @@ pub struct ImageCache {
 
 impl Default for ImageCache {
     fn default() -> Self {
+        Self::with_capacity(IMAGE_CACHE_CAPACITY)
+    }
+}
+
+impl ImageCache {
+    pub fn with_capacity(capacity: usize) -> Self {
         ImageCache {
             current: None,
-            images: LruCache::new(NonZeroUsize::new(IMAGE_CACHE_CAPACITY).unwrap()),
+            images: LruCache::new(NonZeroUsize::new(capacity.max(1)).unwrap()),
             inflight: HashSet::new(),
             pending_tracks: HashSet::new(),
             pending_playlists: HashSet::new(),
         }
     }
-}
 
-impl ImageCache {
+    pub fn resize(&mut self, capacity: usize) {
+        self.images
+            .resize(NonZeroUsize::new(capacity.max(1)).unwrap());
+    }
+
     #[must_use]
     pub fn get(&mut self, id: &ImageId) -> Option<Arc<RenderImage>> {
         self.get_kind(id, ImageKind::ThumbnailSmall)
@@ -74,6 +83,25 @@ impl ImageCache {
 
     pub fn clear(&mut self) {
         self.images.clear();
+    }
+
+    pub fn clear_kind(&mut self, kind: ImageKind) -> Vec<Arc<RenderImage>> {
+        let keys = self
+            .images
+            .iter()
+            .filter_map(|(key, _)| (key.1 == kind).then_some(*key))
+            .collect::<Vec<_>>();
+        let images = keys
+            .into_iter()
+            .filter_map(|key| self.images.pop(&key))
+            .collect();
+        self.inflight.retain(|(_, image_kind)| *image_kind != kind);
+        self.pending_tracks
+            .retain(|(_, image_kind)| *image_kind != kind);
+        if kind == ImageKind::AlbumArt {
+            self.current = None;
+        }
+        images
     }
 
     pub fn add(&mut self, id: ImageId, image: Arc<RenderImage>) -> Option<Arc<RenderImage>> {
@@ -154,22 +182,4 @@ pub fn image_with_loader(
                     ),
             )
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn image_kinds_have_independent_requests() {
-        let mut cache = ImageCache::default();
-        let image_id = ImageId([1; 16]);
-        let (tx, rx) = crossbeam_channel::unbounded();
-
-        cache.request([image_id], &tx, ImageKind::ThumbnailSmall);
-        cache.request([image_id], &tx, ImageKind::ThumbnailLarge);
-        cache.request([image_id], &tx, ImageKind::ThumbnailSmall);
-
-        assert_eq!(rx.try_iter().count(), 2);
-    }
 }

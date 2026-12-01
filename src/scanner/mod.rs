@@ -4,6 +4,7 @@ use crate::cacher::CachedTrackSource;
 use crate::controller::state::TrackSource;
 use crate::controller::state::{Playlist, PlaylistId, PlaylistSource};
 use crate::scanner::metadata::ScannedTrack;
+use crate::settings::AudioFileType;
 use crate::{
     controller::{commands::ScannerCommand, events::ScannerEvent, state::TrackId},
     errors::ScannerError,
@@ -11,6 +12,7 @@ use crate::{
 use crossbeam_channel::{Receiver, Sender, select, tick};
 use dashmap::DashMap;
 use std::cmp::PartialEq;
+use std::collections::BTreeSet;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -33,6 +35,7 @@ pub struct Scanner {
 
     scan_progress: Arc<ScanProgress>,
     scan_record: ScanRecord,
+    file_types: BTreeSet<AudioFileType>,
 }
 
 #[derive(PartialEq)]
@@ -54,7 +57,10 @@ type ScanRecord = Arc<DashMap<TrackSource, TrackId>>;
 
 impl Scanner {
     #[must_use]
-    pub fn new(app_paths: AppPaths) -> (Self, Sender<ScannerCommand>, Receiver<ScannerEvent>) {
+    pub fn new(
+        app_paths: AppPaths,
+        file_types: BTreeSet<AudioFileType>,
+    ) -> (Self, Sender<ScannerCommand>, Receiver<ScannerEvent>) {
         let (cmd_tx, cmd_rx) = crossbeam_channel::unbounded();
         let (event_tx, event_rx) = crossbeam_channel::unbounded();
 
@@ -76,6 +82,7 @@ impl Scanner {
                 started_at: Mutex::new(None),
             }),
             scan_record: Arc::new(DashMap::new()),
+            file_types,
         };
 
         (scanner, cmd_tx, event_rx)
@@ -89,6 +96,7 @@ impl Scanner {
 
         loop {
             match self.rx.recv()? {
+                ScannerCommand::SetFileTypes(file_types) => self.file_types = file_types,
                 ScannerCommand::ScanDir(path) => {
                     self.queue.push_back((path, None));
 
@@ -305,7 +313,7 @@ impl Scanner {
 
         self.tx.send(ScannerEvent::ScanStarted).ok();
 
-        let exts = ["mp3", "wav", "ogg", "aac", "m4a"];
+        let file_types = self.file_types.clone();
 
         if path.is_dir() {
             let playlist_id = playlist_id.unwrap_or_else(|| PlaylistId(Uuid::new_v4()));
@@ -341,7 +349,7 @@ impl Scanner {
                         e.path()
                             .extension()
                             .and_then(OsStr::to_str)
-                            .is_some_and(|ext| exts.contains(&ext))
+                            .is_some_and(|ext| is_supported_audio_extension(ext, &file_types))
                     })
                 {
                     if discovered.is_multiple_of(16) {
@@ -393,4 +401,10 @@ impl Scanner {
             }
         }
     }
+}
+
+fn is_supported_audio_extension(extension: &str, file_types: &BTreeSet<AudioFileType>) -> bool {
+    file_types
+        .iter()
+        .any(|file_type| file_type.extension().eq_ignore_ascii_case(extension))
 }

@@ -1,10 +1,42 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+use gpui::Global;
 
 #[derive(Clone)]
 pub struct AppPaths {
     pub cache: PathBuf,
     pub config: PathBuf,
     pub data: PathBuf,
+}
+
+impl Global for AppPaths {}
+
+pub fn open_folder(path: &Path) -> io::Result<()> {
+    fs::create_dir_all(path)?;
+
+    #[cfg(target_os = "windows")]
+    let mut command = Command::new("explorer.exe");
+
+    #[cfg(target_os = "macos")]
+    let mut command = Command::new("open");
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = Command::new("xdg-open");
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", unix)))]
+    return Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "opening folders is not supported on this platform",
+    ));
+
+    #[cfg(any(target_os = "windows", target_os = "macos", unix))]
+    {
+        command.arg(path).spawn().map(|_| ())
+    }
 }
 
 #[must_use]

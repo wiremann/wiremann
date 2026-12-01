@@ -8,6 +8,15 @@ use std::{
 };
 
 impl Cacher {
+    pub(super) fn clear_cached_lyrics(&self) -> Result<(), CacherError> {
+        let path = self.app_paths.cache.join("lyrics");
+        match fs::remove_dir_all(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     fn cached_lyrics_path(&self, id: TrackId) -> PathBuf {
         let hex = hex::encode(id.0);
         let folder = &hex[0..2];

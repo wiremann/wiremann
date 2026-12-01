@@ -3,9 +3,11 @@ pub mod lyrics;
 pub mod queue;
 
 use crate::{
+    app::layout::{LayoutState, LayoutStore, PlayerPanelTab},
     controller::{Controller, state::PlaybackStatus},
+    settings::SettingsStore,
     ui::{
-        animations::{page_transition, sidebar_transition},
+        animations::{page_transition, snappy_interaction_transition},
         components::{
             bounds_observer::observe_bounds,
             icons::{Icons, icon},
@@ -43,6 +45,11 @@ pub struct PlayerPage {
     album_bounds: Option<Bounds<Pixels>>,
 }
 
+#[derive(Clone)]
+pub struct PlayerPageHandle(pub Entity<PlayerPage>);
+
+impl gpui::Global for PlayerPageHandle {}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Panel {
     Lyrics,
@@ -58,13 +65,57 @@ struct PanelTransitionState {
 }
 
 impl PlayerPage {
+    pub fn toggle_panel(&mut self, tab: PlayerPanelTab, cx: &mut Context<Self>) {
+        let selected = match tab {
+            PlayerPanelTab::Lyrics => Panel::Lyrics,
+            PlayerPanelTab::Queue => Panel::Queue,
+        };
+        let visible = *self.show_panel.read(cx);
+        let current_panel = *self.current_panel.read(cx);
+        if visible && current_panel == selected {
+            self.show_panel.update(cx, |visible, cx| {
+                *visible = false;
+                cx.notify();
+            });
+        } else {
+            self.show_panel.update(cx, |visible, cx| {
+                *visible = true;
+                cx.notify();
+            });
+            self.current_panel.update(cx, |panel, cx| {
+                *panel = selected;
+                cx.notify();
+            });
+        }
+    }
+
     pub fn new(cx: &mut App, controlbar: Entity<ControlBar>) -> Self {
         let queue_scroll_handle = UniformListScrollHandle::new();
-        let show_panel = cx.new(|_| true);
-        let current_panel = cx.new(|_| Panel::Queue);
+        let remember_layout = cx
+            .global::<SettingsStore>()
+            .settings
+            .general
+            .remember_layout;
+        let saved_layout = if remember_layout {
+            cx.global::<LayoutStore>().layout()
+        } else {
+            LayoutState::default()
+        };
+        let show_panel = cx.new(|_| saved_layout.player_panel_visible);
+        let current_panel = cx.new(|_| match saved_layout.player_panel_tab {
+            PlayerPanelTab::Lyrics => Panel::Lyrics,
+            PlayerPanelTab::Queue => Panel::Queue,
+        });
         let queue_tab_hovered = cx.new(|_| false);
         let lyrics_tab_hovered = cx.new(|_| false);
-        let panel_width = cx.new(|_| ResizeState::new(ResizeSide::Right, 480.0, 360.0, 760.0));
+        let panel_width = cx.new(|_| {
+            ResizeState::new(
+                ResizeSide::Right,
+                saved_layout.player_panel_width,
+                360.0,
+                760.0,
+            )
+        });
 
         PlayerPage {
             queue: Queue::new(cx, queue_scroll_handle.clone()),
@@ -85,6 +136,18 @@ impl PlayerPage {
         self.queue.update(cx, |_, cx| cx.notify());
         cx.notify();
     }
+
+    pub fn layout_state(&self, cx: &App) -> LayoutState {
+        LayoutState {
+            player_panel_width: self.panel_width.read(cx).width(),
+            player_panel_visible: *self.show_panel.read(cx),
+            player_panel_tab: match *self.current_panel.read(cx) {
+                Panel::Lyrics => PlayerPanelTab::Lyrics,
+                Panel::Queue => PlayerPanelTab::Queue,
+            },
+            ..LayoutState::default()
+        }
+    }
 }
 
 impl Render for PlayerPage {
@@ -92,6 +155,16 @@ impl Render for PlayerPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<Theme>();
         let dominant_colors = *cx.global::<DominantColors>();
+        let use_album_art_colors = cx
+            .global::<SettingsStore>()
+            .settings
+            .appearance
+            .use_album_art_colors;
+        let reduce_motion = cx
+            .global::<SettingsStore>()
+            .settings
+            .appearance
+            .reduce_motion;
 
         let controller = cx.global::<Controller>().clone();
         let selected_panel = *self.current_panel.read(cx);
@@ -109,9 +182,17 @@ impl Render for PlayerPage {
                 state.generation = state.generation.wrapping_add(1);
             });
         }
+        if reduce_motion {
+            panel_transition_state.update(cx, |state, _| {
+                state.settled = selected_panel;
+                state.from = selected_panel;
+                state.target = selected_panel;
+            });
+        }
         let panel_transition = *panel_transition_state.read(cx);
-        let panel_is_transitioning = panel_transition.target != panel_transition.settled
-            || panel_transition.from != panel_transition.target;
+        let panel_is_transitioning = !reduce_motion
+            && (panel_transition.target != panel_transition.settled
+                || panel_transition.from != panel_transition.target);
 
         let state = controller.state.read(cx);
         let thumbnail = cx.global::<ImageCache>().current.clone();
@@ -168,22 +249,24 @@ impl Render for PlayerPage {
             .flex()
             .items_center()
             .justify_center()
-            .child(div().absolute().size_full().bg(gpui::radial_gradient(
-                gx,
-                gy - 0.03,
-                0.72,
-                0.58,
-                gradient_color_stop(dominant_colors.color1, 0.0),
-                gradient_color_stop(rgba(0x00000000), 1.0),
-            )))
-            .child(div().absolute().size_full().bg(gpui::radial_gradient(
-                gx,
-                gy - 0.03,
-                1.9,
-                1.4,
-                gradient_color_stop(dominant_colors.color1.blend(dominant_colors.color2), 0.0),
-                gradient_color_stop(rgba(0x00000000), 1.0),
-            )))
+            .when(use_album_art_colors, |this| {
+                this.child(div().absolute().size_full().bg(gpui::radial_gradient(
+                    gx,
+                    gy - 0.03,
+                    0.72,
+                    0.58,
+                    gradient_color_stop(dominant_colors.color1, 0.0),
+                    gradient_color_stop(rgba(0x00000000), 1.0),
+                )))
+                .child(div().absolute().size_full().bg(gpui::radial_gradient(
+                    gx,
+                    gy - 0.03,
+                    1.9,
+                    1.4,
+                    gradient_color_stop(dominant_colors.color1.blend(dominant_colors.color2), 0.0),
+                    gradient_color_stop(rgba(0x00000000), 1.0),
+                )))
+            })
             .when(is_portrait, gpui::Styled::flex_col)
             .child(
                 // Main content: album art + title + controls + controlbar
@@ -351,7 +434,7 @@ impl Render for PlayerPage {
                                         }
                                     })
                                     .motion("player_favorite")
-                                    .transition(sidebar_transition())
+                                    .transition(snappy_interaction_transition())
                                     .variant_when(
                                         current_id.is_some_and(|id| controller.is_favorite(id, cx)),
                                         move |style| {
@@ -389,7 +472,7 @@ impl Render for PlayerPage {
                                     })
                                     .cursor_pointer()
                                     .motion("player_shuffle")
-                                    .transition(sidebar_transition())
+                                    .transition(snappy_interaction_transition())
                                     .variant_when(
                                         cx.global::<Controller>().state.read(cx).playback.shuffling,
                                         move |style| {
@@ -424,7 +507,7 @@ impl Render for PlayerPage {
                                     .text_color(theme.player_icons_text)
                                     .cursor_pointer()
                                     .motion("player_previous")
-                                    .transition(sidebar_transition())
+                                    .transition(snappy_interaction_transition())
                                     .while_hovered(move |style| {
                                         style
                                             .opacity(0.9)
@@ -474,7 +557,7 @@ impl Render for PlayerPage {
                                             .bg(theme.player_play_pause_bg)
                                             .text_color(theme.player_play_pause_text)
                                             .motion("player_play_pause")
-                                            .transition(sidebar_transition())
+                                            .transition(snappy_interaction_transition())
                                             .while_hovered(move |style| {
                                                 style.bg(theme.player_play_pause_hover)
                                             })
@@ -509,7 +592,7 @@ impl Render for PlayerPage {
                                     .cursor_pointer()
                                     .text_color(theme.player_icons_text)
                                     .motion("player_next")
-                                    .transition(sidebar_transition())
+                                    .transition(snappy_interaction_transition())
                                     .while_hovered(move |style| {
                                         style
                                             .opacity(0.9)
@@ -539,7 +622,7 @@ impl Render for PlayerPage {
                                         move |_, _, cx| controller.set_repeat(cx)
                                     })
                                     .motion("player_repeat")
-                                    .transition(sidebar_transition())
+                                    .transition(snappy_interaction_transition())
                                     .variant_when(
                                         cx.global::<Controller>().state.read(cx).playback.repeat,
                                         move |style| {
@@ -584,7 +667,7 @@ impl Render for PlayerPage {
                                         }
                                     })
                                     .motion("player_reveal_in_folder")
-                                    .transition(sidebar_transition())
+                                    .transition(snappy_interaction_transition())
                                     .while_hovered(move |style| {
                                         style
                                             .opacity(0.9)

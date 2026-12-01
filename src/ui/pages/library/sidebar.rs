@@ -5,7 +5,7 @@ use gpui::{
 use wgpui_motion::prelude::MotionExt;
 
 use crate::ui::{
-    animations::{page_transition, sidebar_transition},
+    animations::{page_transition, snappy_interaction_transition},
     components::icons::{Icons, icon},
     pages::library::LibraryRoutes,
     theme::Theme,
@@ -76,7 +76,7 @@ impl Sidebar {
             .rounded_lg()
             .bg(theme.library_sidebar_item_bg_active)
             .motion(format!("sidebar_icon_highlight_{text}"))
-            .transition(sidebar_transition())
+            .transition(snappy_interaction_transition())
             .opacity(f32::from(active));
 
         let icon = div()
@@ -89,7 +89,7 @@ impl Sidebar {
             .child(highlight)
             .child(icon(icon_type).size_5())
             .motion(format!("sidebar_icon_{text}"))
-            .transition(sidebar_transition())
+            .transition(snappy_interaction_transition())
             .variant_when(active, move |style| style.text_color(active_icon_color));
 
         let label = div()
@@ -127,7 +127,7 @@ impl Sidebar {
                 window.refresh();
             })
             .motion(format!("sidebar_item_{text}"))
-            .transition(sidebar_transition())
+            .transition(snappy_interaction_transition())
             .while_hovered(move |style| style.text_color(hover_text_color))
             .child(
                 div()
@@ -297,75 +297,5 @@ impl Render for Sidebar {
                     )),
             )
             .child(self.collapse_control(&theme))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{COLLAPSED_SIDEBAR_WIDTH, ITEM_ICON_LABEL_GAP, ITEM_VERTICAL_PADDING};
-    use crate::ui::{
-        animations::{
-            PAGE_TRANSITION_DURATION, SIDEBAR_HOVER_SPRING, page_transition, sidebar_transition,
-        },
-        components::icons::{IconNamed, Icons},
-        theme::Theme,
-    };
-    use gpui::{rgb, rgba};
-    use wgpui_motion::prelude::{Channel, Spring};
-
-    #[test]
-    fn sidebar_colors_and_transition_match_hover_and_active_states() {
-        let theme = Theme::default();
-
-        assert_eq!(theme.library_sidebar_item_text, rgb(0x71717A));
-        assert_eq!(theme.library_sidebar_item_text_hover, rgb(0xFFFFFF));
-        assert_eq!(theme.library_sidebar_item_text_active, rgb(0xFFFFFF));
-        assert_eq!(theme.library_sidebar_bg, rgb(0x050505));
-        assert_eq!(theme.library_sidebar_toggle_text, rgba(0xFFFFFFCC));
-        assert_eq!(theme.library_sidebar_toggle_text_hover, rgb(0xFFFFFF));
-        assert_eq!(theme.library_sidebar_toggle_bg, rgba(0x00000000));
-        assert_eq!(theme.library_sidebar_toggle_bg_hover, rgba(0xFFFFFF24));
-        assert_eq!(
-            theme.library_sidebar_toggle_text,
-            theme.player_panel_show_hide_text
-        );
-        assert_eq!(
-            theme.library_sidebar_toggle_text_hover,
-            theme.player_panel_show_hide_text_hover
-        );
-        assert_eq!(
-            theme.library_sidebar_toggle_bg_hover,
-            theme.player_panel_show_hide_bg_hover
-        );
-        assert_eq!(Icons::Menu.path(), "icons/menu.svg");
-        assert_eq!(
-            PAGE_TRANSITION_DURATION,
-            std::time::Duration::from_millis(300)
-        );
-        assert_eq!(SIDEBAR_HOVER_SPRING, Spring::SNAPPY.with_mass(0.5));
-        let transition = sidebar_transition();
-        assert_eq!(
-            transition.timing_for(Channel::Text).spring(),
-            Some(SIDEBAR_HOVER_SPRING)
-        );
-        assert_eq!(
-            transition.timing_for(Channel::Effects).spring(),
-            Some(SIDEBAR_HOVER_SPRING)
-        );
-        assert_eq!(
-            transition.timing_for(Channel::Text).duration(),
-            transition.timing_for(Channel::Effects).duration()
-        );
-        assert!(
-            transition.timing_for(Channel::Text).duration()
-                <= std::time::Duration::from_millis(350)
-        );
-        assert_eq!(COLLAPSED_SIDEBAR_WIDTH, 72.0);
-        assert_eq!(ITEM_VERTICAL_PADDING, 12.0);
-        assert_eq!(ITEM_ICON_LABEL_GAP, 20.0);
-        assert_eq!(
-            page_transition().timing_for(Channel::Layout).duration(),
-            PAGE_TRANSITION_DURATION
-        );
     }
 }

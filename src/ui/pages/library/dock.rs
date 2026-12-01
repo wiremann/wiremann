@@ -1,7 +1,7 @@
 use crate::{
     controller::{Controller, state::PlaybackStatus},
     ui::{
-        animations::{page_transition, sidebar_transition},
+        animations::{page_transition, snappy_interaction_transition},
         components::{
             icons::{Icons, icon},
             image_cache::ImageCache,
@@ -150,7 +150,7 @@ impl Render for Dock {
                     move |_, _, cx| controller.set_mute(cx)
                 })
                 .motion("library_dock_volume")
-                .transition(sidebar_transition())
+                .transition(snappy_interaction_transition())
                 .while_hovered(move |style| {
                     style
                         .text_color(theme.dock_icon_hover)
@@ -275,7 +275,7 @@ impl Render for Dock {
                                         }
                                     })
                                     .motion("library_dock_favorite")
-                                    .transition(sidebar_transition())
+                                    .transition(snappy_interaction_transition())
                                     .variant_when(is_favorite, move |style| {
                                         style
                                             .text_color(theme.dock_icon_active)
@@ -352,7 +352,7 @@ impl Render for Dock {
                                     .text_color(theme.dock_icon)
                                     .on_click(|_, _, cx| cx.global::<Controller>().clone().prev(cx))
                                     .motion("library_dock_prev")
-                                    .transition(sidebar_transition())
+                                    .transition(snappy_interaction_transition())
                                     .while_hovered(move |style| {
                                         style
                                             .text_color(theme.dock_icon_hover)
@@ -390,7 +390,7 @@ impl Render for Dock {
                                         }
                                     })
                                     .motion("library_dock_play_pause")
-                                    .transition(sidebar_transition())
+                                    .transition(snappy_interaction_transition())
                                     .while_hovered(move |style| {
                                         style.bg(theme.dock_play_pause_bg_hover)
                                     })
@@ -414,7 +414,7 @@ impl Render for Dock {
                                     .text_color(theme.dock_icon)
                                     .on_click(|_, _, cx| cx.global::<Controller>().clone().next(cx))
                                     .motion("library_dock_next")
-                                    .transition(sidebar_transition())
+                                    .transition(snappy_interaction_transition())
                                     .while_hovered(move |style| {
                                         style
                                             .text_color(theme.dock_icon_hover)

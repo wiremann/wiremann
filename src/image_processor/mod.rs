@@ -15,6 +15,7 @@ use smallvec::smallvec;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tracing::{error, info, trace, warn};
 
@@ -24,6 +25,8 @@ pub struct ImageProcessor {
 
     app_paths: AppPaths,
     seen_images: Arc<DashSet<(ImageId, ImageKind)>>,
+    online_lookups_enabled: Arc<AtomicBool>,
+    artwork_fetch_enabled: Arc<AtomicBool>,
 }
 
 enum ImageJob {
@@ -37,6 +40,8 @@ impl ImageProcessor {
     #[must_use]
     pub fn new(
         app_paths: AppPaths,
+        online_lookups_enabled: bool,
+        artwork_fetch_enabled: bool,
     ) -> (
         Self,
         Sender<ImageProcessorCommand>,
@@ -51,6 +56,8 @@ impl ImageProcessor {
 
             app_paths,
             seen_images: Arc::new(DashSet::new()),
+            online_lookups_enabled: Arc::new(AtomicBool::new(online_lookups_enabled)),
+            artwork_fetch_enabled: Arc::new(AtomicBool::new(artwork_fetch_enabled)),
         };
 
         (scanner, cmd_tx, event_rx)
@@ -94,8 +101,20 @@ impl ImageProcessor {
                     artist,
                     album,
                 } => {
-                    info!(track_id = ?id, title = %title, artist = %artist, "Received FetchAlbumArtOnline command");
-                    let _ = album_art_tx.send(ImageJob::AlbumArtOnline(id, title, artist, album));
+                    if self.online_lookups_enabled.load(Ordering::Acquire)
+                        && self.artwork_fetch_enabled.load(Ordering::Acquire)
+                    {
+                        info!(track_id = ?id, title = %title, artist = %artist, "Received FetchAlbumArtOnline command");
+                        let _ =
+                            album_art_tx.send(ImageJob::AlbumArtOnline(id, title, artist, album));
+                    }
+                }
+                ImageProcessorCommand::SetOnlineLookupsEnabled(enabled) => {
+                    self.online_lookups_enabled
+                        .store(enabled, Ordering::Release);
+                }
+                ImageProcessorCommand::SetArtworkFetchEnabled(enabled) => {
+                    self.artwork_fetch_enabled.store(enabled, Ordering::Release);
                 }
                 ImageProcessorCommand::PlaylistThumbnail { id, tracks } => {
                     if inflight_playlists.insert(id) {
@@ -220,6 +239,8 @@ impl ImageProcessor {
             let events_tx = self.tx.clone();
             let cache_path = self.app_paths.cache.clone();
             let album_art_rx = album_art_rx.clone();
+            let online_lookups_enabled = self.online_lookups_enabled.clone();
+            let artwork_fetch_enabled = self.artwork_fetch_enabled.clone();
 
             std::thread::spawn(move || {
                 while let Ok(job) = album_art_rx.recv() {
@@ -252,13 +273,22 @@ impl ImageProcessor {
                                 }
                             }
                             Err(err) => warn!(error = ?err, "Failed to read album art"),
-                            Ok(None) => info!(
-                                track_id = ?id,
-                                path = ?path,
-                                "No embedded album art found in file"
-                            ),
+                            Ok(None) => {
+                                info!(
+                                    track_id = ?id,
+                                    path = ?path,
+                                    "No embedded album art found in file"
+                                );
+                                let _ =
+                                    events_tx.send(ImageProcessorEvent::AlbumArtUnavailable(id));
+                            }
                         },
                         ImageJob::AlbumArtOnline(id, title, artist, album) => {
+                            if !online_lookups_enabled.load(Ordering::Acquire)
+                                || !artwork_fetch_enabled.load(Ordering::Acquire)
+                            {
+                                continue;
+                            }
                             let start = Instant::now();
                             fetch_album_art_online(
                                 &events_tx,

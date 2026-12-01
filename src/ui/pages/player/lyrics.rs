@@ -1,6 +1,7 @@
 use crate::controller::Controller;
 use crate::controller::state::TrackId;
 use crate::lyrics_manager::{LyricLine, Lyrics, SyncType};
+use crate::settings::SettingsStore;
 use crate::ui::components::bounds_observer::observe_bounds;
 use crate::ui::components::icons::{Icons, icon};
 use crate::ui::theme::Theme;
@@ -84,7 +85,20 @@ impl Render for LyricLineView {
         let state = cx.global::<Controller>().state.read(cx);
         let theme = *cx.global::<Theme>();
 
-        let playback = state.playback.position + Duration::from_millis(80);
+        let adjustment = i64::from(
+            cx.global::<SettingsStore>()
+                .settings
+                .lyrics
+                .sync_adjustment_ms,
+        );
+        let playback = if adjustment >= 0 {
+            state.playback.position + Duration::from_millis(adjustment as u64)
+        } else {
+            state
+                .playback
+                .position
+                .saturating_sub(Duration::from_millis(adjustment.unsigned_abs()))
+        };
 
         let lyrics = cx.global::<LyricsState>().0.read(cx).lyrics.clone();
 

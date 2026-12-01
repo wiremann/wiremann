@@ -4,6 +4,19 @@ use super::{
     Wiremann, drop_images_from_app, duration_to_slider, notify_image_views,
     pick_playlist_thumbnail_tracks, rgb,
 };
+use crate::settings::SettingsStore;
+
+fn startup_playback_status(
+    saved_status: PlaybackStatus,
+    resume_playback: bool,
+    has_current_track: bool,
+) -> PlaybackStatus {
+    match (saved_status, resume_playback, has_current_track) {
+        (PlaybackStatus::Playing, true, true) => PlaybackStatus::Playing,
+        (PlaybackStatus::Playing | PlaybackStatus::Paused, _, true) => PlaybackStatus::Paused,
+        _ => PlaybackStatus::Stopped,
+    }
+}
 use crate::ui::pages::player::lyrics::{LyricsState, LyricsStatus};
 
 impl Controller {
@@ -15,10 +28,29 @@ impl Controller {
     ) -> Result<(), ControllerError> {
         match event {
             CacherEvent::AppState(state) => {
-                let playback_state = state.playback.clone();
+                let mut playback_state = state.playback.clone();
+                let resume_playback = cx
+                    .global::<SettingsStore>()
+                    .settings
+                    .general
+                    .resume_playback;
+                let has_current_track = state
+                    .queue
+                    .get_id(state.playback.current_index)
+                    .and_then(|track_id| state.library.tracks.get(&track_id))
+                    .and_then(|track| track.get_valid_source())
+                    .is_some();
+                playback_state.status = startup_playback_status(
+                    playback_state.status,
+                    resume_playback,
+                    has_current_track,
+                );
+                let should_resume = playback_state.status == PlaybackStatus::Playing;
                 tracing::info!(action = "CacherEvent::AppState", queue_len = state.queue.tracks.len(), current = ?state.playback.current, "applying loaded AppState");
                 self.state.update(cx, |this, _| {
-                    *this = *state.clone();
+                    let mut restored_state = (**state).clone();
+                    restored_state.playback.status = playback_state.status;
+                    *this = restored_state;
                     this.startup_complete = true;
                     this.pending_queue_write = None;
                     this.pending_playback_write = None;
@@ -36,13 +68,17 @@ impl Controller {
                     .cacher_tx
                     .send(crate::controller::commands::CacherCommand::AckAppStateLoaded);
 
-                self.load_queue_current(cx);
+                if should_resume {
+                    self.load_queue_current(cx);
+                } else {
+                    self.load_queue_current_paused(cx);
+                }
                 self.set_volume(playback_state.volume, cx);
                 self.seek(playback_state.position);
 
                 match playback_state.status {
                     PlaybackStatus::Stopped => self.stop(),
-                    PlaybackStatus::Paused => self.pause(),
+                    PlaybackStatus::Paused => {}
                     PlaybackStatus::Playing => self.play(),
                 }
 
@@ -72,6 +108,26 @@ impl Controller {
                     });
                 });
             }
+            CacherEvent::ArtworkCacheCleared => {
+                let images = cx
+                    .global_mut::<ImageCache>()
+                    .clear_kind(ImageKind::AlbumArt);
+                let image_ids = self
+                    .state
+                    .read(cx)
+                    .library
+                    .tracks
+                    .values()
+                    .filter_map(|track| track.image_id)
+                    .collect::<HashSet<_>>();
+                cx.global_mut::<ImageCache>().request(
+                    image_ids,
+                    &self.cacher_tx,
+                    ImageKind::AlbumArt,
+                );
+                drop_images_from_app(cx, images);
+                notify_image_views(cx, view);
+            }
             CacherEvent::Thumbnails(thumbnails, kind) => {
                 let mut evicted_images = Vec::new();
                 for (id, image) in thumbnails {
@@ -84,9 +140,11 @@ impl Controller {
                         evicted_images.push(image);
                     }
                 }
+
                 drop_images_from_app(cx, evicted_images);
                 notify_image_views(cx, view);
             }
+
             CacherEvent::AlbumArt(image) => {
                 let image_cache = cx.global_mut::<ImageCache>();
 
@@ -283,6 +341,19 @@ impl Controller {
             }
             CacherEvent::MissingLyrics(id) => {
                 if let Some(track) = self.state.read(cx).library.tracks.get(id) {
+                    let settings = &cx.global::<SettingsStore>().settings;
+                    if !settings.lyrics.fetch_online || !settings.privacy.allow_online_lookups {
+                        if self.state.read(cx).playback.current == Some(*id) {
+                            let lyrics_state = cx.global::<LyricsState>().0.clone();
+                            lyrics_state.update(cx, |state, cx| {
+                                state.status = LyricsStatus::Unavailable;
+                                state.lyrics = None;
+                                state.track_id = Some(*id);
+                                cx.notify();
+                            });
+                        }
+                        return Ok(());
+                    }
                     let artist_str = track
                         .artists(&self.state.read(cx).library)
                         .map(|a| a.name.to_string())
@@ -309,7 +380,7 @@ impl Controller {
                             title = suffix;
                         }
                     }
-                    self.get_lyrics(*id, &title, &artist, &album_str, track.duration);
+                    self.get_lyrics(*id, &title, &artist, &album_str, track.duration, cx);
                 }
             }
         }

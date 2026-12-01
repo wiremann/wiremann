@@ -1,11 +1,13 @@
 pub mod providers;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{cmp::Reverse, sync::Arc, time::Duration};
 
 use crate::{
     controller::{commands::LyricsCommand, events::LyricsEvent},
     errors::LyricsError,
     lyrics_manager::providers::{lrclib::LrcLib, youly::YouLY},
+    settings::LyricsProvider as ProviderId,
     title::strip_search_suffixes,
 };
 use bitcode::{Decode, Encode};
@@ -66,28 +68,31 @@ pub struct LyricsManager {
     pub tx: Sender<LyricsEvent>,
     pub rx: Receiver<LyricsCommand>,
 
-    pub providers: Arc<Vec<Box<dyn LyricsProvider>>>,
+    pub providers: Arc<Vec<(ProviderId, Box<dyn LyricsProvider>)>>,
+    online_lookups_enabled: Arc<AtomicBool>,
 }
 
 impl LyricsManager {
     #[allow(unused_variables)]
     #[must_use]
-    pub fn new() -> (Self, Sender<LyricsCommand>, Receiver<LyricsEvent>) {
+    pub fn new(
+        online_lookups_enabled: bool,
+    ) -> (Self, Sender<LyricsCommand>, Receiver<LyricsEvent>) {
         let (cmd_tx, cmd_rx) = crossbeam_channel::unbounded();
         let (event_tx, event_rx) = crossbeam_channel::unbounded();
 
         let youly: Box<dyn LyricsProvider> = Box::new(YouLY {});
         let lrclib: Box<dyn LyricsProvider> = Box::new(LrcLib {});
 
-        let mut providers = vec![youly, lrclib];
-
-        providers.sort_by_key(|p| Reverse(p.priority()));
+        let mut providers = vec![(ProviderId::Youly, youly), (ProviderId::Lrclib, lrclib)];
+        providers.sort_by_key(|(_, provider)| Reverse(provider.priority()));
 
         (
             Self {
                 tx: event_tx,
                 rx: cmd_rx,
                 providers: Arc::new(providers),
+                online_lookups_enabled: Arc::new(AtomicBool::new(online_lookups_enabled)),
             },
             cmd_tx,
             event_rx,
@@ -98,14 +103,20 @@ impl LyricsManager {
     pub fn run(&mut self) -> Result<(), LyricsError> {
         loop {
             match self.rx.recv()? {
+                LyricsCommand::SetOnlineLookupsEnabled(enabled) => {
+                    self.online_lookups_enabled
+                        .store(enabled, Ordering::Release);
+                }
                 LyricsCommand::GetLyrics {
                     id,
                     title,
                     artist,
                     album,
                     duration,
+                    providers: requested_providers,
                 } => {
                     let providers = self.providers.clone();
+                    let online_lookups_enabled = self.online_lookups_enabled.clone();
                     let tx = self.tx.clone();
 
                     std::thread::spawn(move || {
@@ -128,7 +139,15 @@ impl LyricsManager {
                                 continue;
                             }
 
-                            for provider in &*providers {
+                            for provider_id in &requested_providers {
+                                if !online_lookups_enabled.load(Ordering::Acquire) {
+                                    break;
+                                }
+                                let Some((_, provider)) =
+                                    providers.iter().find(|(id, _)| id == provider_id)
+                                else {
+                                    continue;
+                                };
                                 match provider.get_lyrics(
                                     attempt,
                                     artist.as_str(),

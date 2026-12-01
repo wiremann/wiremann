@@ -23,15 +23,20 @@ use crate::ui::pages::library::routes::tracks::TracksSection;
 use crate::ui::pages::library::sidebar::{COLLAPSED_SIDEBAR_WIDTH, Sidebar};
 use crate::ui::pages::library::sort::{SortControlsState, SortField, SortMenu};
 use crate::ui::theme::Theme;
+use crate::{
+    app::layout::{LayoutState, LayoutStore},
+    settings::{LibrarySortCollection, LibrarySortField, SettingsStore, SortPreference},
+};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Context, ElementId, Entity, Global, InteractiveElement, IntoElement,
-    ParentElement, Render, ScrollHandle, Styled, UniformListScrollHandle, Window, div, px,
+    ParentElement, Point, Render, ScrollHandle, Styled, UniformListScrollHandle, Window, div, px,
 };
+use serde::{Deserialize, Serialize};
 use wgpui_motion::prelude::MotionExt;
 
 #[repr(u64)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum LibraryRoutes {
     // Discovery
     Home,
@@ -66,6 +71,8 @@ struct LibraryTransitionState {
 pub struct LibraryPage {
     sidebar: Entity<Sidebar>,
     sidebar_collapsed: Entity<bool>,
+    sidebar_auto_collapsed: bool,
+    pending_scroll_restore: bool,
     sidebar_width: Entity<ResizeState>,
     album: Entity<AlbumViewSection>,
     albums: Entity<AlbumsSection>,
@@ -104,24 +111,139 @@ impl LibraryRoutes {
     }
 }
 
+fn initial_sort(
+    saved: &std::collections::BTreeMap<LibrarySortCollection, SortPreference>,
+    collection: LibrarySortCollection,
+    default_field: SortField,
+) -> SortControlsState {
+    saved.get(&collection).map_or(
+        SortControlsState {
+            field: default_field,
+            descending: false,
+        },
+        |saved| SortControlsState {
+            field: match saved.field {
+                LibrarySortField::Title => SortField::Title,
+                LibrarySortField::Artist => SortField::Artist,
+                LibrarySortField::Album => SortField::Album,
+                LibrarySortField::Duration => SortField::Duration,
+                LibrarySortField::FileName => SortField::FileName,
+                LibrarySortField::Name => SortField::Name,
+                LibrarySortField::TrackCount => SortField::TrackCount,
+                LibrarySortField::AlbumCount => SortField::AlbumCount,
+            },
+            descending: saved.descending,
+        },
+    )
+}
+
+fn observe_sort_preferences<T: 'static>(
+    cx: &mut Context<T>,
+    sort: &Entity<SortControlsState>,
+    collection: LibrarySortCollection,
+) {
+    cx.observe(sort, move |_, sort, cx| {
+        let value = *sort.read(cx);
+        let store = cx.global_mut::<SettingsStore>();
+        if !store.settings.library.remember_sorting_choices {
+            return;
+        }
+
+        store.settings.library.sort_choices.insert(
+            collection,
+            SortPreference {
+                field: match value.field {
+                    SortField::Title => LibrarySortField::Title,
+                    SortField::Artist => LibrarySortField::Artist,
+                    SortField::Album => LibrarySortField::Album,
+                    SortField::Duration => LibrarySortField::Duration,
+                    SortField::FileName => LibrarySortField::FileName,
+                    SortField::Name => LibrarySortField::Name,
+                    SortField::TrackCount => LibrarySortField::TrackCount,
+                    SortField::AlbumCount => LibrarySortField::AlbumCount,
+                },
+                descending: value.descending,
+            },
+        );
+        if let Err(error) = store.save() {
+            tracing::error!(
+                path = %store.path().display(),
+                %error,
+                "failed to save library sort preference"
+            );
+        }
+    })
+    .detach();
+}
+
 impl LibraryPage {
+    pub fn restore_output_device(&mut self, device_id: Option<String>, cx: &mut Context<Self>) {
+        self.settings.update(cx, |settings, cx| {
+            settings.restore_output_device(device_id, cx);
+        });
+    }
+
     pub fn new(cx: &mut App) -> Self {
-        let sidebar_collapsed = cx.new(|_| false);
+        let settings = cx.global::<SettingsStore>().settings.clone();
+        let remember_layout = cx
+            .global::<SettingsStore>()
+            .settings
+            .general
+            .remember_layout;
+        let sort_choices = if settings.library.remember_sorting_choices {
+            settings.library.sort_choices.clone()
+        } else {
+            Default::default()
+        };
+        let albums_sort = initial_sort(
+            &sort_choices,
+            LibrarySortCollection::Albums,
+            SortField::Name,
+        );
+        let artists_sort = initial_sort(
+            &sort_choices,
+            LibrarySortCollection::Artists,
+            SortField::Name,
+        );
+        let playlists_sort = initial_sort(
+            &sort_choices,
+            LibrarySortCollection::Playlists,
+            SortField::Name,
+        );
+        let tracks_sort = initial_sort(
+            &sort_choices,
+            LibrarySortCollection::Tracks,
+            SortField::Title,
+        );
+        let saved_layout = if remember_layout {
+            cx.global::<LayoutStore>().layout()
+        } else {
+            LayoutState::default()
+        };
+        *cx.global_mut::<LibraryRoutes>() = saved_layout.library_route;
+        let sidebar_collapsed = cx.new(|_| saved_layout.library_sidebar_collapsed);
         LibraryPage {
             sidebar: cx.new(|_| Sidebar {
                 collapsed: sidebar_collapsed.clone(),
             }),
             sidebar_collapsed,
-            sidebar_width: cx.new(|_| ResizeState::new(ResizeSide::Left, 256.0, 220.0, 420.0)),
+            sidebar_auto_collapsed: false,
+            pending_scroll_restore: remember_layout,
+            sidebar_width: cx.new(|_| {
+                ResizeState::new(
+                    ResizeSide::Left,
+                    saved_layout.library_sidebar_width,
+                    220.0,
+                    420.0,
+                )
+            }),
             album: cx.new(|cx| AlbumViewSection {
                 album_id: cx.new(|_| None),
                 scroll_handle: UniformListScrollHandle::new(),
             }),
             albums: cx.new(|cx| {
-                let sort = cx.new(|_| SortControlsState {
-                    field: SortField::Name,
-                    descending: false,
-                });
+                let sort = cx.new(|_| albums_sort);
+                observe_sort_preferences(cx, &sort, LibrarySortCollection::Albums);
                 AlbumsSection {
                     scroll_handle: ScrollHandle::new(),
                     grid_controller: VirtualGridScrollController::new(),
@@ -145,10 +267,8 @@ impl LibraryPage {
                 scroll_handle: UniformListScrollHandle::new(),
             }),
             artists: cx.new(|cx| {
-                let sort = cx.new(|_| SortControlsState {
-                    field: SortField::Name,
-                    descending: false,
-                });
+                let sort = cx.new(|_| artists_sort);
+                observe_sort_preferences(cx, &sort, LibrarySortCollection::Artists);
                 ArtistsSection {
                     scroll_handle: ScrollHandle::new(),
                     grid_controller: VirtualGridScrollController::new(),
@@ -175,10 +295,8 @@ impl LibraryPage {
                 scroll_handle: UniformListScrollHandle::new(),
             }),
             playlists: cx.new(|cx| {
-                let sort = cx.new(|_| SortControlsState {
-                    field: SortField::Name,
-                    descending: false,
-                });
+                let sort = cx.new(|_| playlists_sort);
+                observe_sort_preferences(cx, &sort, LibrarySortCollection::Playlists);
                 PlaylistsSection {
                     scroll_handle: ScrollHandle::new(),
                     grid_controller: VirtualGridScrollController::new(),
@@ -205,10 +323,8 @@ impl LibraryPage {
                 avail_width: cx.new(|_| 800.0),
             }),
             tracks: cx.new(|cx| {
-                let sort = cx.new(|_| SortControlsState {
-                    field: SortField::Title,
-                    descending: false,
-                });
+                let sort = cx.new(|_| tracks_sort);
+                observe_sort_preferences(cx, &sort, LibrarySortCollection::Tracks);
                 TracksSection {
                     scroll_handle: UniformListScrollHandle::new(),
                     sort_menu: cx.new(|_| {
@@ -227,7 +343,7 @@ impl LibraryPage {
                 }
             }),
             plugins: cx.new(|_| PluginsSection),
-            settings: cx.new(|_| SettingsSection),
+            settings: cx.new(SettingsSection::new),
             stats: cx.new(|_| StatsSection {
                 scroll_handle: ScrollHandle::new(),
             }),
@@ -249,6 +365,110 @@ impl LibraryPage {
             LibraryRoutes::Settings | LibraryRoutes::Plugins => {}
         }
     }
+
+    pub fn layout_state(&self, cx: &App) -> LayoutState {
+        let route = *cx.global::<LibraryRoutes>();
+        LayoutState {
+            library_sidebar_width: self.sidebar_width.read(cx).width(),
+            library_sidebar_collapsed: *self.sidebar_collapsed.read(cx)
+                && !self.sidebar_auto_collapsed,
+            library_route: route,
+            library_scroll_y: (-self.current_scroll_offset(route, cx).y.to_f64() as f32).max(0.0),
+            ..LayoutState::default()
+        }
+    }
+
+    fn current_scroll_offset(&self, route: LibraryRoutes, cx: &App) -> Point<gpui::Pixels> {
+        match route {
+            LibraryRoutes::Home => self.home.read(cx).scroll_handle.offset(),
+            LibraryRoutes::Favorites => self
+                .favorites
+                .read(cx)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset(),
+            LibraryRoutes::Stats => self.stats.read(cx).scroll_handle.offset(),
+            LibraryRoutes::Tracks => self
+                .tracks
+                .read(cx)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset(),
+            LibraryRoutes::Albums => self.albums.read(cx).scroll_handle.offset(),
+            LibraryRoutes::Artists => self.artists.read(cx).scroll_handle.offset(),
+            LibraryRoutes::Playlists => self.playlists.read(cx).scroll_handle.offset(),
+            LibraryRoutes::Album(_) => self
+                .album
+                .read(cx)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset(),
+            LibraryRoutes::Artist(_) => self
+                .artist
+                .read(cx)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset(),
+            LibraryRoutes::Playlist(_) => self
+                .playlist
+                .read(cx)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset(),
+            LibraryRoutes::Settings => Point::new(px(0.0), self.settings.read(cx).scroll_offset()),
+            LibraryRoutes::Plugins => Point::default(),
+        }
+    }
+
+    fn restore_scroll_offset(&self, route: LibraryRoutes, y: f32, cx: &mut Context<Self>) {
+        let offset = Point::new(px(0.0), px(-y));
+        match route {
+            LibraryRoutes::Home => self
+                .home
+                .update(cx, |page, _| page.scroll_handle.set_offset(offset)),
+            LibraryRoutes::Favorites => self.favorites.update(cx, |page, _| {
+                page.scroll_handle.0.borrow().base_handle.set_offset(offset);
+            }),
+            LibraryRoutes::Stats => self
+                .stats
+                .update(cx, |page, _| page.scroll_handle.set_offset(offset)),
+            LibraryRoutes::Tracks => self.tracks.update(cx, |page, _| {
+                page.scroll_handle.0.borrow().base_handle.set_offset(offset);
+            }),
+            LibraryRoutes::Albums => self
+                .albums
+                .update(cx, |page, _| page.scroll_handle.set_offset(offset)),
+            LibraryRoutes::Artists => self
+                .artists
+                .update(cx, |page, _| page.scroll_handle.set_offset(offset)),
+            LibraryRoutes::Playlists => self
+                .playlists
+                .update(cx, |page, _| page.scroll_handle.set_offset(offset)),
+            LibraryRoutes::Album(_) => self.album.update(cx, |page, _| {
+                page.scroll_handle.0.borrow().base_handle.set_offset(offset);
+            }),
+            LibraryRoutes::Artist(_) => self.artist.update(cx, |page, _| {
+                page.scroll_handle.0.borrow().base_handle.set_offset(offset);
+            }),
+            LibraryRoutes::Playlist(_) => self.playlist.update(cx, |page, _| {
+                page.scroll_handle.0.borrow().base_handle.set_offset(offset);
+            }),
+            LibraryRoutes::Settings => self.settings.update(cx, |page, _| {
+                page.set_scroll_offset(offset);
+            }),
+            LibraryRoutes::Plugins => {}
+        }
+    }
 }
 
 impl Render for LibraryPage {
@@ -265,10 +485,42 @@ impl Render for LibraryPage {
         // let combined_fp = tracks_fp ^ playlists_fp;
 
         let section = *cx.global::<LibraryRoutes>();
+        if self.pending_scroll_restore {
+            let saved = cx.global::<LayoutStore>().layout();
+            if saved.library_route == section {
+                self.restore_scroll_offset(section, saved.library_scroll_y, cx);
+            }
+            self.pending_scroll_restore = false;
+        }
 
         let sidebar_width = self.sidebar_width.read(cx).width();
         let sidebar_resizing = self.sidebar_width.read(cx).is_resizing();
-        let sidebar_collapsed = *self.sidebar_collapsed.read(cx);
+        let mut sidebar_collapsed = *self.sidebar_collapsed.read(cx);
+        if section == LibraryRoutes::Settings
+            && window.bounds().size.width < px(900.0)
+            && !sidebar_collapsed
+        {
+            self.sidebar_collapsed.update(cx, |collapsed, cx| {
+                if !*collapsed {
+                    *collapsed = true;
+                    cx.notify();
+                }
+            });
+            self.sidebar_auto_collapsed = true;
+            sidebar_collapsed = true;
+        } else if section == LibraryRoutes::Settings
+            && window.bounds().size.width >= px(900.0)
+            && self.sidebar_auto_collapsed
+        {
+            self.sidebar_collapsed.update(cx, |collapsed, cx| {
+                if *collapsed {
+                    *collapsed = false;
+                    cx.notify();
+                }
+            });
+            self.sidebar_auto_collapsed = false;
+            sidebar_collapsed = false;
+        }
 
         let section_el = match section {
             LibraryRoutes::Home => div().w_full().h_full().child(self.home.clone()),
@@ -308,6 +560,11 @@ impl Render for LibraryPage {
                 div().w_full().h_full().child(self.playlist.clone())
             }
         };
+        let reduce_motion = cx
+            .global::<SettingsStore>()
+            .settings
+            .appearance
+            .reduce_motion;
         let transition_state =
             window.use_keyed_state("library_transition", cx, |_, _| LibraryTransitionState {
                 settled: section,
@@ -322,11 +579,18 @@ impl Render for LibraryPage {
                 state.generation = state.generation.wrapping_add(1);
             });
         }
+        if reduce_motion {
+            transition_state.update(cx, |state, _| {
+                state.settled = section;
+                state.from = section;
+                state.target = section;
+            });
+        }
         let transition = *transition_state.read(cx);
 
         let direction = (section.index() - transition.from.index()).signum() as f32;
-        let is_transitioning =
-            transition.target != transition.settled || transition.from != transition.target;
+        let is_transitioning = !reduce_motion
+            && (transition.target != transition.settled || transition.from != transition.target);
 
         let sidebar_container = div()
             .w(px(if sidebar_collapsed {

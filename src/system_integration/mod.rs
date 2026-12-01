@@ -21,6 +21,7 @@ pub struct SystemIntegration {
     app_paths: AppPaths,
 
     media_controls: Option<MediaControls>,
+    enabled: bool,
 }
 
 impl SystemIntegration {
@@ -29,6 +30,7 @@ impl SystemIntegration {
     pub fn new(
         raw_window_handle: Option<RawWindowHandle>,
         app_paths: AppPaths,
+        enabled: bool,
     ) -> (
         Self,
         Sender<SystemIntegrationCommand>,
@@ -64,6 +66,7 @@ impl SystemIntegration {
                 rx: cmd_rx,
                 app_paths,
                 media_controls,
+                enabled,
             },
             cmd_tx,
             event_rx,
@@ -74,30 +77,70 @@ impl SystemIntegration {
     pub fn run(&mut self) -> Result<(), SystemIntegrationError> {
         let (souvlaki_tx, souvlaki_rx) = crossbeam_channel::unbounded();
 
-        if let Some(controls) = &mut self.media_controls {
-            if let Err(e) = controls.attach(move |event| {
-                souvlaki_tx.send(event).ok();
-            }) {
-                eprintln!("[wiremann] MediaControls attach failed: {e}");
-                return Ok(());
-            }
-            eprintln!("[wiremann] MediaControls attached successfully");
+        if self.enabled {
+            self.enabled = false;
+            self.set_enabled(true, &souvlaki_tx);
+        }
 
-            loop {
-                select! {
-                    recv(self.rx) -> msg => {
-                        if let Ok(cmd) = msg {
-                            let _ = self.handle_commands(cmd);
+        loop {
+            select! {
+                recv(self.rx) -> msg => {
+                    if let Ok(cmd) = msg {
+                        match cmd {
+                            SystemIntegrationCommand::SetEnabled(enabled) => {
+                                self.set_enabled(enabled, &souvlaki_tx);
+                            }
+                            cmd => {
+                                let _ = self.handle_commands(cmd);
+                            }
                         }
                     }
-                    recv(souvlaki_rx) -> msg => {
-                        if let Ok(cmd) = msg {self.handle_system_events(&cmd);}
+                }
+                recv(souvlaki_rx) -> msg => {
+                    if self.enabled && let Ok(cmd) = msg {
+                        self.handle_system_events(&cmd);
                     }
                 }
             }
         }
+    }
 
-        Ok(())
+    fn set_enabled(&mut self, enabled: bool, souvlaki_tx: &Sender<MediaControlEvent>) {
+        if self.enabled == enabled {
+            return;
+        }
+
+        let Some(controls) = &mut self.media_controls else {
+            eprintln!("[wiremann] MediaControls unavailable; system integration remains disabled");
+            self.enabled = false;
+            return;
+        };
+
+        let result = if enabled {
+            let tx = souvlaki_tx.clone();
+            controls.attach(move |event| {
+                tx.send(event).ok();
+            })
+        } else {
+            self.enabled = false;
+            controls.detach()
+        };
+
+        match result {
+            Ok(()) => {
+                self.enabled = enabled;
+                eprintln!(
+                    "[wiremann] MediaControls {}",
+                    if enabled { "attached" } else { "detached" }
+                );
+            }
+            Err(error) => {
+                eprintln!(
+                    "[wiremann] Failed to {} MediaControls: {error}",
+                    if enabled { "attach" } else { "detach" }
+                );
+            }
+        }
     }
 
     #[allow(clippy::missing_errors_doc)]
@@ -105,8 +148,11 @@ impl SystemIntegration {
         &mut self,
         cmd: SystemIntegrationCommand,
     ) -> Result<(), SystemIntegrationError> {
-        if let Some(controls) = &mut self.media_controls {
+        if self.enabled
+            && let Some(controls) = &mut self.media_controls
+        {
             let result: Result<(), SystemIntegrationError> = match cmd {
+                SystemIntegrationCommand::SetEnabled(_) => Ok(()),
                 SystemIntegrationCommand::SetMetadata {
                     title,
                     artist,
