@@ -23,8 +23,8 @@ use wgpui_motion::prelude::MotionExt;
 use crate::audio::{Audio, AudioOutputDevice};
 use crate::controller::{Controller, commands::SystemIntegrationCommand};
 use crate::settings::{
-    AdvancedSettings, AudioFileType, IMAGE_CACHE_ITEM_CAPACITIES, LyricsProvider, Settings,
-    SettingsStore, StartupDestination,
+    AdvancedSettings, AudioFileType, IMAGE_CACHE_ITEM_CAPACITIES, KeyboardBindingsStore,
+    LyricsProvider, Settings, SettingsStore, StartupDestination,
 };
 use crate::ui::{
     animations::page_transition,
@@ -711,6 +711,16 @@ impl SettingsSection {
             );
         }
     }
+
+    pub(super) fn persist_keybindings(&mut self, cx: &mut Context<Self>) {
+        let keyboard = self.preferences.keyboard.clone();
+        let keybindings = cx.global_mut::<KeyboardBindingsStore>();
+        keybindings.settings = keyboard.clone();
+        if let Err(error) = keybindings.save() {
+            tracing::error!(%error, "failed to save keyboard bindings");
+        }
+        cx.global_mut::<SettingsStore>().settings.keyboard = keyboard;
+    }
 }
 
 fn canonical_keystroke(keystroke: &gpui::Keystroke) -> String {
@@ -892,13 +902,14 @@ impl Render for SettingsSection {
                             .keyboard
                             .binding_overrides
                             .insert(action.to_string(), vec![binding]);
-                        settings.persist_preferences(cx);
+                        settings.persist_keybindings(cx);
                     }
                     cx.notify();
                     true
                 });
                 if recorded {
                     cx.stop_propagation();
+                    crate::ui::global_keybinds::rebuild_keybindings(cx);
                 }
             })
             .w_full()

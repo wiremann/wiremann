@@ -45,6 +45,11 @@ pub struct PlayerPage {
     album_bounds: Option<Bounds<Pixels>>,
 }
 
+#[derive(Clone)]
+pub struct PlayerPageHandle(pub Entity<PlayerPage>);
+
+impl gpui::Global for PlayerPageHandle {}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Panel {
     Lyrics,
@@ -60,6 +65,30 @@ struct PanelTransitionState {
 }
 
 impl PlayerPage {
+    pub fn toggle_panel(&mut self, tab: PlayerPanelTab, cx: &mut Context<Self>) {
+        let selected = match tab {
+            PlayerPanelTab::Lyrics => Panel::Lyrics,
+            PlayerPanelTab::Queue => Panel::Queue,
+        };
+        let visible = *self.show_panel.read(cx);
+        let current_panel = *self.current_panel.read(cx);
+        if visible && current_panel == selected {
+            self.show_panel.update(cx, |visible, cx| {
+                *visible = false;
+                cx.notify();
+            });
+        } else {
+            self.show_panel.update(cx, |visible, cx| {
+                *visible = true;
+                cx.notify();
+            });
+            self.current_panel.update(cx, |panel, cx| {
+                *panel = selected;
+                cx.notify();
+            });
+        }
+    }
+
     pub fn new(cx: &mut App, controlbar: Entity<ControlBar>) -> Self {
         let queue_scroll_handle = UniformListScrollHandle::new();
         let remember_layout = cx

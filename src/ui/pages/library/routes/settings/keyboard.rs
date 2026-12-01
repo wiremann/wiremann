@@ -1,32 +1,12 @@
 use gpui::{AnyElement, Entity, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder};
 
+use crate::ui::global_keybinds::{self, SHORTCUTS};
 use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
     components::{action_row_with_click, group, search_input, shortcut_row},
 };
-
-const SHORTCUTS: &[(&str, &str, &str)] = &[
-    ("play_pause", "Play / Pause", "Space"),
-    ("stop_playback", "Stop playback", "Shift + Space"),
-    ("next_track", "Next track", "Ctrl + Right"),
-    ("previous_track", "Previous track", "Ctrl + Left"),
-    ("seek_forward", "Seek forward", "Right"),
-    ("seek_back", "Seek back", "Left"),
-    ("volume_up", "Increase volume", "Ctrl + Up"),
-    ("volume_down", "Decrease volume", "Ctrl + Down"),
-    ("mute", "Mute / Unmute", "M"),
-    ("toggle_shuffle", "Toggle shuffle", "Shift + S"),
-    ("toggle_repeat", "Toggle repeat", "Shift + R"),
-    ("favorite", "Toggle favorite", "F"),
-    ("show_library", "Show Library", "Ctrl + 1"),
-    ("show_player", "Show Player", "Ctrl + 2"),
-    ("show_playlists", "Show Playlists", "Ctrl + 3"),
-    ("search_library", "Search library", "Ctrl + F"),
-    ("toggle_lyrics", "Toggle lyrics panel", "L"),
-    ("toggle_queue", "Toggle queue panel", "Q"),
-];
 
 pub(super) fn render(
     settings: &SettingsSection,
@@ -36,14 +16,14 @@ pub(super) fn render(
     let query = settings.search.to_lowercase();
     let filtered = SHORTCUTS
         .iter()
-        .filter(|(_, action, _)| action.to_lowercase().contains(&query))
-        .map(|&(id, action, default_binding)| {
-            let bindings = current_bindings(settings, id, default_binding);
+        .filter(|(_, action)| action.to_lowercase().contains(&query))
+        .map(|&(id, action)| {
+            let bindings = current_bindings(settings, id);
             let conflict = SHORTCUTS
                 .iter()
-                .filter(|(other_id, _, _)| *other_id != id)
-                .find_map(|(other_id, other_action, other_default)| {
-                    let other_bindings = current_bindings(settings, other_id, other_default);
+                .filter(|(other_id, _)| *other_id != id)
+                .find_map(|(other_id, other_action)| {
+                    let other_bindings = current_bindings(settings, other_id);
                     other_bindings.into_iter().find_map(|other_binding| {
                         bindings
                             .iter()
@@ -82,9 +62,10 @@ pub(super) fn render(
                 move |_, _, cx| {
                     entity.update(cx, |settings, cx| {
                         settings.preferences.keyboard.binding_overrides.clear();
-                        settings.persist_preferences(cx);
+                        settings.persist_keybindings(cx);
                         cx.notify();
                     });
+                    global_keybinds::rebuild_keybindings(cx);
                 }
             },
         )
@@ -101,7 +82,9 @@ pub(super) fn render(
                         .py_2()
                         .text_xs()
                         .text_color(theme.settings_muted)
-                        .child("Captured shortcuts are saved, but application remapping is not enabled yet."),
+                        .child(
+                            "Click a binding to record a replacement. Changes apply immediately.",
+                        ),
                 )
             })
             .into_any_element(),
@@ -110,7 +93,7 @@ pub(super) fn render(
     if !query.is_empty()
         && !SHORTCUTS
             .iter()
-            .any(|(_, action, _)| action.to_lowercase().contains(&query))
+            .any(|(_, action)| action.to_lowercase().contains(&query))
     {
         rows.push(
             div()
@@ -136,14 +119,14 @@ pub(super) fn render(
     ]
 }
 
-fn current_bindings(settings: &SettingsSection, id: &str, default_binding: &str) -> Vec<String> {
+fn current_bindings(settings: &SettingsSection, id: &str) -> Vec<String> {
     settings
         .preferences
         .keyboard
         .binding_overrides
         .get(id)
         .cloned()
-        .unwrap_or_else(|| vec![default_binding.to_string()])
+        .unwrap_or_else(|| global_keybinds::default_bindings(id))
 }
 
 fn normalize_binding(binding: &str) -> String {

@@ -322,6 +322,7 @@ impl KeyboardBindingsStore {
         fallback: KeyboardSettings,
     ) -> Result<Self, SettingsError> {
         let path = path.into();
+        let migrate_legacy_settings = !path.exists() && !fallback.binding_overrides.is_empty();
         let settings = if path.exists() {
             let contents = fs::read_to_string(&path)?;
             let file: KeyboardBindingsFile = ron::from_str(&contents)?;
@@ -337,7 +338,11 @@ impl KeyboardBindingsStore {
             fallback
         };
         validate_keyboard_bindings(&settings)?;
-        Ok(Self { settings, path })
+        let mut store = Self { settings, path };
+        if migrate_legacy_settings {
+            store.save()?;
+        }
+        Ok(store)
     }
 
     pub fn save(&mut self) -> Result<(), SettingsError> {
@@ -689,10 +694,10 @@ mod tests {
     fn keyboard_bindings_reject_invalid_keystrokes() {
         let path = temporary_settings_path();
         let mut store = KeyboardBindingsStore::load(&path, KeyboardSettings::default()).unwrap();
-        store.settings.binding_overrides.insert(
-            "play_pause".to_string(),
-            vec![" ".to_string()],
-        );
+        store
+            .settings
+            .binding_overrides
+            .insert("play_pause".to_string(), vec![" ".to_string()]);
 
         assert!(matches!(
             store.save(),

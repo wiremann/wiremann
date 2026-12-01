@@ -257,7 +257,7 @@ pub(super) fn dropdown_menu(
 ) -> impl IntoElement {
     let width = anchor.size.width.min(page.size.width - px(16.0));
     let gap = px(8.0);
-    let option_height = px(36.0);
+    let option_height = px(38.0);
     let menu_padding = px(14.0);
     let desired_height = option_height * options.len() as f32
         + px(options.len().saturating_sub(1) as f32 * 2.0)

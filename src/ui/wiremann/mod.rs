@@ -14,7 +14,10 @@ use crate::ui::pages::player::{
     controlbar::ControlBar,
     lyrics::{LyricsState, LyricsStateInner},
 };
-use crate::ui::pages::{library::LibraryPage, player::PlayerPage};
+use crate::ui::pages::{
+    library::LibraryPage,
+    player::{PlayerPage, PlayerPageHandle},
+};
 use crate::ui::popout::{PopOutPlayer, PopOutState};
 use crate::ui::theme::{DominantColors, Theme};
 use crate::ui::{components, global_keybinds};
@@ -148,6 +151,7 @@ impl Wiremann {
         let controlbar =
             cx.new(|_| ControlBar::new(playback_slider_state.clone(), vol_slider_state.clone()));
         let player_page = cx.new(|cx| PlayerPage::new(cx, controlbar.clone()));
+        cx.set_global(PlayerPageHandle(player_page.clone()));
         let library_page = cx.new(|cx| LibraryPage::new(cx));
         let dock = cx.new(|_| Dock::new(playback_slider_state, vol_slider_state));
         let toast_manager = cx.new(|cx| ToastManager::new(cx));
