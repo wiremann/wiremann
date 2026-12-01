@@ -1,6 +1,7 @@
 use gpui::{
-    AnyElement, App, Bounds, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Pixels, StatefulInteractiveElement, Styled, Window, div, px, relative, rems,
+    AnyElement, App, Bounds, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
+    px, relative, rems,
 };
 use wgpui_motion::prelude::MotionExt;
 
@@ -259,20 +260,24 @@ pub(super) fn dropdown_menu(
         .width
         .max(px(180.0))
         .min(page.size.width - px(16.0));
-    let desired_height = px(options.len() as f32 * 38.0 + 8.0);
-    let height = desired_height.min((page.size.height - px(16.0)).max(px(0.0)));
+    let gap = px(8.0);
+    let option_height = px(30.0);
+    let menu_padding = px(10.0);
+    let desired_height = option_height * options.len() as f32
+        + px(options.len().saturating_sub(1) as f32 * 2.0)
+        + menu_padding;
     let left = anchor.origin.x - page.origin.x;
-    let top_below = anchor.origin.y - page.origin.y + anchor.size.height;
-    let available_below = page.size.height - top_below - px(8.0);
-    let available_above = anchor.origin.y - page.origin.y - px(8.0);
-    let top = if available_below >= height {
+    let anchor_top = anchor.origin.y - page.origin.y;
+    let top_below = anchor_top + anchor.size.height + gap;
+    let available_below = page.size.height - top_below - gap;
+    let available_above = anchor_top - gap;
+    let height = desired_height.min((page.size.height - px(16.0)).max(px(0.0)));
+    let top = if available_below >= desired_height {
         top_below
-    } else if available_above >= height {
-        top_below - height
-    } else if available_below >= available_above {
-        top_below
+    } else if available_above >= desired_height {
+        anchor_top - gap - height
     } else {
-        top_below - height
+        top_below
     }
     .max(px(8.0))
     .min(page.size.height - height - px(8.0));
@@ -305,10 +310,12 @@ pub(super) fn dropdown_menu(
             div()
                 .id(format!("settings_dropdown_{id}_option_{index}"))
                 .w_full()
-                .min_w_0()
+                .h(option_height)
                 .flex_shrink_0()
+                .min_w_0()
                 .px_2()
-                .py_2()
+                .flex()
+                .items_center()
                 .rounded_sm()
                 .text_sm()
                 .text_color(theme.settings_text)
@@ -331,8 +338,6 @@ pub(super) fn dropdown_menu(
                         cx.notify();
                     });
                 })
-                .motion(format!("settings_dropdown_option_motion_{id}_{index}"))
-                .transition(sidebar_transition())
                 .child(option.clone())
         }))
 }
@@ -498,6 +503,9 @@ pub(super) fn search_input(
             if event.is_held {
                 return;
             }
+            if settings.read(cx).recording_shortcut.is_some() {
+                return;
+            }
             settings.update(cx, |state, cx| {
                 match event.keystroke.key.as_str() {
                     "backspace" | "delete" => {
@@ -519,133 +527,145 @@ pub(super) fn search_input(
 pub(super) fn shortcut_row(
     id: &'static str,
     action: &'static str,
-    binding: String,
-    conflict: bool,
+    bindings: Vec<String>,
+    conflict: Option<String>,
     settings: Entity<SettingsSection>,
     recording: bool,
+    recording_focus: FocusHandle,
     theme: &Theme,
 ) -> impl IntoElement {
-    let settings_for_record = settings.clone();
-    let settings_for_keystroke = settings.clone();
+    let displayed_bindings = if recording {
+        vec!["Listening…".to_string()]
+    } else if bindings.is_empty() {
+        vec!["Unassigned".to_string()]
+    } else {
+        bindings
+    };
+
     div()
         .id(format!("settings_shortcut_row_{id}"))
         .w_full()
         .py_3()
-        .flex()
-        .flex_col()
-        .gap_2()
         .child(
             div()
                 .w_full()
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .justify_between()
-                .gap_2()
+                .gap_x_2()
+                .gap_y_2()
                 .child(
                     div()
-                        .min_w_0()
+                        .flex_shrink_0()
                         .text_sm()
                         .text_color(theme.settings_text)
                         .child(action),
                 )
+                .when_some(conflict, |this, conflicting_action| {
+                    this.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.settings_destructive)
+                            .child(format!("Conflicts with {conflicting_action}")),
+                    )
+                })
                 .child(
-                    div()
-                        .flex_shrink_0()
-                        .px_2()
-                        .py_1()
-                        .rounded_sm()
-                        .bg(theme.settings_control_bg)
-                        .text_xs()
-                        .text_color(theme.settings_muted)
-                        .child(binding),
-                ),
-        )
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .rounded_sm()
-                        .text_xs()
-                        .text_color(if conflict {
-                            theme.settings_destructive
-                        } else {
-                            theme.settings_muted
-                        })
-                        .child(if conflict {
-                            "Conflict detected"
-                        } else {
-                            "No conflicts"
-                        }),
-                )
-                .child(
-                    div()
-                        .id(format!("settings_record_shortcut_{id}"))
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(theme.settings_border)
-                        .bg(theme.settings_control_bg)
-                        .text_xs()
-                        .text_color(theme.settings_text)
-                        .cursor_pointer()
-                        .tab_index(0)
-                        .hover(|style| style.bg(theme.settings_control_hover))
-                        .on_click(move |_, _, cx| {
-                            settings_for_record.update(cx, |settings, cx| {
-                                settings.recording_shortcut =
-                                    if settings.recording_shortcut == Some(id) {
-                                        None
-                                    } else {
-                                        Some(id)
-                                    };
-                                cx.notify();
-                            });
-                        })
-                        .on_key_down(move |event, _, cx| {
-                            if event.is_held {
-                                return;
-                            }
-
-                            let key = event.keystroke.to_string();
-                            let recorded = settings_for_keystroke.update(cx, |settings, cx| {
-                                let Some(action) = settings.recording_shortcut.take() else {
-                                    return false;
+                    div().flex().items_center().gap_x_1().children(
+                        displayed_bindings
+                            .into_iter()
+                            .map(|binding| {
+                                let settings = settings.clone();
+                                let recording_focus = recording_focus.clone();
+                                let key_labels = if recording {
+                                    vec!["Listening…".to_string()]
+                                } else {
+                                    key_labels(&binding)
                                 };
-                                if event.keystroke.key.eq_ignore_ascii_case("escape") {
-                                    cx.notify();
-                                    return true;
-                                }
-                                settings
-                                    .preferences
-                                    .keyboard
-                                    .binding_overrides
-                                    .insert(action.to_string(), vec![key]);
-                                settings.persist_preferences(cx);
-                                cx.notify();
-                                true
-                            });
-                            if recorded {
-                                cx.stop_propagation();
-                            }
-                        })
-                        .child(if recording {
-                            "Press a key…"
-                        } else {
-                            "Record"
-                        }),
+                                let chord = div()
+                                    .id(format!("settings_shortcut_binding_{id}_{binding}"))
+                                    .flex()
+                                    .items_center()
+                                    .gap_x_1()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(if recording {
+                                        theme.settings_accent
+                                    } else {
+                                        theme.settings_border
+                                    })
+                                    .bg(theme.settings_control_bg)
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(if recording {
+                                        theme.settings_accent
+                                    } else {
+                                        theme.settings_text
+                                    })
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(theme.settings_control_hover))
+                                    .on_click(move |_, window, cx| {
+                                        recording_focus.focus(window, cx);
+                                        settings.update(cx, |settings, cx| {
+                                            settings.recording_shortcut = Some(id);
+                                            cx.notify();
+                                        });
+                                    })
+                                    .children(key_labels.into_iter().enumerate().flat_map(
+                                        |(index, key)| {
+                                            let separator = (index > 0).then(|| {
+                                                div().text_color(theme.settings_muted).child("+")
+                                            });
+                                            let label = div()
+                                                .px_1()
+                                                .py(px(2.0))
+                                                .rounded_sm()
+                                                .border_1()
+                                                .border_color(theme.settings_border)
+                                                .bg(theme.settings_control_hover)
+                                                .text_color(if recording {
+                                                    theme.settings_accent
+                                                } else {
+                                                    theme.settings_text
+                                                })
+                                                .child(key);
+                                            separator.into_iter().chain([label])
+                                        },
+                                    ));
+                                chord
+                            })
+                            .collect::<Vec<_>>(),
+                    ),
                 ),
         )
-        .child(div().w_full().h(px(1.0)).bg(if conflict {
-            theme.settings_destructive
-        } else {
-            theme.settings_border
-        }))
+        .child(div().w_full().h(px(1.0)).bg(theme.settings_border))
+}
+
+fn key_labels(binding: &str) -> Vec<String> {
+    binding
+        .split(['-', '+'])
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => "Ctrl".to_string(),
+            "shift" => "Shift".to_string(),
+            "alt" => "Alt".to_string(),
+            "cmd" | "command" | "meta" | "super" | "platform" => "Cmd".to_string(),
+            "fn" => "Fn".to_string(),
+            "space" => "Space".to_string(),
+            "left" => "Left".to_string(),
+            "right" => "Right".to_string(),
+            "up" => "Up".to_string(),
+            "down" => "Down".to_string(),
+            key if key.chars().count() == 1 => key.to_ascii_uppercase(),
+            key => {
+                let mut chars = key.chars();
+                chars
+                    .next()
+                    .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
+                    .unwrap_or_default()
+            }
+        })
+        .collect()
 }

@@ -14,9 +14,9 @@ mod sidebar;
 use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
-    AppContext, Bounds, Context, ElementId, Entity, InteractiveElement, IntoElement, IsZero,
-    ParentElement, Pixels, Render, ScrollHandle, SmoothScrollState, StatefulInteractiveElement,
-    Styled, Window, div, point, px,
+    AppContext, Bounds, Context, ElementId, Entity, FocusHandle, InteractiveElement, IntoElement,
+    IsZero, ParentElement, Pixels, Render, ScrollHandle, SmoothScrollState,
+    StatefulInteractiveElement, Styled, Window, div, point, px,
 };
 use wgpui_motion::prelude::MotionExt;
 
@@ -295,6 +295,7 @@ pub struct SettingsSection {
     pub(super) lyrics_sync: Entity<SliderState>,
     pub(super) search: String,
     recording_shortcut: Option<&'static str>,
+    recording_focus: FocusHandle,
     scroll_handles: [ScrollHandle; 10],
     preference_save_generation: u64,
     output_devices: Vec<AudioOutputDevice>,
@@ -459,6 +460,7 @@ impl SettingsSection {
             lyrics_sync,
             search: String::new(),
             recording_shortcut: None,
+            recording_focus: cx.focus_handle(),
             scroll_handles: std::array::from_fn(|_| ScrollHandle::new()),
             preference_save_generation: 0,
             output_devices,
@@ -711,6 +713,28 @@ impl SettingsSection {
     }
 }
 
+fn canonical_keystroke(keystroke: &gpui::Keystroke) -> String {
+    let modifiers = &keystroke.modifiers;
+    let mut parts = Vec::new();
+    if modifiers.control {
+        parts.push("ctrl");
+    }
+    if modifiers.alt {
+        parts.push("alt");
+    }
+    if modifiers.shift {
+        parts.push("shift");
+    }
+    if modifiers.platform {
+        parts.push("cmd");
+    }
+    if modifiers.function {
+        parts.push("fn");
+    }
+    parts.push(keystroke.key.as_str());
+    parts.join("-")
+}
+
 fn provider_enabled(settings: &Settings, provider: LyricsProvider) -> bool {
     settings
         .lyrics
@@ -838,8 +862,45 @@ impl Render for SettingsSection {
                 .into_any_element()
         };
 
+        let recording_focus = self.recording_focus.clone();
+        let recording_entity = entity.clone();
+
         div()
             .id("settings_page")
+            .track_focus(&recording_focus)
+            .on_key_down(move |event, _, cx| {
+                if event.is_held {
+                    return;
+                }
+
+                let key = event.keystroke.key.to_ascii_lowercase();
+                if matches!(
+                    key.as_str(),
+                    "control" | "ctrl" | "shift" | "alt" | "meta" | "command"
+                ) {
+                    return;
+                }
+
+                let binding = canonical_keystroke(&event.keystroke);
+                let recorded = recording_entity.update(cx, |settings, cx| {
+                    let Some(action) = settings.recording_shortcut.take() else {
+                        return false;
+                    };
+                    if key != "escape" {
+                        settings
+                            .preferences
+                            .keyboard
+                            .binding_overrides
+                            .insert(action.to_string(), vec![binding]);
+                        settings.persist_preferences(cx);
+                    }
+                    cx.notify();
+                    true
+                });
+                if recorded {
+                    cx.stop_propagation();
+                }
+            })
             .w_full()
             .h_full()
             .min_w_0()
