@@ -5,7 +5,7 @@ use gpui::{
 use wgpui_motion::prelude::MotionExt;
 
 use crate::ui::{
-    animations::{page_transition, sidebar_transition},
+    animations::{page_transition, snappy_interaction_transition},
     components::icons::{Icons, icon},
     pages::library::LibraryRoutes,
     theme::Theme,
@@ -76,7 +76,7 @@ impl Sidebar {
             .rounded_lg()
             .bg(theme.library_sidebar_item_bg_active)
             .motion(format!("sidebar_icon_highlight_{text}"))
-            .transition(sidebar_transition())
+            .transition(snappy_interaction_transition())
             .opacity(f32::from(active));
 
         let icon = div()
@@ -89,7 +89,7 @@ impl Sidebar {
             .child(highlight)
             .child(icon(icon_type).size_5())
             .motion(format!("sidebar_icon_{text}"))
-            .transition(sidebar_transition())
+            .transition(snappy_interaction_transition())
             .variant_when(active, move |style| style.text_color(active_icon_color));
 
         let label = div()
@@ -127,7 +127,7 @@ impl Sidebar {
                 window.refresh();
             })
             .motion(format!("sidebar_item_{text}"))
-            .transition(sidebar_transition())
+            .transition(snappy_interaction_transition())
             .while_hovered(move |style| style.text_color(hover_text_color))
             .child(
                 div()

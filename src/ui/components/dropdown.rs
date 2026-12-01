@@ -5,7 +5,7 @@ use gpui::{
 use wgpui_motion::prelude::MotionExt;
 
 use crate::ui::{
-    animations::sidebar_transition,
+    animations::snappy_interaction_transition,
     components::icons::{Icons, icon},
     theme::Theme,
 };
@@ -33,7 +33,7 @@ pub fn button(
         .hover(|style| style.bg(theme.settings_control_hover))
         .on_click(on_click)
         .motion(format!("dropdown_button_motion_{id}"))
-        .transition(sidebar_transition())
+        .transition(snappy_interaction_transition())
         .child(value)
         .child(
             div().absolute().right(px(10.0)).top(px(7.0)).child(

@@ -6,7 +6,7 @@ use gpui::{
 use wgpui_motion::prelude::MotionExt;
 
 use crate::ui::{
-    animations::sidebar_transition,
+    animations::snappy_interaction_transition,
     components::bounds_observer::observe_bounds,
     components::slider::{Slider, SliderState},
     components::{checkbox, dropdown, toggle},
@@ -274,7 +274,7 @@ pub(super) fn action_row_with_click(
         .hover(|style| style.bg(theme.settings_control_hover))
         .on_click(on_click)
         .motion(format!("settings_action_motion_{id}"))
-        .transition(sidebar_transition())
+        .transition(snappy_interaction_transition())
         .while_pressed(|style| style.opacity(0.72))
         .child(label);
 

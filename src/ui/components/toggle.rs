@@ -4,7 +4,7 @@ use gpui::{
 };
 use wgpui_motion::prelude::MotionExt;
 
-use crate::ui::{animations::sidebar_transition, theme::Theme};
+use crate::ui::{animations::snappy_interaction_transition, theme::Theme};
 
 pub fn toggle(
     id: &'static str,
@@ -28,7 +28,7 @@ pub fn toggle(
         .border_color(theme.settings_border)
         .on_click(on_click)
         .motion(format!("toggle_track_{id}"))
-        .transition(sidebar_transition())
+        .transition(snappy_interaction_transition())
         .child(
             div()
                 .absolute()
@@ -42,6 +42,6 @@ pub fn toggle(
                     theme.settings_muted
                 })
                 .motion(format!("toggle_thumb_{id}"))
-                .transition(sidebar_transition()),
+                .transition(snappy_interaction_transition()),
         )
 }

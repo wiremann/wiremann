@@ -5,7 +5,7 @@ use gpui::{
 use wgpui_motion::prelude::MotionExt;
 
 use crate::ui::{
-    animations::sidebar_transition,
+    animations::snappy_interaction_transition,
     components::icons::{Icons, icon},
     theme::Theme,
 };
@@ -39,7 +39,7 @@ pub fn checkbox(
         .cursor_pointer()
         .on_click(on_click)
         .motion(format!("checkbox_motion_{id}"))
-        .transition(sidebar_transition())
+        .transition(snappy_interaction_transition())
         .when(value, |this| {
             this.child(icon(Icons::Check).size_4().text_color(theme.app_bg))
         })
