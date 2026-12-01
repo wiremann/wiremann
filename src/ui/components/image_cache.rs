@@ -4,7 +4,7 @@ use crate::controller::state::{ImageId, PlaylistId, TrackId};
 use crossbeam_channel::Sender;
 use gpui::{
     Animation, AnimationExt, Div, ElementId, IntoElement, ParentElement, RenderImage, Styled, div,
-    linear, percentage, prelude::FluentBuilder, rgb,
+    linear, percentage, prelude::FluentBuilder,
 };
 use lru::LruCache;
 use std::collections::HashSet;
@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::icons::{Icons, icon};
+use crate::ui::theme::Theme;
 
 const IMAGE_CACHE_CAPACITY: usize = 256;
 
@@ -151,6 +152,7 @@ pub fn image_with_loader(
     image: impl IntoElement,
     loading: bool,
     loader_id: impl Into<ElementId>,
+    theme: &Theme,
 ) -> Div {
     let loader_id = loader_id.into();
     div()
@@ -171,7 +173,7 @@ pub fn image_with_loader(
                     .child(
                         icon(Icons::LoaderCircle)
                             .size_6()
-                            .text_color(rgb(0xFFFFFF))
+                            .text_color(theme.image_loading_indicator)
                             .with_animation(
                                 format!("image_loader_spin_{loader_id:?}"),
                                 Animation::new(Duration::from_millis(900))

@@ -154,12 +154,14 @@ impl HomeSection {
                             .border_1()
                             .border_color(theme.border),
                         None => img("icons/placeholder.svg")
+                            .bg(theme.image_placeholder_bg)
+                            .text_color(theme.image_placeholder_icon)
                             .size_full()
                             .object_fit(ObjectFit::Contain)
                             .rounded_md()
                             .border_1()
                             .border_color(theme.border),
-                    }, loading, format!("old-home-album-loader-{}", album.id.0))
+                    }, loading, format!("old-home-album-loader-{}", album.id.0), &theme)
                     .w_full()
                     .aspect_square())
                 .child(
@@ -235,12 +237,14 @@ impl HomeSection {
                             .border_1()
                             .border_color(theme.border),
                         None => img("icons/placeholder.svg")
+                            .bg(theme.image_placeholder_bg)
+                            .text_color(theme.image_placeholder_icon)
                             .size_full()
                             .object_fit(ObjectFit::Contain)
                             .rounded_full()
                             .border_1()
                             .border_color(theme.border),
-                    }, loading, format!("old-home-artist-loader-{}", artist.id.0))
+                    }, loading, format!("old-home-artist-loader-{}", artist.id.0), &theme)
                     .w_full()
                     .aspect_square())
                 .child(
@@ -319,12 +323,14 @@ impl HomeSection {
                             .border_1()
                             .border_color(theme.border),
                         None => img("icons/placeholder.svg")
+                            .bg(theme.image_placeholder_bg)
+                            .text_color(theme.image_placeholder_icon)
                             .size_full()
                             .object_fit(ObjectFit::Contain)
                             .rounded_md()
                             .border_1()
                             .border_color(theme.border),
-                    }, loading, format!("old-home-playlist-loader-{}", playlist.id.0))
+                    }, loading, format!("old-home-playlist-loader-{}", playlist.id.0), &theme)
                     .w_full()
                     .aspect_square())
                 .child(
@@ -405,12 +411,14 @@ impl HomeSection {
                             .border_1()
                             .border_color(theme.border),
                         None => img("icons/placeholder.svg")
+                            .bg(theme.image_placeholder_bg)
+                            .text_color(theme.image_placeholder_icon)
                             .size_full()
                             .object_fit(ObjectFit::Contain)
                             .rounded_md()
                             .border_1()
                             .border_color(theme.border),
-                    }, loading, format!("old-home-track-loader-{:?}", track.id.0))
+                    }, loading, format!("old-home-track-loader-{:?}", track.id.0), &theme)
                     .w_full()
                     .aspect_square())
                 .child(
@@ -585,8 +593,8 @@ impl HomeSection {
             .border_color(theme.library_stats_banner_border)
             .bg(linear_gradient(
                 100.0,
-                gradient_color_stop(theme.library_stats_banner_gradient_a, 0.0),
-                gradient_color_stop(theme.library_stats_banner_gradient_b, 1.0),
+                gradient_color_stop(theme.library_stats_banner_gradient_start, 0.0),
+                gradient_color_stop(theme.library_stats_banner_gradient_end, 1.0),
             ))
             .child(
                 div()

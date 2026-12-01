@@ -126,6 +126,8 @@ impl Render for PopOutPlayer {
                             .border_color(theme.border)
                             .into_any_element(),
                         None => img("icons/placeholder.svg")
+                            .bg(theme.image_placeholder_bg)
+                            .text_color(theme.image_placeholder_icon)
                             .size_full()
                             .object_fit(ObjectFit::Contain)
                             .rounded_xl()
@@ -197,7 +199,7 @@ impl Render for PopOutPlayer {
                             .items_center()
                             .justify_center()
                             .bg(theme.player_play_pause_bg)
-                            .hover(|this| this.bg(theme.player_play_pause_hover))
+                            .hover(|this| this.bg(theme.player_play_pause_bg_hover))
                             .text_color(theme.player_play_pause_text)
                             .cursor_pointer()
                             .on_click(|_, _, cx| {

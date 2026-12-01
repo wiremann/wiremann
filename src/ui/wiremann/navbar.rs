@@ -49,7 +49,7 @@ impl Render for NavBar {
                     .h_full()
                     .w_24()
                     .rounded_full()
-                    .bg(theme.switcher_active)
+                    .bg(theme.switcher_active_bg)
                     .left(px(active_highlight_offset))
                     .motion("navbar-pill")
                     .transition(Transition::new(250.ms()).curve(quint_out()))

@@ -104,7 +104,7 @@ impl TracksSection {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(theme.library_tracks_section_table_slno)
+                        .text_color(theme.library_tracks_section_table_serial_number_text)
                         .text_sm()
                         .font_family("JetBrains Mono")
                         .child(format!("{index:02}")),
@@ -128,14 +128,17 @@ impl TracksSection {
                                         .border_color(theme.border)
                                         .rounded_md(),
                                     None => img("icons/placeholder.svg")
-                                        .object_fit(ObjectFit::Contain)
+                                        .bg(theme.image_placeholder_bg)
+                                        .text_color(theme.image_placeholder_icon)
                                         .size_full()
+                                        .object_fit(ObjectFit::Contain)
                                         .border_1()
                                         .border_color(theme.border)
                                         .rounded_md(),
                                 },
                                 loading,
                                 format!("track_loader_{:?}", track.id.0),
+                                &theme,
                             )
                             .w_11()
                             .h_11()

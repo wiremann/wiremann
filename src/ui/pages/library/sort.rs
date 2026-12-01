@@ -2,13 +2,18 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 use gpui::{
-    App, Context, Div, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
-    Render, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, rems,
+    App, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Pixels, Render,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use wgpui_motion::{MotionExt, prelude::Transition};
 
 use crate::ui::{
-    components::icons::{Icons, icon},
+    components::{
+        dropdown::{
+            self, DropdownColors, DropdownMenuAlignment, DropdownMenuLayout, DropdownMenuPosition,
+        },
+        icons::{Icons, icon},
+    },
     theme::Theme,
 };
 
@@ -206,89 +211,74 @@ impl Render for SortMenu {
         let theme = *cx.global::<Theme>();
         let sort = *self.sort.read(cx);
         let menu = cx.entity();
-        let rows = self.fields.iter().copied().map(|field| {
-            let selected = field == sort.field;
-            let sort = self.sort.clone();
-            let menu_for_select = menu.clone();
-            let hover_bg = theme.library_sort_menu_item_bg_hover;
-            let hover_text = theme.library_sort_menu_item_text_hover;
-            div()
-                .id(format!("{}_option_{field:?}", self.id))
-                .w_full()
-                .max_w_full()
-                .h(px(30.0))
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .px_3()
-                .rounded_md()
-                .text_sm()
-                .text_color(if selected {
-                    theme.library_sort_menu_item_text_selected
-                } else {
-                    theme.library_sort_menu_item_text
-                })
-                .whitespace_nowrap()
-                .when(selected, |this| {
-                    this.bg(theme.library_sort_menu_item_bg_selected)
-                })
-                .cursor_pointer()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    sort.update(cx, |sort, cx| {
-                        sort.field = field;
-                        cx.notify();
-                    });
-                    menu_for_select.update(cx, |menu, cx| {
-                        menu.open = false;
-                        cx.notify();
-                    });
-                })
-                .child(field.label())
-                .motion(format!("{}_option_motion_{field:?}", self.id))
-                .transition(Transition::new(Duration::from_millis(90)))
-                .while_hovered(move |this| {
-                    this.bg(hover_bg)
-                        .text_color(hover_text)
-                        .text_size(rems(0.875))
-                })
-        });
+        let options: Vec<_> = self
+            .fields
+            .iter()
+            .map(|field| field.label().to_string())
+            .collect();
+        let selected = self
+            .fields
+            .iter()
+            .position(|field| *field == sort.field)
+            .unwrap_or(0);
+        let fields = self.fields;
+        let sort_for_select = self.sort.clone();
+        let menu_for_select = menu.clone();
+        let colors = DropdownColors {
+            control_background: theme.library_sort_controls_bg,
+            control_border: theme.library_sort_controls_border,
+            control_text: theme.library_sort_controls_text,
+            control_hover_background: theme.library_sort_controls_hover_bg,
+            control_icon: theme.library_sort_controls_icon,
+            menu_background: theme.library_sort_menu_bg,
+            menu_border: theme.library_sort_menu_border,
+            item_text: theme.library_sort_menu_item_text,
+            selected_item_background: theme.library_sort_menu_item_bg_selected,
+            selected_item_text: theme.library_sort_menu_item_text_selected,
+            item_hover_background: theme.library_sort_menu_item_bg_hover,
+            item_hover_text: theme.library_sort_menu_item_text_hover,
+        };
 
         let menu_for_exit = menu.clone();
-        div()
-            .id(format!("{}_menu", self.id))
-            .absolute()
-            .top(self.top)
-            .right(self.right)
-            .w(px(SORT_MENU_WIDTH))
-            .h(self.height)
-            .p_2()
-            .flex()
-            .flex_col()
-            .items_stretch()
-            .gap_y_1()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.library_sort_menu_border)
-            .bg(theme.library_sort_menu_bg)
-            .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(|_, _, cx| cx.stop_propagation())
-            .children(rows)
-            .motion(format!("{}_menu_motion", self.id))
-            .transition(Transition::new(Duration::from_millis(90)))
-            .enter(|style| style.opacity(0.0))
-            .base(|style| style.opacity(1.0))
-            .exit_when(!self.open, |style| style.opacity(0.0))
-            .on_exit_complete(move |_, _, cx| {
-                menu_for_exit.update(cx, |menu, cx| {
-                    if !menu.open {
-                        menu.present = false;
-                        cx.notify();
+        dropdown::menu_at(
+            self.id,
+            &options,
+            selected,
+            DropdownMenuPosition {
+                alignment: DropdownMenuAlignment::Right(self.right),
+                top: self.top,
+                width: px(SORT_MENU_WIDTH),
+                height: self.height,
+            },
+            DropdownMenuLayout::compact(),
+            colors,
+            move |index, _, cx| {
+                cx.stop_propagation();
+                sort_for_select.update(cx, |sort, cx| {
+                    if let Some(field) = fields.get(index) {
+                        sort.field = *field;
                     }
+                    cx.notify();
                 });
-            })
-            .into_any_element()
+                menu_for_select.update(cx, |menu, cx| {
+                    menu.open = false;
+                    cx.notify();
+                });
+            },
+        )
+        .motion(format!("{}_menu_motion", self.id))
+        .transition(Transition::new(Duration::from_millis(90)))
+        .enter(|style| style.opacity(0.0))
+        .base(|style| style.opacity(1.0))
+        .exit_when(!self.open, |style| style.opacity(0.0))
+        .on_exit_complete(move |_, _, cx| {
+            menu_for_exit.update(cx, |menu, cx| {
+                if !menu.open {
+                    menu.present = false;
+                    cx.notify();
+                }
+            });
+        })
+        .into_any_element()
     }
 }

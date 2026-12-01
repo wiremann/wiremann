@@ -99,7 +99,7 @@ impl PlaylistViewSection {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(theme.library_playlist_section_table_slno)
+                        .text_color(theme.library_playlist_section_table_serial_number_text)
                         .text_sm()
                         .font_family("JetBrains Mono")
                         .child(format!("{index:02}")),
@@ -123,14 +123,17 @@ impl PlaylistViewSection {
                                         .border_color(theme.border)
                                         .rounded_md(),
                                     None => img("icons/placeholder.svg")
-                                        .object_fit(ObjectFit::Contain)
+                                        .bg(theme.image_placeholder_bg)
+                                        .text_color(theme.image_placeholder_icon)
                                         .size_full()
+                                        .object_fit(ObjectFit::Contain)
                                         .border_1()
                                         .border_color(theme.border)
                                         .rounded_md(),
                                 },
                                 loading,
                                 format!("playlist-track-loader_{:?}", track.id.0),
+                                &theme,
                             )
                             .w_11()
                             .h_11()
@@ -298,12 +301,14 @@ impl Render for PlaylistViewSection {
                                 .border_color(theme.border),
 
                             None => img("icons/placeholder.svg")
+                                .bg(theme.image_placeholder_bg)
+                                .text_color(theme.image_placeholder_icon)
                                 .size_full()
                                 .object_fit(ObjectFit::Contain)
                                 .rounded_xl()
                                 .border_1()
                                 .border_color(theme.border),
-                        }, loading, format!("playlist-view-loader-{}", playlist.id.0))
+                        }, loading, format!("playlist-view-loader-{}", playlist.id.0), &theme)
                         .size_64()
                         .flex_shrink_0())
                     .child(
@@ -420,7 +425,11 @@ impl Render for PlaylistViewSection {
                                                         .library_playlist_section_button_secondary_text,
                                                 )
                                                 .cursor_pointer()
-                                                .hover(|this| this.bg(rgba(0xFFFFFF1F)))
+                                                .hover(|this| {
+                                                    this.bg(
+                                                        theme.library_playlist_section_button_secondary_bg_hover,
+                                                    )
+                                                })
                                                 .child(icon(Icons::Ellipsis).size_4())
                                                 .on_click({
                                                     let menu_open_handle = menu_open_handle.clone();
@@ -561,7 +570,7 @@ impl Render for PlaylistViewSection {
                             .top(top)
                             .right(right)
                             .min_w(px(180.0))
-                            .bg(theme.toast_bg)
+                            .bg(theme.library_playlist_section_menu_bg)
                             .border_1()
                             .border_color(theme.border)
                             .rounded_md()
@@ -583,7 +592,12 @@ impl Render for PlaylistViewSection {
                                                 theme
                                                     .library_playlist_section_button_secondary_text,
                                             )
-                                            .hover(|this| this.bg(rgba(0xFFFFFF14)))
+                                            .bg(theme.library_playlist_section_menu_item_bg)
+                                            .hover(|this| {
+                                                this.bg(
+                                                    theme.library_playlist_section_menu_item_bg_hover,
+                                                )
+                                            })
                                             .cursor_pointer()
                                             .child(icon(Icons::Scan).size_4())
                                             .child("Refresh / Rescan")
@@ -615,8 +629,10 @@ impl Render for PlaylistViewSection {
                                     .px_3()
                                     .py_2()
                                     .text_sm()
-                                    .text_color(theme.toast_error_accent)
-                                    .hover(|this| this.bg(rgba(0xEF44440F)))
+                                    .text_color(theme.library_playlist_section_delete_text)
+                                    .hover(|this| {
+                                        this.bg(theme.library_playlist_section_delete_bg_hover)
+                                    })
                                     .cursor_pointer()
                                     .child(icon(Icons::Trash).size_4())
                                     .child("Delete Playlist")

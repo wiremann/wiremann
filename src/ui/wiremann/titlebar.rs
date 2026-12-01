@@ -8,7 +8,7 @@ use crate::ui::theme::Theme;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Render, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px, white,
+    Render, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px,
 };
 use std::time::Duration;
 use wgpui_motion::prelude::{MotionExt, Params, SpacingParams, Timeline, linear};
@@ -61,7 +61,8 @@ impl Render for Titlebar {
                         .items_center()
                         .px_4()
                         .py_1()
-                        .text_color(white())                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        .text_color(theme.titlebar_text)
+                        .on_mouse_down(MouseButton::Left, |_, window, cx| {
                                 window.prevent_default();
                                 cx.stop_propagation();
                             })
@@ -77,7 +78,7 @@ impl Render for Titlebar {
                     .justify_end()
                     .gap_1()
                     .px_4()
-                    .text_color(white())
+                    .text_color(theme.titlebar_text)
                     .child(
                         div()
                             .id("popout_btn")
@@ -264,7 +265,7 @@ fn mini_player(
                                     .id("mini_title_scroll_text")
                                     .flex()
                                     .flex_row()
-                                    .text_color(white())
+                                    .text_color(theme.titlebar_text)
                                     .text_sm()
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .whitespace_nowrap()
@@ -288,7 +289,7 @@ fn mini_player(
                             .overflow_hidden()
                             .child(
                                 div()
-                                    .text_color(white())
+                                    .text_color(theme.titlebar_text)
                                     .text_sm()
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .whitespace_nowrap()

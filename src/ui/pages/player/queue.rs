@@ -87,6 +87,8 @@ impl Render for Item {
                             .border_1()
                             .border_color(theme.border),
                         None => img("icons/placeholder.svg")
+                            .bg(theme.image_placeholder_bg)
+                            .text_color(theme.image_placeholder_icon)
                             .object_fit(ObjectFit::Contain)
                             .size_full()
                             .rounded_md()
@@ -95,6 +97,7 @@ impl Render for Item {
                     },
                     loading,
                     format!("queue_loader_{:?}_{}", self.data.id.0, self.idx),
+                    &theme,
                 )
                 .size_12()
                 .flex_shrink_0(),
@@ -108,9 +111,9 @@ impl Render for Item {
                             .text_base()
                             .truncate()
                             .text_color(if is_current {
-                                theme.queue_item_title_current
+                                theme.queue_item_current_title_text
                             } else {
-                                theme.queue_item_title
+                                theme.queue_item_title_text
                             })
                             .child(self.data.title.clone()),
                     )
@@ -118,7 +121,7 @@ impl Render for Item {
                         div()
                             .text_sm()
                             .truncate()
-                            .text_color(theme.queue_item_artist)
+                            .text_color(theme.queue_item_artist_text)
                             .child(
                                 self.data
                                     .artists

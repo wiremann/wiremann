@@ -326,8 +326,10 @@ impl Render for PlayerPage {
                                     "album_placeholder_bounds",
                                     div().flex().flex_1().child(
                                         img("icons/placeholder.svg")
-                                            .object_fit(ObjectFit::Contain)
+                                            .bg(theme.image_placeholder_bg)
+                                            .text_color(theme.image_placeholder_icon)
                                             .size_full()
+                                            .object_fit(ObjectFit::Contain)
                                             .rounded_xl()
                                             .border_2()
                                             .border_color(theme.border),
@@ -559,7 +561,7 @@ impl Render for PlayerPage {
                                             .motion("player_play_pause")
                                             .transition(snappy_interaction_transition())
                                             .while_hovered(move |style| {
-                                                style.bg(theme.player_play_pause_hover)
+                                                style.bg(theme.player_play_pause_bg_hover)
                                             })
                                             .while_pressed(|style| {
                                                 style.w(relative(0.92)).h(relative(0.92))
@@ -779,7 +781,7 @@ impl Render for PlayerPage {
                                                     div()
                                                         .w_full()
                                                         .h_full()
-                                                        .bg(theme.player_panel_tab_bg_active)
+                                                        .bg(theme.player_panel_tab_bg)
                                                         .rounded_md()
                                                         .absolute()
                                                         .motion("player_queue_tab_highlight")
@@ -787,12 +789,20 @@ impl Render for PlayerPage {
                                                         .base(|style| style.opacity(0.0))
                                                         .variant_when(
                                                             selected_panel == Panel::Queue,
-                                                            |style| style.opacity(1.0),
+                                                            move |style| {
+                                                                style
+                                                                    .bg(theme.player_panel_tab_bg_active)
+                                                                    .opacity(1.0)
+                                                            },
                                                         )
                                                         .variant_when(
                                                             selected_panel != Panel::Queue
                                                                 && *queue_tab_hovered.read(cx),
-                                                            |style| style.opacity(0.5),
+                                                            move |style| {
+                                                                style
+                                                                    .bg(theme.player_panel_tab_bg_hover)
+                                                                    .opacity(1.0)
+                                                            },
                                                         ),
                                                 )
                                                 .child(
@@ -805,6 +815,15 @@ impl Render for PlayerPage {
                                                                 theme.player_panel_tab_text_active
                                                             } else {
                                                                 theme.player_panel_tab_text
+                                                            },
+                                                        )
+                                                        .when(
+                                                            selected_panel != Panel::Queue
+                                                                && *queue_tab_hovered.read(cx),
+                                                            move |style| {
+                                                                style.text_color(
+                                                                    theme.player_panel_tab_text_hover,
+                                                                )
                                                             },
                                                         )
                                                         .child("QUEUE"),
@@ -847,7 +866,7 @@ impl Render for PlayerPage {
                                                     div()
                                                         .w_full()
                                                         .h_full()
-                                                        .bg(theme.player_panel_tab_bg_active)
+                                                        .bg(theme.player_panel_tab_bg)
                                                         .rounded_md()
                                                         .absolute()
                                                         .motion("player_lyrics_tab_highlight")
@@ -855,12 +874,20 @@ impl Render for PlayerPage {
                                                         .base(|style| style.opacity(0.0))
                                                         .variant_when(
                                                             selected_panel == Panel::Lyrics,
-                                                            |style| style.opacity(1.0),
+                                                            move |style| {
+                                                                style
+                                                                    .bg(theme.player_panel_tab_bg_active)
+                                                                    .opacity(1.0)
+                                                            },
                                                         )
                                                         .variant_when(
                                                             selected_panel != Panel::Lyrics
                                                                 && *lyrics_tab_hovered.read(cx),
-                                                            |style| style.opacity(0.5),
+                                                            move |style| {
+                                                                style
+                                                                    .bg(theme.player_panel_tab_bg_hover)
+                                                                    .opacity(1.0)
+                                                            },
                                                         ),
                                                 )
                                                 .child(
@@ -873,6 +900,15 @@ impl Render for PlayerPage {
                                                                 theme.player_panel_tab_text_active
                                                             } else {
                                                                 theme.player_panel_tab_text
+                                                            },
+                                                        )
+                                                        .when(
+                                                            selected_panel != Panel::Lyrics
+                                                                && *lyrics_tab_hovered.read(cx),
+                                                            |style| {
+                                                                style.text_color(
+                                                                    theme.player_panel_tab_text_hover,
+                                                                )
                                                             },
                                                         )
                                                         .child("LYRICS"),
