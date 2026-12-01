@@ -22,6 +22,21 @@ pub enum SettingsError {
     Serialize(#[from] ron::Error),
     #[error("settings file uses unsupported schema version {0}")]
     UnsupportedVersion(u32),
+    #[error("keyboard bindings file uses unsupported schema version {0}")]
+    UnsupportedKeyboardBindingsVersion(u32),
+    #[error("invalid keyboard binding {binding:?} for action {action:?}")]
+    InvalidKeyboardBinding { action: String, binding: String },
+}
+
+fn write_atomic(path: &Path, data: &str) -> Result<(), SettingsError> {
+    let temporary_path = path.with_extension("ron.tmp");
+    {
+        let mut file = fs::File::create(&temporary_path)?;
+        file.write_all(data.as_bytes())?;
+        file.sync_all()?;
+    }
+    fs::rename(temporary_path, path)?;
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,6 +51,7 @@ pub struct Settings {
     pub lyrics: LyricsSettings,
     pub artwork: ArtworkSettings,
     pub privacy: PrivacySettings,
+    #[serde(skip_serializing)]
     pub keyboard: KeyboardSettings,
     pub advanced: AdvancedSettings,
 }
@@ -288,6 +304,70 @@ pub struct KeyboardSettings {
     pub binding_overrides: BTreeMap<String, Vec<String>>,
 }
 
+#[derive(Clone, Debug)]
+pub struct KeyboardBindingsStore {
+    pub settings: KeyboardSettings,
+    path: PathBuf,
+}
+
+#[derive(Serialize, Deserialize)]
+struct KeyboardBindingsFile {
+    schema_version: u32,
+    binding_overrides: BTreeMap<String, Vec<String>>,
+}
+
+impl KeyboardBindingsStore {
+    pub fn load(
+        path: impl Into<PathBuf>,
+        fallback: KeyboardSettings,
+    ) -> Result<Self, SettingsError> {
+        let path = path.into();
+        let settings = if path.exists() {
+            let contents = fs::read_to_string(&path)?;
+            let file: KeyboardBindingsFile = ron::from_str(&contents)?;
+            if file.schema_version > 1 {
+                return Err(SettingsError::UnsupportedKeyboardBindingsVersion(
+                    file.schema_version,
+                ));
+            }
+            KeyboardSettings {
+                binding_overrides: file.binding_overrides,
+            }
+        } else {
+            fallback
+        };
+        validate_keyboard_bindings(&settings)?;
+        Ok(Self { settings, path })
+    }
+
+    pub fn save(&mut self) -> Result<(), SettingsError> {
+        validate_keyboard_bindings(&self.settings)?;
+        let file = KeyboardBindingsFile {
+            schema_version: 1,
+            binding_overrides: self.settings.binding_overrides.clone(),
+        };
+        let data = ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())?;
+        write_atomic(&self.path, &data)?;
+        Ok(())
+    }
+}
+
+impl Global for KeyboardBindingsStore {}
+
+fn validate_keyboard_bindings(settings: &KeyboardSettings) -> Result<(), SettingsError> {
+    for (action, bindings) in &settings.binding_overrides {
+        for binding in bindings {
+            if binding.trim().is_empty() || gpui::Keystroke::parse(binding).is_err() {
+                return Err(SettingsError::InvalidKeyboardBinding {
+                    action: action.clone(),
+                    binding: binding.clone(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AdvancedSettings {
@@ -374,15 +454,7 @@ impl SettingsStore {
         self.settings.schema_version = SETTINGS_SCHEMA_VERSION;
         self.settings.validate();
         let data = ron::ser::to_string_pretty(&self.settings, ron::ser::PrettyConfig::default())?;
-        let temporary_path = self.path.with_extension("ron.tmp");
-
-        {
-            let mut file = fs::File::create(&temporary_path)?;
-            file.write_all(data.as_bytes())?;
-            file.sync_all()?;
-        }
-
-        fs::rename(temporary_path, &self.path)?;
+        write_atomic(&self.path, &data)?;
         Ok(())
     }
 
@@ -570,5 +642,62 @@ mod tests {
                 "128–2,048 MB",
             ]
         );
+    }
+
+    #[test]
+    fn keyboard_bindings_migrate_to_their_own_atomic_ron_file() {
+        let settings_path = temporary_settings_path();
+        let keybindings_path = settings_path.with_file_name(format!(
+            "{}-keybindings.ron",
+            settings_path.file_stem().unwrap().to_string_lossy()
+        ));
+        fs::write(
+            &settings_path,
+            r#"(schema_version: 3, keyboard: (binding_overrides: {"play_pause": ["ctrl-p"]}))"#,
+        )
+        .unwrap();
+
+        let mut settings = SettingsStore::load(&settings_path).unwrap();
+        let mut keybindings =
+            KeyboardBindingsStore::load(&keybindings_path, settings.settings.keyboard.clone())
+                .unwrap();
+        assert_eq!(
+            keybindings.settings.binding_overrides["play_pause"],
+            ["ctrl-p"]
+        );
+
+        keybindings
+            .settings
+            .binding_overrides
+            .insert("play_pause".to_string(), vec!["alt-p".to_string()]);
+        keybindings.save().unwrap();
+        settings.save().unwrap();
+
+        let saved_settings = fs::read_to_string(&settings_path).unwrap();
+        let saved_keybindings = fs::read_to_string(&keybindings_path).unwrap();
+        assert!(!saved_settings.contains("binding_overrides"));
+        assert!(saved_keybindings.contains("alt-p"));
+        let loaded =
+            KeyboardBindingsStore::load(&keybindings_path, KeyboardSettings::default()).unwrap();
+        assert_eq!(loaded.settings.binding_overrides["play_pause"], ["alt-p"]);
+
+        fs::remove_file(settings_path).unwrap();
+        fs::remove_file(keybindings_path).unwrap();
+    }
+
+    #[test]
+    fn keyboard_bindings_reject_invalid_keystrokes() {
+        let path = temporary_settings_path();
+        let mut store = KeyboardBindingsStore::load(&path, KeyboardSettings::default()).unwrap();
+        store.settings.binding_overrides.insert(
+            "play_pause".to_string(),
+            vec![" ".to_string()],
+        );
+
+        assert!(matches!(
+            store.save(),
+            Err(SettingsError::InvalidKeyboardBinding { .. })
+        ));
+        assert!(!path.exists());
     }
 }

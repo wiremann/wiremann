@@ -13,7 +13,7 @@ use crate::{
     controller::{Controller, state::AppState},
     errors::AppError,
     scanner::Scanner,
-    settings::SettingsStore,
+    settings::{KeyboardBindingsStore, SettingsStore},
     ui::{assets::Assets, popout::PopOutHandle, res_handler::ResHandler, wiremann::Wiremann},
 };
 use layout::{LayoutStore, WindowGeometry};
@@ -32,8 +32,14 @@ static ICON_PNG: &[u8] = include_bytes!("../../assets/logos/logo.png");
 
 pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
     let assets = Assets {};
-    let settings =
+    let mut settings =
         SettingsStore::load(app_paths.config.join("settings.ron")).map_err(anyhow::Error::from)?;
+    let keyboard_bindings = KeyboardBindingsStore::load(
+        app_paths.config.join("keybindings.ron"),
+        settings.settings.keyboard.clone(),
+    )
+    .map_err(anyhow::Error::from)?;
+    settings.settings.keyboard = keyboard_bindings.settings.clone();
     let layout_store = LayoutStore::load(app_paths.config.join("layout.ron"));
 
     Application::new()
@@ -41,6 +47,7 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
         .run(move |cx| {
             assets.load_fonts(cx).expect("Could not load fonts");
             cx.set_global(app_paths.clone());
+            cx.set_global(keyboard_bindings.clone());
 
             let WorkerConfig {
                 metadata: metadata_workers,
