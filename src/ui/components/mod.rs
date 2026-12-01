@@ -1,4 +1,6 @@
 pub mod bounds_observer;
+pub mod checkbox;
+pub mod dropdown;
 mod element_ext;
 pub mod icons;
 pub mod image_cache;
@@ -7,6 +9,7 @@ pub mod resize_handle;
 pub mod scrollbar;
 pub mod slider;
 pub mod toasts;
+pub mod toggle;
 pub mod uniform_list;
 pub mod virtual_grid;
 pub mod virtual_list;

@@ -8,8 +8,8 @@ use wgpui_motion::prelude::MotionExt;
 use crate::ui::{
     animations::sidebar_transition,
     components::bounds_observer::observe_bounds,
-    components::icons::{Icons, icon},
     components::slider::{Slider, SliderState},
+    components::{checkbox, dropdown, toggle},
     theme::Theme,
 };
 
@@ -133,50 +133,19 @@ pub(super) fn toggle_row(
     value: bool,
     theme: &Theme,
 ) -> impl IntoElement {
-    let control = div()
-        .id(format!("settings_toggle_{id}"))
-        .relative()
-        .w(px(42.0))
-        .h(px(24.0))
-        .rounded_full()
-        .cursor_pointer()
-        .bg(if value {
-            theme.settings_accent
-        } else {
-            theme.settings_control_bg
-        })
-        .border_1()
-        .border_color(theme.settings_border)
-        .on_click(move |_, _, cx| {
-            settings.update(cx, |state, cx| {
-                let enabled = state.toggles.entry(id).or_insert(value);
-                *enabled = !*enabled;
-                if id == "reduce_motion" && *enabled {
-                    state.settled_category = state.selected;
-                    state.previous_category = state.selected;
-                    state.target_category = state.selected;
-                }
-                state.persist_preferences(cx);
-                cx.notify();
-            });
-        })
-        .motion(format!("settings_toggle_track_{id}"))
-        .transition(sidebar_transition())
-        .child(
-            div()
-                .absolute()
-                .top(px(3.0))
-                .left(px(if value { 21.0 } else { 3.0 }))
-                .size(px(16.0))
-                .rounded_full()
-                .bg(if value {
-                    theme.app_bg
-                } else {
-                    theme.settings_muted
-                })
-                .motion(format!("settings_toggle_thumb_{id}"))
-                .transition(sidebar_transition()),
-        );
+    let control = toggle::toggle(id, value, theme, move |_, _, cx| {
+        settings.update(cx, |state, cx| {
+            let enabled = state.toggles.entry(id).or_insert(value);
+            *enabled = !*enabled;
+            if id == "reduce_motion" && *enabled {
+                state.settled_category = state.selected;
+                state.previous_category = state.selected;
+                state.target_category = state.selected;
+            }
+            state.persist_preferences(cx);
+            cx.notify();
+        });
+    });
 
     setting_row(id, title, description, control, theme)
 }
@@ -197,42 +166,17 @@ pub(super) fn dropdown_row(
     let settings_for_bounds = settings.clone();
     let control = div().w_full().max_w(px(168.0)).child(observe_bounds(
         format!("settings_dropdown_anchor_{id}"),
-        div()
-            .id(format!("settings_dropdown_{id}"))
-            .relative()
-            .w_full()
-            .min_w_0()
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .border_1()
-            .border_color(theme.settings_border)
-            .bg(theme.library_sort_controls_bg)
-            .text_sm()
-            .text_color(theme.settings_text)
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.settings_control_hover))
-            .on_click(move |_, _, cx| {
-                state_for_toggle.update(cx, |state, cx| {
-                    state.open_dropdown = if state.open_dropdown == Some(id) {
-                        None
-                    } else {
-                        Some(id)
-                    };
-                    state.dropdown_bounds = None;
-                    cx.notify();
-                });
-            })
-            .motion(format!("settings_dropdown_button_motion_{id}"))
-            .transition(sidebar_transition())
-            .child(value)
-            .child(
-                div().absolute().right(px(10.0)).top(px(7.0)).child(
-                    icon(Icons::ChevronDown)
-                        .size_4()
-                        .text_color(theme.settings_muted),
-                ),
-            ),
+        dropdown::button(id, value, theme, move |_, _, cx| {
+            state_for_toggle.update(cx, |state, cx| {
+                state.open_dropdown = if state.open_dropdown == Some(id) {
+                    None
+                } else {
+                    Some(id)
+                };
+                state.dropdown_bounds = None;
+                cx.notify();
+            });
+        }),
         move |bounds, _, cx| {
             settings_for_bounds.update(cx, |state, cx| {
                 if state.dropdown_bounds != Some(bounds) {
@@ -255,87 +199,23 @@ pub(super) fn dropdown_menu(
     page: Bounds<Pixels>,
     theme: &Theme,
 ) -> impl IntoElement {
-    let width = anchor.size.width.min(page.size.width - px(16.0));
-    let gap = px(8.0);
-    let option_height = px(38.0);
-    let menu_padding = px(14.0);
-    let desired_height = option_height * options.len() as f32
-        + px(options.len().saturating_sub(1) as f32 * 2.0)
-        + menu_padding;
-    let left = anchor.origin.x - page.origin.x;
-    let anchor_top = anchor.origin.y - page.origin.y;
-    let top_below = anchor_top + anchor.size.height + gap;
-    let available_below = page.size.height - top_below - gap;
-    let available_above = anchor_top - gap;
-    let height = desired_height.min((page.size.height - px(16.0)).max(px(0.0)));
-    let top = if available_below >= desired_height {
-        top_below
-    } else if available_above >= desired_height {
-        anchor_top - gap - height
-    } else {
-        top_below
-    }
-    .max(px(8.0))
-    .min(page.size.height - height - px(8.0));
-    let left = if left + width > page.size.width {
-        page.size.width - width - px(8.0)
-    } else {
-        left
-    };
-
-    div()
-        .id(format!("settings_dropdown_menu_{id}"))
-        .absolute()
-        .left(left)
-        .top(top)
-        .w(width)
-        .h(height)
-        .max_h(height)
-        .p_1()
-        .flex()
-        .flex_col()
-        .gap_y(px(2.0))
-        .overflow_y_scroll()
-        .rounded_md()
-        .border_1()
-        .border_color(theme.settings_border)
-        .bg(theme.library_sort_menu_bg)
-        .occlude()
-        .children(options.iter().enumerate().map(|(index, option)| {
-            let state = settings.clone();
-            div()
-                .id(format!("settings_dropdown_{id}_option_{index}"))
-                .w_full()
-                .h(option_height)
-                .flex_shrink_0()
-                .min_w_0()
-                .px_2()
-                .flex()
-                .items_center()
-                .rounded_sm()
-                .text_sm()
-                .text_color(theme.settings_text)
-                .bg(if index == selected {
-                    theme.library_sort_menu_item_bg_selected
-                } else {
-                    theme.library_sort_menu_bg
-                })
-                .cursor_pointer()
-                .hover(|style| {
-                    style
-                        .bg(theme.library_sort_menu_item_bg_hover)
-                        .text_color(theme.library_sort_menu_item_text_hover)
-                })
-                .on_click(move |_, _, cx| {
-                    state.update(cx, |state, cx| {
-                        state.set_dropdown_value(id, index);
-                        state.open_dropdown = None;
-                        state.persist_preferences(cx);
-                        cx.notify();
-                    });
-                })
-                .child(option.clone())
-        }))
+    let state = settings.clone();
+    dropdown::menu(
+        id,
+        options,
+        selected,
+        anchor,
+        page,
+        theme,
+        move |index, _, cx| {
+            state.update(cx, |state, cx| {
+                state.set_dropdown_value(id, index);
+                state.open_dropdown = None;
+                state.persist_preferences(cx);
+                cx.notify();
+            });
+        },
+    )
 }
 
 pub(super) fn string_options<const N: usize>(options: [&str; N]) -> [String; N] {
@@ -350,40 +230,14 @@ pub(super) fn checkbox_row(
     value: bool,
     theme: &Theme,
 ) -> impl IntoElement {
-    let control = div()
-        .id(format!("settings_checkbox_{id}"))
-        .size(px(20.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_sm()
-        .border_1()
-        .border_color(if value {
-            theme.settings_accent
-        } else {
-            theme.settings_border
-        })
-        .bg(if value {
-            theme.settings_accent
-        } else {
-            theme.settings_control_bg
-        })
-        .text_xs()
-        .text_color(theme.app_bg)
-        .cursor_pointer()
-        .on_click(move |_, _, cx| {
-            settings.update(cx, |state, cx| {
-                let enabled = state.toggles.entry(id).or_insert(value);
-                *enabled = !*enabled;
-                state.persist_preferences(cx);
-                cx.notify();
-            });
-        })
-        .motion(format!("settings_checkbox_motion_{id}"))
-        .transition(crate::ui::animations::sidebar_transition())
-        .when(value, |this| {
-            this.child(icon(Icons::Check).size_4().text_color(theme.app_bg))
+    let control = checkbox::checkbox(id, value, theme, move |_, _, cx| {
+        settings.update(cx, |state, cx| {
+            let enabled = state.toggles.entry(id).or_insert(value);
+            *enabled = !*enabled;
+            state.persist_preferences(cx);
+            cx.notify();
         });
+    });
 
     setting_row(id, title, description, control, theme)
 }

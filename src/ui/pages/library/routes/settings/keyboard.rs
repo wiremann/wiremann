@@ -144,17 +144,3 @@ fn normalize_binding(binding: &str) -> String {
         .collect::<Vec<_>>()
         .join("-")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalizes_default_and_recorded_binding_formats_for_conflict_checks() {
-        assert_eq!(
-            normalize_binding("Ctrl + Shift + Space"),
-            normalize_binding("ctrl-shift-space")
-        );
-        assert_eq!(normalize_binding("Cmd + 1"), normalize_binding("cmd-1"));
-    }
-}

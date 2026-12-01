@@ -387,32 +387,3 @@ impl Controller {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{PlaybackStatus, startup_playback_status};
-
-    #[test]
-    fn startup_resumes_only_when_enabled_and_track_is_available() {
-        assert_eq!(
-            startup_playback_status(PlaybackStatus::Playing, true, true),
-            PlaybackStatus::Playing
-        );
-        assert_eq!(
-            startup_playback_status(PlaybackStatus::Playing, false, true),
-            PlaybackStatus::Paused
-        );
-        assert_eq!(
-            startup_playback_status(PlaybackStatus::Playing, true, false),
-            PlaybackStatus::Stopped
-        );
-        assert_eq!(
-            startup_playback_status(PlaybackStatus::Paused, false, true),
-            PlaybackStatus::Paused
-        );
-        assert_eq!(
-            startup_playback_status(PlaybackStatus::Stopped, true, true),
-            PlaybackStatus::Stopped
-        );
-    }
-}

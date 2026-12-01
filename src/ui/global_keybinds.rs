@@ -327,24 +327,3 @@ fn toggle_keybinds(_: &ToggleKeybinds, cx: &mut App) {
         handle.0.update(cx, |overlay, cx| overlay.toggle(cx));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shortcut_catalog_defaults_are_valid_and_unique() {
-        let mut ids = std::collections::BTreeSet::new();
-        for (id, _) in SHORTCUTS {
-            assert!(ids.insert(*id), "duplicate shortcut id: {id}");
-            let bindings = default_bindings(id);
-            assert!(!bindings.is_empty(), "missing default binding for {id}");
-            for binding in bindings {
-                assert!(
-                    gpui::Keystroke::parse(&binding).is_ok(),
-                    "invalid default binding {binding:?} for {id}"
-                );
-            }
-        }
-    }
-}

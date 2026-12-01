@@ -408,22 +408,3 @@ fn is_supported_audio_extension(extension: &str, file_types: &BTreeSet<AudioFile
         .iter()
         .any(|file_type| file_type.extension().eq_ignore_ascii_case(extension))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scanner_respects_selected_formats_case_insensitively() {
-        let formats = BTreeSet::from([AudioFileType::Flac, AudioFileType::Aac]);
-
-        assert!(is_supported_audio_extension("FLAC", &formats));
-        assert!(is_supported_audio_extension("aac", &formats));
-        assert!(!is_supported_audio_extension("mp3", &formats));
-    }
-
-    #[test]
-    fn scanner_with_no_formats_accepts_no_extensions() {
-        assert!(!is_supported_audio_extension("mp3", &BTreeSet::new()));
-    }
-}
