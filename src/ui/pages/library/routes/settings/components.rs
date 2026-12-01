@@ -259,15 +259,23 @@ pub(super) fn dropdown_menu(
         .width
         .max(px(180.0))
         .min(page.size.width - px(16.0));
-    let height = px((options.len() as f32 * 34.0 + 8.0).min(220.0));
+    let desired_height = px(options.len() as f32 * 38.0 + 8.0);
+    let height = desired_height.min((page.size.height - px(16.0)).max(px(0.0)));
     let left = anchor.origin.x - page.origin.x;
     let top_below = anchor.origin.y - page.origin.y + anchor.size.height;
-    let available_below = page.size.height - top_below;
-    let top = if available_below < height && anchor.origin.y > page.origin.y + height {
-        anchor.origin.y - page.origin.y - height
-    } else {
+    let available_below = page.size.height - top_below - px(8.0);
+    let available_above = anchor.origin.y - page.origin.y - px(8.0);
+    let top = if available_below >= height {
         top_below
-    };
+    } else if available_above >= height {
+        top_below - height
+    } else if available_below >= available_above {
+        top_below
+    } else {
+        top_below - height
+    }
+    .max(px(8.0))
+    .min(page.size.height - height - px(8.0));
     let left = if left + width > page.size.width {
         page.size.width - width - px(8.0)
     } else {
@@ -280,11 +288,13 @@ pub(super) fn dropdown_menu(
         .left(left)
         .top(top)
         .w(width)
-        .max_h(px(220.0))
+        .h(height)
+        .max_h(height)
         .p_1()
         .flex()
         .flex_col()
         .gap_y(px(2.0))
+        .overflow_y_scroll()
         .rounded_md()
         .border_1()
         .border_color(theme.settings_border)
@@ -295,7 +305,8 @@ pub(super) fn dropdown_menu(
             div()
                 .id(format!("settings_dropdown_{id}_option_{index}"))
                 .w_full()
-                .min_w(px(160.0))
+                .min_w_0()
+                .flex_shrink_0()
                 .px_2()
                 .py_2()
                 .rounded_sm()

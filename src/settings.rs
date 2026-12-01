@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub const SETTINGS_SCHEMA_VERSION: u32 = 3;
-pub const IMAGE_CACHE_ITEM_CAPACITIES: [u16; 5] = [128, 256, 512, 1024, 2048];
+pub const IMAGE_CACHE_ITEM_CAPACITIES: [u16; 7] = [32, 64, 128, 256, 512, 1024, 2048];
 
 #[derive(Debug, Error)]
 pub enum SettingsError {
@@ -306,22 +306,26 @@ impl Default for AdvancedSettings {
 impl AdvancedSettings {
     pub const fn cache_capacity_index(&self) -> usize {
         match self.image_cache_capacity_items {
-            128 => 0,
-            256 => 1,
-            512 => 2,
-            1024 => 3,
-            2048 => 4,
-            _ => 1,
+            32 => 0,
+            64 => 1,
+            128 => 2,
+            256 => 3,
+            512 => 4,
+            1024 => 5,
+            2048 => 6,
+            _ => 3,
         }
     }
 
     pub const fn image_cache_capacity_label(index: usize) -> &'static str {
         match index {
-            0 => "8–128 MB",
-            1 => "16–256 MB",
-            2 => "32–512 MB",
-            3 => "64 MB–1 GB",
-            _ => "128 MB–2 GB",
+            0 => "2–32 MB",
+            1 => "4–64 MB",
+            2 => "8–128 MB",
+            3 => "16–256 MB",
+            4 => "32–512 MB",
+            5 => "64–1,024 MB",
+            _ => "128–2,048 MB",
         }
     }
 
@@ -546,9 +550,25 @@ mod tests {
     #[test]
     fn cache_profile_labels_match_capacity_and_defaults() {
         let defaults = AdvancedSettings::default();
-        assert_eq!(defaults.cache_capacity_index(), 1);
-        assert_eq!(AdvancedSettings::capacity_for_index(0), 128);
-        assert_eq!(AdvancedSettings::image_cache_capacity_label(1), "16–256 MB");
+        assert_eq!(defaults.cache_capacity_index(), 3);
+        assert_eq!(AdvancedSettings::capacity_for_index(0), 32);
+        assert_eq!(AdvancedSettings::image_cache_capacity_label(3), "16–256 MB");
         assert_eq!(AdvancedSettings::capacity_for_index(99), 2048);
+
+        let labels = (0..IMAGE_CACHE_ITEM_CAPACITIES.len())
+            .map(AdvancedSettings::image_cache_capacity_label)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            labels,
+            [
+                "2–32 MB",
+                "4–64 MB",
+                "8–128 MB",
+                "16–256 MB",
+                "32–512 MB",
+                "64–1,024 MB",
+                "128–2,048 MB",
+            ]
+        );
     }
 }

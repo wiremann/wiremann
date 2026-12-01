@@ -2,11 +2,12 @@ use gpui::{AnyElement, Entity, IntoElement};
 
 use crate::app::{AppPaths, open_folder};
 use crate::controller::{Controller, commands::CacherCommand};
+use crate::settings::{AdvancedSettings, IMAGE_CACHE_ITEM_CAPACITIES};
 use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{action_row_with_click, dropdown_row, group, string_options},
+    components::{action_row_with_click, dropdown_row, group},
 };
 
 pub(super) fn render(
@@ -14,6 +15,10 @@ pub(super) fn render(
     entity: Entity<SettingsSection>,
     theme: &Theme,
 ) -> Vec<AnyElement> {
+    let image_cache_options = (0..IMAGE_CACHE_ITEM_CAPACITIES.len())
+        .map(|index| AdvancedSettings::image_cache_capacity_label(index).to_string())
+        .collect::<Vec<_>>();
+
     vec![
         group(
             "advanced_performance",
@@ -24,14 +29,8 @@ pub(super) fn render(
                 dropdown_row(
                     "image_cache",
                     "Image cache capacity",
-                "Image sizes vary, so each range shows the minimum-to-maximum possible memory use.",
-                &string_options([
-                    "8–128 MB",
-                    "16–256 MB",
-                    "32–512 MB",
-                    "64 MB–1 GB",
-                    "128 MB–2 GB",
-                ]),
+                    "Image sizes vary, so each range shows the minimum-to-maximum possible memory use.",
+                    &image_cache_options,
                     entity.clone(),
                     settings.dropdown("image_cache"),
                     settings.open_dropdown == Some("image_cache"),

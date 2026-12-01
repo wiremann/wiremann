@@ -23,7 +23,8 @@ use wgpui_motion::prelude::MotionExt;
 use crate::audio::{Audio, AudioOutputDevice};
 use crate::controller::{Controller, commands::SystemIntegrationCommand};
 use crate::settings::{
-    AdvancedSettings, AudioFileType, LyricsProvider, Settings, SettingsStore, StartupDestination,
+    AdvancedSettings, AudioFileType, IMAGE_CACHE_ITEM_CAPACITIES, LyricsProvider, Settings,
+    SettingsStore, StartupDestination,
 };
 use crate::ui::{
     animations::page_transition,
@@ -474,7 +475,7 @@ impl SettingsSection {
             "output_device" => std::iter::once("System Default".to_string())
                 .chain(self.output_devices.iter().map(|device| device.name.clone()))
                 .collect(),
-            "image_cache" => (0..6)
+            "image_cache" => (0..IMAGE_CACHE_ITEM_CAPACITIES.len())
                 .map(|index| AdvancedSettings::image_cache_capacity_label(index).to_string())
                 .collect(),
             _ => return None,
