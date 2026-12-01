@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub const SETTINGS_SCHEMA_VERSION: u32 = 3;
-pub const IMAGE_CACHE_ITEM_CAPACITIES: [u16; 6] = [64, 128, 256, 512, 1024, 2048];
+pub const IMAGE_CACHE_ITEM_CAPACITIES: [u16; 5] = [128, 256, 512, 1024, 2048];
 
 #[derive(Debug, Error)]
 pub enum SettingsError {
@@ -306,24 +306,22 @@ impl Default for AdvancedSettings {
 impl AdvancedSettings {
     pub const fn cache_capacity_index(&self) -> usize {
         match self.image_cache_capacity_items {
-            64 => 0,
-            128 => 1,
-            256 => 2,
-            512 => 3,
-            1024 => 4,
-            2048 => 5,
-            _ => 2,
+            128 => 0,
+            256 => 1,
+            512 => 2,
+            1024 => 3,
+            2048 => 4,
+            _ => 1,
         }
     }
 
     pub const fn image_cache_capacity_label(index: usize) -> &'static str {
         match index {
-            0 => "4–64 MB · 64 images",
-            1 => "8–128 MB · 128 images",
-            2 => "16–256 MB · 256 images",
-            3 => "32–512 MB · 512 images",
-            4 => "64 MB–1 GB · 1,024 images",
-            _ => "128 MB–2 GB · 2,048 images",
+            0 => "8–128 MB",
+            1 => "16–256 MB",
+            2 => "32–512 MB",
+            3 => "64 MB–1 GB",
+            _ => "128 MB–2 GB",
         }
     }
 
@@ -546,14 +544,11 @@ mod tests {
     }
 
     #[test]
-    fn cache_profile_labels_match_item_counts_and_defaults() {
+    fn cache_profile_labels_match_capacity_and_defaults() {
         let defaults = AdvancedSettings::default();
-        assert_eq!(defaults.cache_capacity_index(), 2);
-        assert_eq!(AdvancedSettings::capacity_for_index(0), 64);
-        assert_eq!(
-            AdvancedSettings::image_cache_capacity_label(2),
-            "16–256 MB · 256 images"
-        );
+        assert_eq!(defaults.cache_capacity_index(), 1);
+        assert_eq!(AdvancedSettings::capacity_for_index(0), 128);
+        assert_eq!(AdvancedSettings::image_cache_capacity_label(1), "16–256 MB");
         assert_eq!(AdvancedSettings::capacity_for_index(99), 2048);
     }
 }
