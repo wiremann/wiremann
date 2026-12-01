@@ -26,9 +26,11 @@ use crate::settings::{
     AdvancedSettings, AudioFileType, IMAGE_CACHE_ITEM_CAPACITIES, KeyboardBindingsStore,
     LyricsProvider, Settings, SettingsStore, StartupDestination,
 };
+use crate::ui::pages::library::LibraryRoutes;
 use crate::ui::{
     animations::page_transition,
     components::{
+        Page,
         bounds_observer::observe_bounds,
         image_cache::ImageCache,
         scrollbar::{RightPad, floating_scrollbar},
@@ -422,6 +424,18 @@ impl SettingsSection {
             tracing::warn!(%error, "could not enumerate audio output devices");
             Vec::new()
         });
+        cx.observe_global::<Page>(|settings, cx| {
+            if *cx.global::<Page>() != Page::Library {
+                settings.cancel_shortcut_recording(cx);
+            }
+        })
+        .detach();
+        cx.observe_global::<LibraryRoutes>(|settings, cx| {
+            if *cx.global::<LibraryRoutes>() != LibraryRoutes::Settings {
+                settings.cancel_shortcut_recording(cx);
+            }
+        })
+        .detach();
         let dropdown_values = HashMap::from([
             (
                 "startup_location",
@@ -720,6 +734,13 @@ impl SettingsSection {
             tracing::error!(%error, "failed to save keyboard bindings");
         }
         cx.global_mut::<SettingsStore>().settings.keyboard = keyboard;
+    }
+
+    fn cancel_shortcut_recording(&mut self, cx: &mut Context<Self>) {
+        if self.recording_shortcut.take().is_some() {
+            crate::ui::global_keybinds::set_shortcut_recording(false, cx);
+            cx.notify();
+        }
     }
 }
 

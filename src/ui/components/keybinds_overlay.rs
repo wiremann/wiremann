@@ -4,8 +4,12 @@ use gpui::{
     div, px, rgb, rgba,
 };
 
-use crate::settings::SettingsStore;
-use crate::ui::{animations::page_transition, theme::Theme};
+use crate::settings::{KeyboardBindingsStore, SettingsStore};
+use crate::ui::{
+    animations::page_transition,
+    global_keybinds::{self, SHORTCUTS},
+    theme::Theme,
+};
 use wgpui_motion::prelude::MotionExt;
 
 #[derive(Clone)]
@@ -66,21 +70,47 @@ impl Render for KeybindsOverlay {
             .settings
             .playback
             .seek_amount_seconds;
-        let shortcuts = vec![
-            ("Space / K".to_string(), "Play / Pause".to_string()),
-            ("Ctrl+Left".to_string(), "Previous Track".to_string()),
-            ("Ctrl+Right".to_string(), "Next Track".to_string()),
-            ("Left".to_string(), format!("Seek Back {seek_amount}s")),
-            ("Right".to_string(), format!("Seek Forward {seek_amount}s")),
-            ("Shift+S".to_string(), "Toggle Shuffle".to_string()),
-            ("Shift+R".to_string(), "Toggle Repeat".to_string()),
-            ("Ctrl+Tab".to_string(), "Next Page".to_string()),
-            ("Ctrl+Shift+Tab".to_string(), "Previous Page".to_string()),
-            ("Ctrl+1".to_string(), "Library Page".to_string()),
-            ("Ctrl+2".to_string(), "Player Page".to_string()),
-            ("Ctrl+3".to_string(), "Playlists Page".to_string()),
+        let binding_overrides = &cx
+            .global::<KeyboardBindingsStore>()
+            .settings
+            .binding_overrides;
+        let mut shortcuts = Vec::new();
+        for &(id, action) in SHORTCUTS {
+            let bindings = binding_overrides
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| global_keybinds::default_bindings(id));
+            let action = match id {
+                "seek_back" => format!("Seek Back {seek_amount}s"),
+                "seek_forward" => format!("Seek Forward {seek_amount}s"),
+                "show_library" => "Library Page".to_string(),
+                "show_player" => "Player Page".to_string(),
+                "show_playlists" => "Playlists Page".to_string(),
+                _ => action.to_string(),
+            };
+            shortcuts.extend(
+                bindings
+                    .into_iter()
+                    .map(|binding| (format_binding(&binding), action.clone())),
+            );
+        }
+
+        let platform = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        shortcuts.extend([
+            (
+                format_binding(&format!("{platform}-tab")),
+                "Next Page".to_string(),
+            ),
+            (
+                format_binding(&format!("{platform}-shift-tab")),
+                "Previous Page".to_string(),
+            ),
             ("?".to_string(), "Toggle This Help".to_string()),
-        ];
+        ]);
 
         let scroll_handle = self.scroll_handle.clone();
 
@@ -205,4 +235,33 @@ impl Render for KeybindsOverlay {
             )
             .into_any_element()
     }
+}
+
+fn format_binding(binding: &str) -> String {
+    binding
+        .split(['-', '+'])
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => "Ctrl".to_string(),
+            "shift" => "Shift".to_string(),
+            "alt" => "Alt".to_string(),
+            "cmd" | "command" | "meta" | "super" | "platform" => "Cmd".to_string(),
+            "fn" => "Fn".to_string(),
+            "space" => "Space".to_string(),
+            "left" => "Left".to_string(),
+            "right" => "Right".to_string(),
+            "up" => "Up".to_string(),
+            "down" => "Down".to_string(),
+            key if key.chars().count() == 1 => key.to_ascii_uppercase(),
+            key => {
+                let mut chars = key.chars();
+                chars
+                    .next()
+                    .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
+                    .unwrap_or_default()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
 }
