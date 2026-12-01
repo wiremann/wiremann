@@ -195,7 +195,7 @@ pub(super) fn dropdown_row(
     let value = options.get(current).cloned().unwrap_or_default();
     let state_for_toggle = settings.clone();
     let settings_for_bounds = settings.clone();
-    let control = div().w_full().max_w(px(280.0)).child(observe_bounds(
+    let control = div().w_full().max_w(px(168.0)).child(observe_bounds(
         format!("settings_dropdown_anchor_{id}"),
         div()
             .id(format!("settings_dropdown_{id}"))
@@ -255,14 +255,10 @@ pub(super) fn dropdown_menu(
     page: Bounds<Pixels>,
     theme: &Theme,
 ) -> impl IntoElement {
-    let width = anchor
-        .size
-        .width
-        .max(px(180.0))
-        .min(page.size.width - px(16.0));
+    let width = anchor.size.width.min(page.size.width - px(16.0));
     let gap = px(8.0);
-    let option_height = px(30.0);
-    let menu_padding = px(10.0);
+    let option_height = px(36.0);
+    let menu_padding = px(14.0);
     let desired_height = option_height * options.len() as f32
         + px(options.len().saturating_sub(1) as f32 * 2.0)
         + menu_padding;
@@ -550,93 +546,108 @@ pub(super) fn shortcut_row(
             div()
                 .w_full()
                 .flex()
-                .flex_wrap()
                 .items_center()
-                .gap_x_2()
-                .gap_y_2()
+                .justify_between()
+                .gap_4()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x_2()
+                        .gap_y_1()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.settings_text)
+                                .child(action),
+                        )
+                        .when_some(conflict, |this, conflicting_action| {
+                            this.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.settings_destructive)
+                                    .child(format!("Conflicts with {conflicting_action}")),
+                            )
+                        }),
+                )
                 .child(
                     div()
                         .flex_shrink_0()
-                        .text_sm()
-                        .text_color(theme.settings_text)
-                        .child(action),
-                )
-                .when_some(conflict, |this, conflicting_action| {
-                    this.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.settings_destructive)
-                            .child(format!("Conflicts with {conflicting_action}")),
-                    )
-                })
-                .child(
-                    div().flex().items_center().gap_x_1().children(
-                        displayed_bindings
-                            .into_iter()
-                            .map(|binding| {
-                                let settings = settings.clone();
-                                let recording_focus = recording_focus.clone();
-                                let key_labels = if recording {
-                                    vec!["Listening…".to_string()]
-                                } else {
-                                    key_labels(&binding)
-                                };
-                                let chord = div()
-                                    .id(format!("settings_shortcut_binding_{id}_{binding}"))
-                                    .flex()
-                                    .items_center()
-                                    .gap_x_1()
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(if recording {
-                                        theme.settings_accent
+                        .flex()
+                        .items_center()
+                        .gap_x_1()
+                        .children(
+                            displayed_bindings
+                                .into_iter()
+                                .map(|binding| {
+                                    let settings = settings.clone();
+                                    let recording_focus = recording_focus.clone();
+                                    let key_labels = if recording {
+                                        vec!["Listening…".to_string()]
                                     } else {
-                                        theme.settings_border
-                                    })
-                                    .bg(theme.settings_control_bg)
-                                    .text_xs()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(if recording {
-                                        theme.settings_accent
-                                    } else {
-                                        theme.settings_text
-                                    })
-                                    .cursor_pointer()
-                                    .hover(|style| style.bg(theme.settings_control_hover))
-                                    .on_click(move |_, window, cx| {
-                                        recording_focus.focus(window, cx);
-                                        settings.update(cx, |settings, cx| {
-                                            settings.recording_shortcut = Some(id);
-                                            cx.notify();
-                                        });
-                                    })
-                                    .children(key_labels.into_iter().enumerate().flat_map(
-                                        |(index, key)| {
-                                            let separator = (index > 0).then(|| {
-                                                div().text_color(theme.settings_muted).child("+")
+                                        key_labels(&binding)
+                                    };
+                                    let chord = div()
+                                        .id(format!("settings_shortcut_binding_{id}_{binding}"))
+                                        .flex()
+                                        .items_center()
+                                        .gap_x_1()
+                                        .px_2()
+                                        .py_1()
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(if recording {
+                                            theme.settings_accent
+                                        } else {
+                                            theme.settings_border
+                                        })
+                                        .bg(theme.settings_control_bg)
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(if recording {
+                                            theme.settings_accent
+                                        } else {
+                                            theme.settings_text
+                                        })
+                                        .cursor_pointer()
+                                        .hover(|style| style.bg(theme.settings_control_hover))
+                                        .on_click(move |_, window, cx| {
+                                            recording_focus.focus(window, cx);
+                                            settings.update(cx, |settings, cx| {
+                                                settings.recording_shortcut = Some(id);
+                                                cx.notify();
                                             });
-                                            let label = div()
-                                                .px_1()
-                                                .py(px(2.0))
-                                                .rounded_sm()
-                                                .border_1()
-                                                .border_color(theme.settings_border)
-                                                .bg(theme.settings_control_hover)
-                                                .text_color(if recording {
-                                                    theme.settings_accent
-                                                } else {
-                                                    theme.settings_text
-                                                })
-                                                .child(key);
-                                            separator.into_iter().chain([label])
-                                        },
-                                    ));
-                                chord
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
+                                        })
+                                        .children(key_labels.into_iter().enumerate().flat_map(
+                                            |(index, key)| {
+                                                let separator = (index > 0).then(|| {
+                                                    div()
+                                                        .text_color(theme.settings_muted)
+                                                        .child("+")
+                                                });
+                                                let label = div()
+                                                    .px_1()
+                                                    .py(px(2.0))
+                                                    .rounded_sm()
+                                                    .border_1()
+                                                    .border_color(theme.settings_border)
+                                                    .bg(theme.settings_control_hover)
+                                                    .text_color(if recording {
+                                                        theme.settings_accent
+                                                    } else {
+                                                        theme.settings_text
+                                                    })
+                                                    .child(key);
+                                                separator.into_iter().chain([label])
+                                            },
+                                        ));
+                                    chord
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
                 ),
         )
         .child(div().w_full().h(px(1.0)).bg(theme.settings_border))
