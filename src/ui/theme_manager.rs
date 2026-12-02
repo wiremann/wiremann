@@ -223,4 +223,17 @@ mod tests {
 
         fs::remove_dir_all(directory).unwrap();
     }
+
+    #[test]
+    fn wiremann_light_uses_dark_controls_and_settings_accent() {
+        let directory = temporary_directory();
+        let manager = ThemeManager::load(&directory).unwrap();
+        let theme = &manager.get("wiremann_light").unwrap().theme;
+
+        assert_eq!(theme.switcher_active_bg, gpui::rgb(0x050505));
+        assert_eq!(theme.player_play_pause_bg, gpui::rgb(0x050505));
+        assert_eq!(theme.settings_accent, gpui::rgb(0x050505));
+
+        fs::remove_dir_all(directory).unwrap();
+    }
 }

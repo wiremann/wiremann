@@ -12,14 +12,18 @@ use std::cell::RefCell;
 use crate::ui::components::virtual_list::{VirtualListScrollController, vlist};
 use gpui::{
     Animation, AnimationExt, App, AppContext, Bounds, Context, Entity, FontWeight, Global,
-    InteractiveElement, IntoElement, ParentElement, Pixels, Render, ScrollHandle, Styled, Window,
-    div, gradient_color_stop, linear, linear_gradient, percentage, px, relative, rgba,
+    InteractiveElement, IntoElement, ParentElement, Pixels, Render, Rgba, ScrollHandle, Styled,
+    Window, div, gradient_color_stop, linear, linear_gradient, percentage, px, relative,
 };
 
 use std::rc::Rc;
 use std::time::Duration;
 
 const LYRICS_TEXT_SIZE: Pixels = px(38.0);
+
+fn transparent_color(color: Rgba) -> Rgba {
+    Rgba { a: 0.0, ..color }
+}
 
 #[derive(Debug, PartialEq)]
 pub struct LyricsStateInner {
@@ -511,7 +515,7 @@ impl Render for LyricsView {
                     .bg(linear_gradient(
                         180.,
                         gradient_color_stop(theme.lyrics_fade_top, 0.0),
-                        gradient_color_stop(rgba(0x00000000), 1.0),
+                        gradient_color_stop(transparent_color(theme.lyrics_fade_top), 1.0),
                     )),
             )
             .child(
@@ -524,7 +528,7 @@ impl Render for LyricsView {
                     .bg(linear_gradient(
                         0.,
                         gradient_color_stop(theme.lyrics_fade_bottom, 0.0),
-                        gradient_color_stop(rgba(0x00000000), 1.0),
+                        gradient_color_stop(transparent_color(theme.lyrics_fade_bottom), 1.0),
                     )),
             );
 
