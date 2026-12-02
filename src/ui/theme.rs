@@ -592,7 +592,7 @@ impl Default for Theme {
             player_icons_text_hover: rgb(0xFFFFFF),
             player_icons_text_active: rgb(0xFFFFFF),
 
-            player_icons_bg_hover: rgba(0xFFFFFF0F),
+            player_icons_bg_hover: rgba(0xFFFFFF14),
             player_icons_bg_active: rgba(0xFFFFFF14),
 
             player_play_pause_bg: rgb(0xF5F5F5),
@@ -601,22 +601,22 @@ impl Default for Theme {
 
             player_panel_bg: rgba(0x050505A0),
             player_panel_tab_bg: rgba(0xFFFFFF00),
-            player_panel_tab_bg_hover: rgba(0xFFFFFF12),
+            player_panel_tab_bg_hover: rgba(0xFFFFFF14),
             player_panel_tab_bg_active: rgba(0xFFFFFF24),
 
             player_panel_tab_text: rgb(0x71717A),
-            player_panel_tab_text_hover: rgb(0x71717A),
+            player_panel_tab_text_hover: rgb(0xFFFFFF),
             player_panel_tab_text_active: rgb(0xFAFAFA),
 
             player_panel_show_hide_text: rgba(0xFFFFFFCC),
             player_panel_show_hide_text_hover: rgb(0xFFFFFF),
-            player_panel_show_hide_bg_hover: rgba(0xFFFFFF24),
+            player_panel_show_hide_bg_hover: rgba(0xFFFFFF14),
 
             queue_item_title_text: rgb(0xFAFAFA),
             queue_item_current_title_text: rgb(0xFFFFFF),
             queue_item_artist_text: rgb(0x71717A),
 
-            queue_item_bg_hover: rgba(0xFFFFFF08),
+            queue_item_bg_hover: rgba(0xFFFFFF14),
             queue_item_bg_current: rgba(0xFFFFFF10),
 
             lyrics_text_active: rgb(0xFFFFFF),
@@ -638,7 +638,7 @@ impl Default for Theme {
             volume_slider_track: rgba(0xFFFFFF14),
             volume_slider_fill: rgb(0xFAFAFA),
 
-            dock_surface: rgba(0x111111F5),
+            dock_surface: rgba(0x111113F5),
             dock_border: rgba(0xFFFFFF14),
             dock_text_primary: rgb(0xFAFAFA),
             dock_text_secondary: rgb(0x71717A),
@@ -646,7 +646,7 @@ impl Default for Theme {
             dock_icon_hover: rgb(0xFFFFFF),
             dock_icon_active: rgb(0xFAFAFA),
             dock_icon_bg: rgba(0xFFFFFF00),
-            dock_icon_bg_hover: rgba(0xFFFFFF10),
+            dock_icon_bg_hover: rgba(0xFFFFFF14),
             dock_icon_bg_active: rgba(0xFFFFFF18),
             dock_play_pause_bg: rgb(0xF5F5F5),
             dock_play_pause_bg_hover: rgb(0xFFFFFF),
@@ -671,7 +671,7 @@ impl Default for Theme {
             library_sort_menu_item_text_selected: rgb(0xFFFFFF),
             library_sort_menu_item_text_hover: rgb(0xFFFFFF),
             library_sort_menu_item_bg_selected: rgba(0xFFFFFF14),
-            library_sort_menu_item_bg_hover: rgba(0xFFFFFF24),
+            library_sort_menu_item_bg_hover: rgba(0xFFFFFF14),
 
             library_sidebar_bg: rgb(0x050505),
             library_sidebar_group_text: rgb(0x71717A),
@@ -685,7 +685,7 @@ impl Default for Theme {
             library_sidebar_toggle_text: rgba(0xFFFFFFCC),
             library_sidebar_toggle_text_hover: rgb(0xFFFFFF),
             library_sidebar_toggle_bg: rgba(0x00000000),
-            library_sidebar_toggle_bg_hover: rgba(0xFFFFFF24),
+            library_sidebar_toggle_bg_hover: rgba(0xFFFFFF14),
 
             library_home_section_title: rgb(0xFFFFFF),
             library_home_section_meta: rgb(0x71717A),
@@ -698,7 +698,7 @@ impl Default for Theme {
             library_home_section_card_meta: rgb(0x71717A),
             library_albums_section_title: rgb(0xFFFFFF),
             library_albums_section_bg: rgba(0xFFFFFF00),
-            library_albums_section_bg_hover: rgba(0xFFFFFF08),
+            library_albums_section_bg_hover: rgba(0xFFFFFF14),
             library_albums_section_title_text: rgb(0xFAFAFA),
             library_albums_section_meta_text: rgb(0x71717A),
             library_albums_section_empty_text: rgb(0x71717A),
@@ -720,7 +720,7 @@ impl Default for Theme {
 
             library_artists_section_title: rgb(0xFFFFFF),
             library_artists_section_bg: rgba(0xFFFFFF00),
-            library_artists_section_bg_hover: rgba(0xFFFFFF08),
+            library_artists_section_bg_hover: rgba(0xFFFFFF14),
             library_artists_section_title_text: rgb(0xFAFAFA),
             library_artists_section_meta_text: rgb(0x71717A),
             library_artists_section_empty_text: rgb(0x71717A),
@@ -758,7 +758,7 @@ impl Default for Theme {
             library_stats_rank: rgb(0x71717A),
             library_stats_table_text: rgb(0xFAFAFA),
             library_stats_table_meta: rgb(0x71717A),
-            library_stats_row_hover: rgba(0xFFFFFF08),
+            library_stats_row_hover: rgba(0xFFFFFF14),
             settings_sidebar_bg: rgb(0x09090B),
             settings_sidebar_text: rgb(0xA1A1AA),
             settings_sidebar_text_active: rgb(0xFAFAFA),
@@ -772,7 +772,7 @@ impl Default for Theme {
             settings_dropdown_control_bg: rgb(0x050505),
             settings_dropdown_menu_bg: rgb(0x111113),
             settings_dropdown_item_bg_selected: rgba(0xFFFFFF14),
-            settings_dropdown_item_bg_hover: rgba(0xFFFFFF24),
+            settings_dropdown_item_bg_hover: rgba(0xFFFFFF14),
             settings_dropdown_item_text_hover: rgb(0xFFFFFF),
             settings_toggle_thumb_active_bg: rgb(0x050505),
             settings_toggle_thumb_inactive_bg: rgb(0x71717A),
@@ -792,7 +792,7 @@ impl Default for Theme {
 
             library_playlists_section_title: rgb(0xFFFFFF),
             library_playlists_section_bg: rgba(0xFFFFFF00),
-            library_playlists_section_bg_hover: rgba(0xFFFFFF08),
+            library_playlists_section_bg_hover: rgba(0xFFFFFF14),
             library_playlists_section_bg_active: rgba(0xFFFFFF10),
             library_playlists_section_title_text: rgb(0xFAFAFA),
             library_playlists_section_meta_text: rgb(0x71717A),
@@ -815,7 +815,7 @@ impl Default for Theme {
             library_playlist_section_button_text: rgb(0x09090B),
             library_playlist_section_button_secondary_bg: rgba(0xFFFFFF14),
             library_playlist_section_button_secondary_text: rgb(0xFAFAFA),
-            library_playlist_section_button_secondary_bg_hover: rgba(0xFFFFFF1F),
+            library_playlist_section_button_secondary_bg_hover: rgba(0xFFFFFF14),
             library_playlist_section_menu_bg: rgb(0x111113),
             library_playlist_section_menu_item_bg: rgba(0xFFFFFF00),
             library_playlist_section_menu_item_bg_hover: rgba(0xFFFFFF14),
@@ -845,7 +845,7 @@ impl Default for Theme {
 
             scrollbar_thumb: rgba(0xFFFFFF26),
             resize_handle_indicator: rgba(0xFFFFFF26),
-            resize_handle_bg_hover: rgba(0xFFFFFF10),
+            resize_handle_bg_hover: rgba(0xFFFFFF14),
         }
     }
 }

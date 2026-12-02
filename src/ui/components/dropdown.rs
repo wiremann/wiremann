@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui::{
     App, Bounds, ClickEvent, Div, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Pixels, Stateful, StatefulInteractiveElement, Styled, Window, div, px, rems,
 };
 use wgpui_motion::{MotionExt, prelude::Transition};
 
@@ -233,7 +233,10 @@ pub fn menu_at(
                 .motion(format!("dropdown_{id}_option_motion_{index}"))
                 .transition(Transition::new(layout.hover_transition))
                 .while_hovered(move |style| {
-                    style.bg(item_hover_background).text_color(item_hover_text)
+                    style
+                        .bg(item_hover_background)
+                        .text_color(item_hover_text)
+                        .text_size(rems(0.875))
                 })
         }))
 }

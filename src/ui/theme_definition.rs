@@ -205,6 +205,42 @@ mod tests {
     }
 
     #[test]
+    fn translucent_white_hover_surfaces_share_one_strength() {
+        let colors = Theme::default().color_values();
+        for field in [
+            "titlebar_window_icons_bg_hover",
+            "player_icons_bg_hover",
+            "player_panel_tab_bg_hover",
+            "player_panel_show_hide_bg_hover",
+            "queue_item_bg_hover",
+            "dock_icon_bg_hover",
+            "library_sort_controls_hover_bg",
+            "library_sort_menu_item_bg_hover",
+            "library_sidebar_toggle_bg_hover",
+            "library_home_section_card_bg_hover",
+            "library_albums_section_bg_hover",
+            "library_album_section_bg_hover",
+            "library_artists_section_bg_hover",
+            "library_artist_section_bg_hover",
+            "settings_control_bg_hover",
+            "settings_dropdown_item_bg_hover",
+            "library_tracks_section_bg_hover",
+            "library_playlists_section_bg_hover",
+            "library_playlist_section_bg_hover",
+            "library_playlist_section_button_secondary_bg_hover",
+            "library_playlist_section_menu_item_bg_hover",
+            "resize_handle_bg_hover",
+        ] {
+            assert_eq!(colors[field], rgba(0xFFFFFF14), "{field}");
+        }
+        assert_eq!(
+            colors["player_panel_tab_text_hover"],
+            rgb(0xFFFFFF),
+            "text hover should share the standard white hover color"
+        );
+    }
+
+    #[test]
     fn fields_accept_literals_and_variable_references() {
         let mut definition = definition();
         definition
