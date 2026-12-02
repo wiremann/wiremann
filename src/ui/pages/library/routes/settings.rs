@@ -37,6 +37,7 @@ use crate::ui::{
         slider::{SliderEvent, SliderState},
     },
     theme::Theme,
+    theme_manager::ThemeManager,
 };
 
 use self::components::{dropdown_menu, page_header};
@@ -140,9 +141,12 @@ impl SettingsCategory {
         scroll_handle: ScrollHandle,
     ) -> gpui::Stateful<gpui::Div> {
         let header = page_header(self.title(), self.description(), theme);
+        let theme_options = settings.dropdown_options("theme").unwrap_or_default();
         let content = match self {
             Self::General => general::render(settings, entity.clone(), theme),
-            Self::Appearance => appearance::render(settings, entity.clone(), text_size, theme),
+            Self::Appearance => {
+                appearance::render(settings, entity.clone(), text_size, &theme_options, theme)
+            }
             Self::Playback => playback::render(settings, entity.clone(), theme),
             Self::Audio => audio::render(settings, entity.clone(), theme),
             Self::Library => library::render(settings, entity.clone(), theme),
@@ -293,6 +297,7 @@ pub struct SettingsSection {
     page_bounds: Option<Bounds<Pixels>>,
     smooth_scroll: [SmoothScrollState; 10],
     preferences: Settings,
+    theme_options: Vec<(String, String)>,
     pub(super) text_size: Entity<SliderState>,
     pub(super) lyrics_sync: Entity<SliderState>,
     pub(super) search: String,
@@ -317,6 +322,16 @@ impl SettingsSection {
 
     pub fn new(cx: &mut Context<Self>) -> Self {
         let preferences = cx.global::<SettingsStore>().settings.clone();
+        let theme_options: Vec<_> = cx
+            .global::<ThemeManager>()
+            .themes()
+            .iter()
+            .map(|theme| (theme.metadata.id.clone(), theme.metadata.name.clone()))
+            .collect();
+        let selected_theme = theme_options
+            .iter()
+            .position(|(id, _)| id == &preferences.appearance.theme_id)
+            .unwrap_or(0);
         let text_size = cx.new(|_| {
             SliderState::new()
                 .min(75.0)
@@ -443,7 +458,7 @@ impl SettingsSection {
                     preferences.general.startup_destination == StartupDestination::LibraryHome,
                 ),
             ),
-            ("theme", 0),
+            ("theme", selected_theme),
             (
                 "seek_amount",
                 seek_amount_index(preferences.playback.seek_amount_seconds),
@@ -470,6 +485,7 @@ impl SettingsSection {
             page_bounds: None,
             smooth_scroll: std::array::from_fn(|_| SmoothScrollState::default()),
             preferences,
+            theme_options,
             text_size,
             lyrics_sync,
             search: String::new(),
@@ -484,7 +500,11 @@ impl SettingsSection {
     fn dropdown_options(&self, id: &'static str) -> Option<Vec<String>> {
         let options: Vec<String> = match id {
             "startup_location" => ["Player", "Library Home"].map(str::to_string).to_vec(),
-            "theme" => ["Dark"].map(str::to_string).to_vec(),
+            "theme" => self
+                .theme_options
+                .iter()
+                .map(|(_, name)| name.clone())
+                .collect(),
             "seek_amount" => ["5 seconds", "10 seconds", "15 seconds", "30 seconds"]
                 .map(str::to_string)
                 .to_vec(),
@@ -507,7 +527,28 @@ impl SettingsSection {
         self.dropdown_values.get(key).copied().unwrap_or(0)
     }
 
-    pub(super) fn set_dropdown_value(&mut self, key: &'static str, value: usize) {
+    pub(super) fn set_dropdown_value(
+        &mut self,
+        key: &'static str,
+        value: usize,
+        cx: &mut Context<Self>,
+    ) {
+        if key == "theme" {
+            let Some((theme_id, _)) = self.theme_options.get(value) else {
+                tracing::error!(value, "selected theme index is out of range");
+                return;
+            };
+            let Some(theme) = cx
+                .global::<ThemeManager>()
+                .get(theme_id)
+                .map(|theme| theme.theme)
+            else {
+                tracing::error!(%theme_id, "selected theme is no longer available");
+                return;
+            };
+            self.preferences.appearance.theme_id = theme_id.clone();
+            cx.set_global(theme);
+        }
         self.dropdown_values.insert(key, value);
         if key == "output_device" {
             self.preferences.audio.output_device_id = value

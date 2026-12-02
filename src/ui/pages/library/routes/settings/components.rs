@@ -226,7 +226,7 @@ pub(super) fn dropdown_menu(
         dropdown_colors(theme),
         move |index, _, cx| {
             state.update(cx, |state, cx| {
-                state.set_dropdown_value(id, index);
+                state.set_dropdown_value(id, index, cx);
                 state.open_dropdown = None;
                 state.persist_preferences(cx);
                 cx.notify();

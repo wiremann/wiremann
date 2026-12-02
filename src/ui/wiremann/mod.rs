@@ -64,6 +64,17 @@ impl Wiremann {
             cx.notify();
         })
         .detach();
+        cx.observe_global::<Theme>(|this, cx| {
+            let _ = this.titlebar.update(cx, |_, cx| cx.notify());
+            let _ = this.player_page.update(cx, |_, cx| cx.notify());
+            let _ = this.library_page.update(cx, |_, cx| cx.notify());
+            let _ = this.dock.update(cx, |_, cx| cx.notify());
+            let _ = this.toast_manager.update(cx, |_, cx| cx.notify());
+            let _ = this.keybinds_overlay.update(cx, |_, cx| cx.notify());
+            let _ = this.popout_player.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        })
+        .detach();
         let startup_destination = cx
             .global::<SettingsStore>()
             .settings

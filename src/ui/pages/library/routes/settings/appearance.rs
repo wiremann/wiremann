@@ -4,27 +4,28 @@ use crate::ui::theme::Theme;
 
 use super::{
     SettingsSection,
-    components::{dropdown_row, group, slider_row, string_options, toggle_row},
+    components::{dropdown_row, group, slider_row, toggle_row},
 };
 
 pub(super) fn render(
     settings: &SettingsSection,
     entity: Entity<SettingsSection>,
     text_size: f32,
+    theme_options: &[String],
     theme: &Theme,
 ) -> Vec<AnyElement> {
     vec![
         group(
             "appearance_theme",
             "Theme",
-            "The interface currently uses the dark theme.",
+            "Choose a color theme for the interface.",
             0,
             vec![
                 dropdown_row(
                     "theme",
                     "Color theme",
-                    "The dark theme is currently available.",
-                    &string_options(["Dark"]),
+                    "Changes are applied immediately.",
+                    theme_options,
                     entity.clone(),
                     settings.dropdown("theme"),
                     settings.open_dropdown == Some("theme"),
