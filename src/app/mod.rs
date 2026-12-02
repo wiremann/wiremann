@@ -14,7 +14,10 @@ use crate::{
     errors::AppError,
     scanner::Scanner,
     settings::{KeyboardBindingsStore, SettingsStore},
-    ui::{assets::Assets, popout::PopOutHandle, res_handler::ResHandler, wiremann::Wiremann},
+    ui::{
+        assets::Assets, popout::PopOutHandle, res_handler::ResHandler, theme_manager::ThemeManager,
+        wiremann::Wiremann,
+    },
 };
 use layout::{LayoutStore, WindowGeometry};
 pub use paths::*;
@@ -34,6 +37,27 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
     let assets = Assets {};
     let mut settings =
         SettingsStore::load(app_paths.config.join("settings.ron")).map_err(anyhow::Error::from)?;
+    let theme_manager =
+        ThemeManager::load(app_paths.data.join("themes")).map_err(anyhow::Error::from)?;
+    let active_theme =
+        if let Some(theme) = theme_manager.get(&settings.settings.appearance.theme_id) {
+            theme.theme
+        } else {
+            tracing::warn!(
+                theme_id = %settings.settings.appearance.theme_id,
+                "saved theme is unavailable; using the built-in default theme"
+            );
+            let default_theme = theme_manager.default_theme();
+            settings.settings.appearance.theme_id = default_theme.metadata.id.clone();
+            if let Err(error) = settings.save() {
+                tracing::error!(
+                    path = %settings.path().display(),
+                    %error,
+                    "failed to save fallback theme selection"
+                );
+            }
+            default_theme.theme
+        };
     let keyboard_bindings = KeyboardBindingsStore::load(
         app_paths.config.join("keybindings.ron"),
         settings.settings.keyboard.clone(),
@@ -47,6 +71,8 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
         .run(move |cx| {
             assets.load_fonts(cx).expect("Could not load fonts");
             cx.set_global(app_paths.clone());
+            cx.set_global(theme_manager.clone());
+            cx.set_global(active_theme);
             cx.set_global(keyboard_bindings.clone());
 
             let WorkerConfig {

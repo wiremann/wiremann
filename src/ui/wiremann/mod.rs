@@ -123,7 +123,6 @@ impl Wiremann {
         )
         .detach();
 
-        cx.set_global(Theme::default());
         cx.set_global(DominantColors::default());
         cx.set_global(match startup_destination {
             StartupDestination::Player => Page::Player,

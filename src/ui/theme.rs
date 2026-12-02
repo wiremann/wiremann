@@ -316,6 +316,7 @@ macro_rules! define_theme_color_mapping {
                 })
             }
 
+            #[cfg(test)]
             pub(crate) fn color_values(&self) -> BTreeMap<&'static str, Rgba> {
                 BTreeMap::from([
                     $((stringify!($field), self.$field)),+
