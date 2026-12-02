@@ -7,6 +7,7 @@ pub mod pages;
 pub mod popout;
 pub mod res_handler;
 pub mod theme;
+pub mod theme_definition;
 pub mod wiremann;
 
 use thiserror::Error;
