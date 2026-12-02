@@ -299,6 +299,23 @@ pub struct Theme {
     pub scrollbar_thumb: Rgba,
     pub resize_handle_indicator: Rgba,
     pub resize_handle_bg_hover: Rgba,
+
+    // Theme manager
+    pub theme_manager_bg: Rgba,
+    pub theme_manager_header_text: Rgba,
+    pub theme_manager_muted_text: Rgba,
+    pub theme_manager_tab_bg: Rgba,
+    pub theme_manager_tab_bg_active: Rgba,
+    pub theme_manager_tab_text: Rgba,
+    pub theme_manager_tab_text_active: Rgba,
+    pub theme_manager_card_bg: Rgba,
+    pub theme_manager_card_bg_hover: Rgba,
+    pub theme_manager_card_border: Rgba,
+    pub theme_manager_card_border_active: Rgba,
+    pub theme_manager_swatch_border: Rgba,
+    pub theme_manager_badge_bg: Rgba,
+    pub theme_manager_badge_text: Rgba,
+    pub theme_manager_empty_text: Rgba,
 }
 
 macro_rules! define_theme_color_mapping {
@@ -565,6 +582,21 @@ define_theme_color_mapping!(
     scrollbar_thumb,
     resize_handle_indicator,
     resize_handle_bg_hover,
+    theme_manager_bg,
+    theme_manager_header_text,
+    theme_manager_muted_text,
+    theme_manager_tab_bg,
+    theme_manager_tab_bg_active,
+    theme_manager_tab_text,
+    theme_manager_tab_text_active,
+    theme_manager_card_bg,
+    theme_manager_card_bg_hover,
+    theme_manager_card_border,
+    theme_manager_card_border_active,
+    theme_manager_swatch_border,
+    theme_manager_badge_bg,
+    theme_manager_badge_text,
+    theme_manager_empty_text,
 );
 
 impl Default for Theme {
@@ -846,7 +878,38 @@ impl Default for Theme {
             scrollbar_thumb: rgba(0xFFFFFF26),
             resize_handle_indicator: rgba(0xFFFFFF26),
             resize_handle_bg_hover: rgba(0xFFFFFF14),
+
+            theme_manager_bg: rgb(0x050505),
+            theme_manager_header_text: rgb(0xFAFAFA),
+            theme_manager_muted_text: rgb(0x71717A),
+            theme_manager_tab_bg: rgb(0x111113),
+            theme_manager_tab_bg_active: rgba(0xFFFFFF14),
+            theme_manager_tab_text: rgb(0x71717A),
+            theme_manager_tab_text_active: rgb(0xFAFAFA),
+            theme_manager_card_bg: rgb(0x111113),
+            theme_manager_card_bg_hover: rgba(0xFFFFFF0A),
+            theme_manager_card_border: rgba(0xFFFFFF14),
+            theme_manager_card_border_active: rgba(0xFFFFFF66),
+            theme_manager_swatch_border: rgba(0xFFFFFF14),
+            theme_manager_badge_bg: rgba(0xFFFFFF14),
+            theme_manager_badge_text: rgb(0xFAFAFA),
+            theme_manager_empty_text: rgb(0x71717A),
         }
+    }
+}
+
+impl Theme {
+    pub fn preview_colors(&self) -> [Rgba; 8] {
+        [
+            self.library_bg,
+            self.library_text,
+            self.settings_accent,
+            self.player_play_pause_bg,
+            self.library_sidebar_item_bg_active,
+            self.toast_success_accent,
+            self.toast_error_accent,
+            self.lyrics_text_inactive,
+        ]
     }
 }
 
