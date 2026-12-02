@@ -11,6 +11,7 @@ use crate::{
     ui::{
         components::{
             icons::Icons,
+            scrollbar::{RightPad, floating_scrollbar},
             virtual_grid::{VirtualGridScrollController, vgrid},
         },
         theme::Theme,
@@ -58,18 +59,24 @@ impl ThemeManagerView {
             .flex()
             .items_center()
             .gap_2()
-            .rounded_md()
+            .rounded_full()
             .bg(if selected {
-                theme.theme_manager_tab_bg_active
+                theme.switcher_active_bg
             } else {
-                theme.theme_manager_tab_bg
+                theme.switcher_bg
             })
             .text_color(if selected {
-                theme.theme_manager_tab_text_active
+                theme.switcher_text_active
             } else {
-                theme.theme_manager_tab_text
+                theme.switcher_text
             })
-            .hover(|this| this.bg(theme.theme_manager_tab_bg_active))
+            .hover(|this| {
+                if selected {
+                    this
+                } else {
+                    this.text_color(theme.switcher_text_hover)
+                }
+            })
             .cursor_pointer()
             .on_click(move |_, _, cx| {
                 entity.update(cx, |view, cx| {
@@ -92,14 +99,14 @@ impl ThemeManagerView {
         let grid_controller = self.grid_controller.clone();
         let card_theme = *theme;
         let card_entity = entity.clone();
-        vgrid(
+        let grid = vgrid(
             entity,
             "theme_manager_installed_grid",
             themes.len(),
             px(280.0),
-            px(108.0),
+            px(0.0),
             px(8.0),
-            scroll_handle,
+            scroll_handle.clone(),
             &grid_controller,
             move |_, range: Range<usize>, _, _, _| {
                 themes
@@ -117,6 +124,17 @@ impl ThemeManagerView {
                     .collect()
             },
         )
+        .fixed_row_height(px(136.0));
+
+        div()
+            .relative()
+            .size_full()
+            .child(grid)
+            .child(floating_scrollbar(
+                "theme_manager_scrollbar",
+                scroll_handle,
+                RightPad::Pad,
+            ))
     }
 }
 
@@ -131,23 +149,30 @@ impl Render for ThemeManagerView {
             .theme_id
             .clone();
         let entity = cx.entity();
-        let tabs = div()
-            .flex()
-            .gap_2()
-            .child(self.tab_button(
-                "Installed",
-                Icons::MonitorDown,
-                ThemeManagerTab::Installed,
-                entity.clone(),
-                &theme,
-            ))
-            .child(self.tab_button(
-                "Discover",
-                Icons::SearchSparkles,
-                ThemeManagerTab::Discover,
-                entity.clone(),
-                &theme,
-            ));
+        let tabs = div().w_full().flex().justify_center().child(
+            div()
+                .flex()
+                .gap_1()
+                .rounded_full()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.switcher_bg)
+                .p_1()
+                .child(self.tab_button(
+                    "Installed",
+                    Icons::MonitorDown,
+                    ThemeManagerTab::Installed,
+                    entity.clone(),
+                    &theme,
+                ))
+                .child(self.tab_button(
+                    "Discover",
+                    Icons::SearchSparkles,
+                    ThemeManagerTab::Discover,
+                    entity.clone(),
+                    &theme,
+                )),
+        );
 
         let content = match self.selected_tab {
             ThemeManagerTab::Installed => self
@@ -180,24 +205,12 @@ impl Render for ThemeManagerView {
             .size_full()
             .flex()
             .flex_col()
-            .gap_5()
+            .gap_4()
             .bg(theme.theme_manager_bg)
+            .font_family("Space Grotesk")
             .px_6()
             .py_5()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(
-                        div()
-                            .text_2xl()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(theme.theme_manager_header_text)
-                            .child("Theme Manager"),
-                    )
-                    .child(tabs),
-            )
+            .child(tabs)
             .child(div().flex_1().min_h_0().child(content))
     }
 }
@@ -240,23 +253,26 @@ fn theme_card(
                 })
                 .child(
                     div()
-                        .h(px(64.0))
+                        .p_2()
                         .w_full()
                         .flex()
+                        .gap_2()
+                        .rounded_md()
+                        .bg(theme.theme_manager_tab_bg)
                         .children(colors.into_iter().map(|color| {
                             div()
                                 .flex_1()
-                                .h_full()
+                                .h(px(28.0))
+                                .rounded_md()
                                 .bg(color)
-                                .border_r_1()
+                                .border_1()
                                 .border_color(theme.theme_manager_swatch_border)
                         })),
                 )
                 .child(
                     div()
                         .w_full()
-                        .flex_1()
-                        .px_3()
+                        .px_2()
                         .py_2()
                         .flex()
                         .items_center()
@@ -284,7 +300,7 @@ fn theme_card(
                                         .text_color(theme.theme_manager_muted_text)
                                         .whitespace_nowrap()
                                         .text_ellipsis()
-                                        .child(available.metadata.author.clone()),
+                                        .child(format!("By {}", available.metadata.author)),
                                 ),
                         )
                         .child(

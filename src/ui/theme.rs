@@ -899,16 +899,14 @@ impl Default for Theme {
 }
 
 impl Theme {
-    pub fn preview_colors(&self) -> [Rgba; 8] {
+    pub fn preview_colors(&self) -> [Rgba; 6] {
         [
             self.library_bg,
             self.library_text,
             self.settings_accent,
             self.player_play_pause_bg,
-            self.library_sidebar_item_bg_active,
             self.toast_success_accent,
             self.toast_error_accent,
-            self.lyrics_text_inactive,
         ]
     }
 }
