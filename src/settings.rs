@@ -107,6 +107,7 @@ pub enum StartupDestination {
 #[serde(default)]
 pub struct AppearanceSettings {
     pub theme: ThemePreference,
+    pub theme_id: String,
     pub use_album_art_colors: bool,
     pub text_size_percent: u16,
     pub reduce_motion: bool,
@@ -116,6 +117,7 @@ impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             theme: ThemePreference::Dark,
+            theme_id: "wiremann_dark".to_string(),
             use_album_art_colors: false,
             text_size_percent: 100,
             reduce_motion: false,
@@ -484,3 +486,27 @@ impl Settings {
 }
 
 impl Global for SettingsStore {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_appearance_settings_default_to_the_builtin_theme_id() {
+        let appearance: AppearanceSettings = ron::from_str("(theme: Dark)").unwrap();
+
+        assert_eq!(appearance.theme_id, "wiremann_dark");
+    }
+
+    #[test]
+    fn appearance_settings_round_trip_theme_id() {
+        let appearance = AppearanceSettings {
+            theme_id: "custom_theme".to_string(),
+            ..AppearanceSettings::default()
+        };
+        let encoded = ron::ser::to_string(&appearance).unwrap();
+        let decoded: AppearanceSettings = ron::from_str(&encoded).unwrap();
+
+        assert_eq!(decoded.theme_id, "custom_theme");
+    }
+}
