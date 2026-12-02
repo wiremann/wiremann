@@ -509,4 +509,18 @@ mod tests {
 
         assert_eq!(decoded.theme_id, "custom_theme");
     }
+
+    #[test]
+    fn settings_store_persists_selected_theme_id() {
+        let path =
+            std::env::temp_dir().join(format!("wiremann-settings-{}.ron", uuid::Uuid::new_v4()));
+        let mut store = SettingsStore::load(&path).unwrap();
+        store.settings.appearance.theme_id = "custom_theme".to_string();
+        store.save().unwrap();
+
+        let reloaded = SettingsStore::load(&path).unwrap();
+        assert_eq!(reloaded.settings.appearance.theme_id, "custom_theme");
+
+        fs::remove_file(path).unwrap();
+    }
 }
