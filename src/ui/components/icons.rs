@@ -183,6 +183,8 @@ pub enum Icons {
     SettingsKeyboard,
     SettingsAdvanced,
     Check,
+    MonitorDown,
+    SearchSparkles,
 }
 
 impl Icons {
@@ -252,6 +254,8 @@ impl IconNamed for Icons {
             Icons::SettingsKeyboard => "icons/keyboard.svg",
             Icons::SettingsAdvanced => "icons/advanced.svg",
             Icons::Check => "icons/check.svg",
+            Icons::MonitorDown => "icons/monitor-down.svg",
+            Icons::SearchSparkles => "icons/search-sparkles.svg",
         }
         .into()
     }

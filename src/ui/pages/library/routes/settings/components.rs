@@ -1,7 +1,7 @@
 use gpui::{
     AnyElement, App, Bounds, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
-    px, relative, rems,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder, px, relative, rems,
 };
 use wgpui_motion::prelude::MotionExt;
 
@@ -93,7 +93,7 @@ pub(super) fn group(
 pub(super) fn setting_row(
     id: &'static str,
     title: &'static str,
-    description: &'static str,
+    description: impl Into<SharedString>,
     control: impl IntoElement,
     theme: &Theme,
 ) -> impl IntoElement {
@@ -126,7 +126,7 @@ pub(super) fn setting_row(
                                 .pt_1()
                                 .text_xs()
                                 .text_color(theme.settings_muted)
-                                .child(description),
+                                .child(description.into()),
                         ),
                 )
                 .child(
