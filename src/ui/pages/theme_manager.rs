@@ -1,14 +1,16 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, App, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled, Window, WindowBounds,
-    WindowOptions, div, px, size,
+    AnyElement, App, AppContext, Context, ElementId, Entity, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled, Window,
+    WindowBounds, WindowOptions, div, px, size,
 };
+use wgpui_motion::prelude::MotionExt;
 
 use crate::{
     settings::SettingsStore,
     ui::{
+        animations::{page_transition, snappy_interaction_transition},
         components::{
             icons::Icons,
             scrollbar::{RightPad, floating_scrollbar},
@@ -27,6 +29,7 @@ enum ThemeManagerTab {
 
 pub struct ThemeManagerView {
     selected_tab: ThemeManagerTab,
+    transition_generation: u64,
     scroll_handle: ScrollHandle,
     grid_controller: VirtualGridScrollController,
 }
@@ -35,6 +38,7 @@ impl ThemeManagerView {
     fn new() -> Self {
         Self {
             selected_tab: ThemeManagerTab::Installed,
+            transition_generation: 0,
             scroll_handle: ScrollHandle::new(),
             grid_controller: VirtualGridScrollController::new(),
         }
@@ -48,6 +52,7 @@ impl ThemeManagerView {
         entity: Entity<Self>,
         theme: &Theme,
     ) -> impl IntoElement {
+        let theme = *theme;
         let selected = self.selected_tab == tab;
         div()
             .id(match tab {
@@ -70,19 +75,30 @@ impl ThemeManagerView {
             } else {
                 theme.switcher_text
             })
-            .hover(|this| {
-                if selected {
-                    this
-                } else {
-                    this.text_color(theme.switcher_text_hover)
-                }
-            })
             .cursor_pointer()
             .on_click(move |_, _, cx| {
                 entity.update(cx, |view, cx| {
-                    view.selected_tab = tab;
-                    cx.notify();
+                    if view.selected_tab != tab {
+                        view.selected_tab = tab;
+                        view.transition_generation = view.transition_generation.wrapping_add(1);
+                        cx.notify();
+                    }
                 });
+            })
+            .motion(format!(
+                "theme_manager_tab_{}",
+                match tab {
+                    ThemeManagerTab::Installed => "installed",
+                    ThemeManagerTab::Discover => "discover",
+                }
+            ))
+            .transition(snappy_interaction_transition())
+            .while_hovered(move |style| {
+                if selected {
+                    style
+                } else {
+                    style.text_color(theme.switcher_text_hover)
+                }
             })
             .child(icon.icon().size_4())
             .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label))
@@ -200,6 +216,16 @@ impl Render for ThemeManagerView {
                 )
                 .into_any_element(),
         };
+        let content = div()
+            .size_full()
+            .motion(ElementId::NamedInteger(
+                "theme_manager_content".into(),
+                self.transition_generation,
+            ))
+            .transition(page_transition())
+            .enter(|style| style.top(px(8.0)).opacity(0.0))
+            .base(|style| style.top(px(0.0)).opacity(1.0))
+            .child(content);
 
         div()
             .size_full()
@@ -208,6 +234,10 @@ impl Render for ThemeManagerView {
             .gap_4()
             .bg(theme.theme_manager_bg)
             .font_family("Space Grotesk")
+            .motion("theme_manager_window")
+            .transition(page_transition())
+            .enter(|style| style.top(px(12.0)).opacity(0.0))
+            .base(|style| style.top(px(0.0)).opacity(1.0))
             .px_6()
             .py_5()
             .child(tabs)
@@ -221,7 +251,9 @@ fn theme_card(
     theme: &Theme,
     entity: Entity<ThemeManagerView>,
 ) -> AnyElement {
+    let theme = *theme;
     let theme_id = available.metadata.id.clone();
+    let motion_id = format!("theme_manager_card_{theme_id}");
     let colors = available.theme.preview_colors();
     let active_border = if active {
         theme.theme_manager_card_border_active
@@ -242,14 +274,17 @@ fn theme_card(
                 .border_1()
                 .border_color(active_border)
                 .bg(theme.theme_manager_card_bg)
-                .hover(|this| {
-                    this.bg(theme.theme_manager_card_bg_hover)
-                        .border_color(theme.theme_manager_card_border_active)
-                })
                 .cursor_pointer()
                 .on_click(move |_, _, cx| {
                     activate_theme(&theme_id, cx);
                     entity.update(cx, |_, cx| cx.notify());
+                })
+                .motion(motion_id)
+                .transition(snappy_interaction_transition())
+                .while_hovered(move |style| {
+                    style
+                        .bg(theme.theme_manager_card_bg_hover)
+                        .border_color(theme.theme_manager_card_border_active)
                 })
                 .child(
                     div()
