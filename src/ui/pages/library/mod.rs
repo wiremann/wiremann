@@ -183,6 +183,35 @@ impl LibraryPage {
         });
     }
 
+    pub fn notify_theme_changed(&mut self, cx: &mut Context<Self>) {
+        self.sidebar.update(cx, |_, cx| cx.notify());
+        self.album.update(cx, |_, cx| cx.notify());
+        self.albums.update(cx, |section, cx| {
+            section.sort_menu.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        });
+        self.artist.update(cx, |_, cx| cx.notify());
+        self.artists.update(cx, |section, cx| {
+            section.sort_menu.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        });
+        self.playlist.update(cx, |_, cx| cx.notify());
+        self.playlists.update(cx, |section, cx| {
+            section.sort_menu.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        });
+        self.favorites.update(cx, |_, cx| cx.notify());
+        self.home.update(cx, |_, cx| cx.notify());
+        self.tracks.update(cx, |section, cx| {
+            section.sort_menu.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        });
+        self.plugins.update(cx, |_, cx| cx.notify());
+        self.settings.update(cx, |_, cx| cx.notify());
+        self.stats.update(cx, |_, cx| cx.notify());
+        cx.notify();
+    }
+
     pub fn new(cx: &mut App) -> Self {
         let settings = cx.global::<SettingsStore>().settings.clone();
         let remember_layout = cx

@@ -171,6 +171,22 @@ impl Render for ToastManager {
 }
 
 impl ToastManager {
+    pub fn notify_theme_changed(&mut self, cx: &mut Context<Self>) {
+        let scan_toasts: Vec<_> = self
+            .toasts
+            .read(cx)
+            .iter()
+            .filter_map(|toast| match &toast.kind {
+                ToastKind::ScanProgress(toast) => Some(toast.clone()),
+                ToastKind::Info(_) | ToastKind::Success(_) | ToastKind::Error(_) => None,
+            })
+            .collect();
+        for toast in scan_toasts {
+            toast.update(cx, |_, cx| cx.notify());
+        }
+        cx.notify();
+    }
+
     pub fn new(cx: &mut App) -> Self {
         let toasts: Entity<Vec<Toast>> = cx.new(|_| Vec::new());
 
