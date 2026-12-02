@@ -15,6 +15,16 @@ use crate::ui::{
     },
 };
 
+const BUNDLED_THEMES: &[&str] = &[
+    include_str!("../../assets/themes/catppuccin_latte.ron"),
+    include_str!("../../assets/themes/catppuccin_frappe.ron"),
+    include_str!("../../assets/themes/catppuccin_macchiato.ron"),
+    include_str!("../../assets/themes/catppuccin_mocha.ron"),
+    include_str!("../../assets/themes/dracula.ron"),
+    include_str!("../../assets/themes/nord.ron"),
+    include_str!("../../assets/themes/wiremann_light.ron"),
+];
+
 #[derive(Debug, Error)]
 pub enum ThemeManagerError {
     #[error("failed to load embedded default theme: {0}")]
@@ -85,6 +95,14 @@ impl ThemeManager {
 
         let mut themes = vec![AvailableTheme::from(builtin)];
         let mut ids = HashSet::from([BUILTIN_THEME_ID.to_string()]);
+        for source in BUNDLED_THEMES {
+            let theme = ThemeDefinition::parse(source)?.resolve()?;
+            if !ids.insert(theme.metadata.id.clone()) {
+                tracing::warn!(theme_id = %theme.metadata.id, "skipping duplicate bundled theme ID");
+                continue;
+            }
+            themes.push(AvailableTheme::from(theme));
+        }
         for path in paths {
             let loaded = load_theme_file(&path);
             match loaded {
@@ -176,9 +194,9 @@ mod tests {
         fs::write(directory.join("ignored.txt"), "not a theme").unwrap();
 
         let manager = ThemeManager::load(&directory).unwrap();
-        assert_eq!(manager.themes().len(), 2);
+        assert_eq!(manager.themes().len(), 9);
         assert_eq!(manager.themes()[0].metadata.id, BUILTIN_THEME_ID);
-        assert_eq!(manager.themes()[1].metadata.name, "Custom Theme");
+        assert_eq!(manager.get("custom").unwrap().metadata.name, "Custom Theme");
 
         fs::remove_dir_all(directory).unwrap();
     }
@@ -189,8 +207,19 @@ mod tests {
         let manager = ThemeManager::load(&directory).unwrap();
 
         assert!(directory.is_dir());
-        assert_eq!(manager.themes().len(), 1);
+        assert_eq!(manager.themes().len(), 8);
         assert_eq!(manager.default_theme().metadata.id, BUILTIN_THEME_ID);
+        for id in [
+            "catppuccin_latte",
+            "catppuccin_frappe",
+            "catppuccin_macchiato",
+            "catppuccin_mocha",
+            "dracula",
+            "nord",
+            "wiremann_light",
+        ] {
+            assert!(manager.get(id).is_some(), "missing bundled theme {id}");
+        }
 
         fs::remove_dir_all(directory).unwrap();
     }
