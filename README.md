@@ -273,6 +273,12 @@ Wiremann does make a few external requests:
 
 Artwork and lyrics are cached locally. No first-party telemetry or analytics implementation is present.
 
+## Storage
+
+Wiremann uses each platform's standard application directories through Rust's `directories` crate. Preferences, keyboard bindings and layout are stored in the configuration directory; the library database, playback session and installed themes are stored in the data directory; logs are stored in the state directory (or the platform's local data directory when no state directory is provided). Only regeneratable items such as artwork, lyrics and the scan index are kept in the cache directory.
+
+Clearing the cache therefore does not remove your library, settings, keybindings, playback state or themes.
+
 ## Contributing
 
 Found something broken? Have an idea? Feel free to open an issue or submit a pull request.

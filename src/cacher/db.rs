@@ -5,6 +5,7 @@ use crate::controller::state::{
 use crate::errors::CacherError;
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use std::collections::HashMap;
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -72,9 +73,16 @@ fn source_from_str(s: &str) -> PlaylistSource {
 }
 
 impl Db {
-    /// Opens (creating if necessary) the database at `cache_dir/wiremann.db`.
-    pub async fn connect(cache_dir: &Path) -> Result<Self, CacherError> {
-        let url = cache_dir.join("wiremann.db");
+    /// Opens the persistent database, importing the previous cache copy once.
+    pub async fn connect(data_dir: &Path, cache_dir: &Path) -> Result<Self, CacherError> {
+        let url = data_dir.join("wiremann.db");
+        let legacy_database = cache_dir.join("wiremann.db");
+        let copied_legacy_database = if !url.exists() && legacy_database.exists() {
+            Self::copy_database_from_cache(&legacy_database, &url).await?;
+            true
+        } else {
+            false
+        };
         let options = sqlx::sqlite::SqliteConnectOptions::new()
             .filename(&url)
             .create_if_missing(true)
@@ -87,28 +95,83 @@ impl Db {
         let db = Self { pool };
         db.init_schema().await?;
         db.migrate_from_legacy(cache_dir).await?;
+        if copied_legacy_database && let Err(error) = Self::remove_legacy_database(&legacy_database)
+        {
+            tracing::warn!(
+                path = %legacy_database.display(),
+                %error,
+                "failed to remove migrated database from cache"
+            );
+        }
         Ok(db)
     }
 
-    /// One-time import of the pre-SQLite bitcode caches. When the DB has no
-    /// tracks but the old `*.bin` files exist, decode them and populate the
-    /// tables, then remove the legacy files so a stale `scan_record.bin` no
-    /// longer suppresses a future scan.
+    async fn copy_database_from_cache(
+        source: &Path,
+        destination: &Path,
+    ) -> Result<(), CacherError> {
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(source)
+            .create_if_missing(false)
+            .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+            .foreign_keys(true);
+        let pool = SqlitePool::connect_with(options).await?;
+
+        let checkpoint = sqlx::query("PRAGMA wal_checkpoint(FULL)")
+            .fetch_one(&pool)
+            .await?;
+        if checkpoint.get::<i64, _>(0) != 0 {
+            pool.close().await;
+            return Err(std::io::Error::other(
+                "could not checkpoint the previous application database",
+            )
+            .into());
+        }
+        pool.close().await;
+
+        let source_wal = source.with_extension("db-wal");
+        let destination_wal = destination.with_extension("db-wal");
+        let copy_result = fs::copy(source, destination).and_then(|_| {
+            if source_wal.exists() {
+                fs::copy(&source_wal, &destination_wal)?;
+            }
+            Ok(())
+        });
+        if let Err(error) = copy_result {
+            let _ = fs::remove_file(destination);
+            let _ = fs::remove_file(destination_wal);
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
+    fn remove_legacy_database(path: &Path) -> std::io::Result<()> {
+        for path in [
+            path.to_path_buf(),
+            path.with_extension("db-wal"),
+            path.with_extension("db-shm"),
+        ] {
+            match fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Imports pre-SQLite bitcode files into empty tables so a partial migration
+    /// can resume without overwriting data already stored in SQLite.
     async fn migrate_from_legacy(&self, cache_dir: &Path) -> Result<(), CacherError> {
         let track_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tracks")
             .fetch_one(&self.pool)
             .await?;
 
-        if track_count > 0 {
-            return Ok(());
-        }
-
         let library_bin = cache_dir.join("library.bin");
-        if !library_bin.exists() {
-            return Ok(());
-        }
-
-        if let Some(library) = crate::cacher::legacy::read_legacy_library(cache_dir) {
+        if track_count == 0
+            && let Some(library) = crate::cacher::legacy::read_legacy_library(cache_dir)
+        {
             tracing::info!(
                 tracks = library.tracks.len(),
                 "migrating legacy library into SQLite"
@@ -117,17 +180,32 @@ impl Db {
             std::fs::remove_file(&library_bin).ok();
         }
 
-        if let Some(queue) = crate::cacher::legacy::read_legacy_queue(cache_dir) {
+        let queue_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM queue_tracks")
+            .fetch_one(&self.pool)
+            .await?;
+        if queue_count == 0
+            && let Some(queue) = crate::cacher::legacy::read_legacy_queue(cache_dir)
+        {
             self.write_queue(&queue).await?;
             std::fs::remove_file(cache_dir.join("queue.bin")).ok();
         }
 
-        if let Some(favorites) = crate::cacher::legacy::read_legacy_favorites(cache_dir) {
+        let favorites_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM favorites")
+            .fetch_one(&self.pool)
+            .await?;
+        if favorites_count == 0
+            && let Some(favorites) = crate::cacher::legacy::read_legacy_favorites(cache_dir)
+        {
             self.write_favorites(&favorites).await?;
             std::fs::remove_file(cache_dir.join("favorites.bin")).ok();
         }
 
-        if let Some(metrics) = crate::cacher::legacy::read_legacy_metrics(cache_dir) {
+        let metrics_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM track_metrics")
+            .fetch_one(&self.pool)
+            .await?;
+        if metrics_count == 0
+            && let Some(metrics) = crate::cacher::legacy::read_legacy_metrics(cache_dir)
+        {
             self.write_metrics(&metrics).await?;
             std::fs::remove_file(cache_dir.join("metrics.bin")).ok();
         }
@@ -753,9 +831,9 @@ impl Db {
     /// from SQLite plus the playback session from its RON file.
     pub async fn load_app_state(
         &self,
-        cache_dir: &Path,
+        data_dir: &Path,
     ) -> Result<crate::controller::state::AppState, CacherError> {
-        let playback = crate::cacher::io::read_playback_state_from_disk(cache_dir)?;
+        let playback = crate::cacher::io::read_playback_state_from_disk(data_dir)?;
         let library = self.load_library().await?;
         let queue = self.load_queue().await?;
         let favorites = self.load_favorites().await?;
