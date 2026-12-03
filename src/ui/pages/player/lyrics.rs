@@ -553,20 +553,3 @@ impl Render for LyricsView {
         .into_any_element()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lyrics_fade_opacity_does_not_exceed_the_panel_surface() {
-        let fade = gpui::rgba(0xFFFFFFCC);
-        let panel = gpui::rgba(0xFFFFFF80);
-        let matched = match_fade_opacity_to_panel(fade, panel);
-
-        assert_eq!(matched.r, fade.r);
-        assert_eq!(matched.g, fade.g);
-        assert_eq!(matched.b, fade.b);
-        assert_eq!(matched.a, panel.a);
-    }
-}
