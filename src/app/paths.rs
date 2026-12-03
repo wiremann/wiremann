@@ -11,6 +11,7 @@ pub struct AppPaths {
     pub cache: PathBuf,
     pub config: PathBuf,
     pub data: PathBuf,
+    pub state: PathBuf,
 }
 
 impl Global for AppPaths {}
@@ -47,18 +48,25 @@ pub fn get_app_paths() -> AppPaths {
     let cache = project_dir.cache_dir().to_path_buf();
     let config = project_dir.config_dir().to_path_buf();
     let data = project_dir.data_dir().to_path_buf();
+    let state = project_dir
+        .state_dir()
+        .unwrap_or_else(|| project_dir.data_local_dir())
+        .to_path_buf();
 
     AppPaths {
         cache,
         config,
         data,
+        state,
     }
 }
 
 pub fn ensure_app_paths(app_paths: &AppPaths) {
     fs::create_dir_all(app_paths.cache.as_path()).expect("failed to create cache directory");
 
-    fs::create_dir_all(app_paths.config.as_path()).expect("failed to create cache directory");
+    fs::create_dir_all(app_paths.config.as_path()).expect("failed to create config directory");
 
-    fs::create_dir_all(app_paths.data.as_path()).expect("failed to create cache directory");
+    fs::create_dir_all(app_paths.data.as_path()).expect("failed to create data directory");
+
+    fs::create_dir_all(app_paths.state.as_path()).expect("failed to create state directory");
 }
