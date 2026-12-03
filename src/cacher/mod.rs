@@ -206,9 +206,16 @@ impl Cacher {
                 }
             };
 
+            if let Err(e) =
+                io::migrate_playback_state(&cacher.app_paths.cache, &cacher.app_paths.data)
+            {
+                error!(error = ?e, "failed to migrate playback state from cache");
+                return;
+            }
+
             // Initial load: send AppState to controller immediately so it can
             // apply persisted state before we process any queued writes.
-            match rt.block_on(db.load_app_state(&cacher.app_paths.cache)) {
+            match rt.block_on(db.load_app_state(&cacher.app_paths.data)) {
                 Ok(state) => {
                     let _ = cacher.tx.send(CacherEvent::AppState(Box::new(state)));
                 }
@@ -282,14 +289,14 @@ impl Cacher {
                     CacheJob::ClearMetrics => rt.block_on(db.clear_metrics()).map_err(Into::into),
                     CacheJob::WritePlaybackState(state) => {
                         info!(action = "app_state_worker::WritePlaybackState", current = ?state.current, index = state.current_index, "processing WritePlaybackState");
-                        io::write_playback_state_to_disk(&cacher.app_paths.cache, &state)
+                        io::write_playback_state_to_disk(&cacher.app_paths.data, &state)
                     }
                     CacheJob::LoadAppState => {
                         info!(
                             action = "app_state_worker::LoadAppState",
                             "processing LoadAppState"
                         );
-                        let state = rt.block_on(db.load_app_state(&cacher.app_paths.cache));
+                        let state = rt.block_on(db.load_app_state(&cacher.app_paths.data));
                         match state {
                             Ok(state) => {
                                 let _ = cacher.tx.send(CacherEvent::AppState(Box::new(state)));

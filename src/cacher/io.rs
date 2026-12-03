@@ -35,15 +35,52 @@ pub enum CacheJob {
     LoadPlaylistThumbnail(ImageId),
 }
 
-/// Writes the small playback session (current track, position, volume, ...) to
-/// a RON file. The sizeable, growing state (library, queue, favorites,
+/// Copies the playback session out of the old cache location before it is read
+/// from persistent storage.
+pub fn migrate_playback_state(cache_dir: &Path, data_dir: &Path) -> Result<(), CacherError> {
+    let legacy_path = cache_dir.join("session.ron");
+    let data_path = data_dir.join("session.ron");
+    if !legacy_path.exists() {
+        return Ok(());
+    }
+
+    if !data_path.exists() {
+        let contents = fs::read_to_string(&legacy_path)?;
+        let _: CachedPlaybackState = ron::de::from_str(&contents)?;
+        fs::create_dir_all(data_dir)?;
+
+        let temporary_path = data_path.with_extension("ron.tmp");
+        {
+            let mut file = fs::File::create(&temporary_path)?;
+            file.write_all(contents.as_bytes())?;
+            file.sync_all()?;
+        }
+        fs::rename(temporary_path, &data_path)?;
+    }
+
+    let contents = fs::read_to_string(&data_path)?;
+    let _: CachedPlaybackState = ron::de::from_str(&contents)?;
+    if let Err(error) = fs::remove_file(&legacy_path) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!(
+                path = %legacy_path.display(),
+                %error,
+                "failed to remove migrated playback session from cache"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Writes the playback session (current track, position, volume, ...) to
+/// persistent storage. The sizeable, growing state (library, queue, favorites,
 /// metrics) lives in the SQLite database instead.
 pub fn write_playback_state_to_disk(
-    cache_dir: &Path,
+    data_dir: &Path,
     state: &PlaybackState,
 ) -> Result<(), CacherError> {
-    let tmp_path = cache_dir.join("session.tmp");
-    let final_path = cache_dir.join("session.ron");
+    let tmp_path = data_dir.join("session.tmp");
+    let final_path = data_dir.join("session.ron");
 
     let payload = CachedPlaybackState::from(state);
 
@@ -64,8 +101,8 @@ pub fn write_playback_state_to_disk(
     Ok(())
 }
 
-pub fn read_playback_state_from_disk(cache_dir: &Path) -> Result<PlaybackState, CacherError> {
-    let path = cache_dir.join("session.ron");
+pub fn read_playback_state_from_disk(data_dir: &Path) -> Result<PlaybackState, CacherError> {
+    let path = data_dir.join("session.ron");
 
     if !path.exists() {
         return Ok(PlaybackState::default());
