@@ -113,6 +113,7 @@ impl Db {
         let options = sqlx::sqlite::SqliteConnectOptions::new()
             .filename(source)
             .create_if_missing(false)
+            .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
             .foreign_keys(true);
         let pool = SqlitePool::connect_with(options).await?;
 
@@ -126,21 +127,19 @@ impl Db {
             )
             .into());
         }
-
-        let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode=DELETE")
-            .fetch_one(&pool)
-            .await?;
-        if !journal_mode.eq_ignore_ascii_case("delete") {
-            pool.close().await;
-            return Err(std::io::Error::other(
-                "could not safely prepare the previous application database for migration",
-            )
-            .into());
-        }
         pool.close().await;
 
-        if let Err(error) = fs::copy(source, destination) {
+        let source_wal = source.with_extension("db-wal");
+        let destination_wal = destination.with_extension("db-wal");
+        let copy_result = fs::copy(source, destination).and_then(|_| {
+            if source_wal.exists() {
+                fs::copy(&source_wal, &destination_wal)?;
+            }
+            Ok(())
+        });
+        if let Err(error) = copy_result {
             let _ = fs::remove_file(destination);
+            let _ = fs::remove_file(destination_wal);
             return Err(error.into());
         }
         Ok(())
@@ -158,28 +157,21 @@ impl Db {
                 Err(error) => return Err(error),
             }
         }
+
         Ok(())
     }
 
-    /// One-time import of the pre-SQLite bitcode caches. When the DB has no
-    /// tracks but the old `*.bin` files exist, decode them and populate the
-    /// tables, then remove the legacy files so a stale `scan_record.bin` no
-    /// longer suppresses a future scan.
+    /// Imports pre-SQLite bitcode files into empty tables so a partial migration
+    /// can resume without overwriting data already stored in SQLite.
     async fn migrate_from_legacy(&self, cache_dir: &Path) -> Result<(), CacherError> {
         let track_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tracks")
             .fetch_one(&self.pool)
             .await?;
 
-        if track_count > 0 {
-            return Ok(());
-        }
-
         let library_bin = cache_dir.join("library.bin");
-        if !library_bin.exists() {
-            return Ok(());
-        }
-
-        if let Some(library) = crate::cacher::legacy::read_legacy_library(cache_dir) {
+        if track_count == 0
+            && let Some(library) = crate::cacher::legacy::read_legacy_library(cache_dir)
+        {
             tracing::info!(
                 tracks = library.tracks.len(),
                 "migrating legacy library into SQLite"
@@ -188,17 +180,32 @@ impl Db {
             std::fs::remove_file(&library_bin).ok();
         }
 
-        if let Some(queue) = crate::cacher::legacy::read_legacy_queue(cache_dir) {
+        let queue_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM queue_tracks")
+            .fetch_one(&self.pool)
+            .await?;
+        if queue_count == 0
+            && let Some(queue) = crate::cacher::legacy::read_legacy_queue(cache_dir)
+        {
             self.write_queue(&queue).await?;
             std::fs::remove_file(cache_dir.join("queue.bin")).ok();
         }
 
-        if let Some(favorites) = crate::cacher::legacy::read_legacy_favorites(cache_dir) {
+        let favorites_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM favorites")
+            .fetch_one(&self.pool)
+            .await?;
+        if favorites_count == 0
+            && let Some(favorites) = crate::cacher::legacy::read_legacy_favorites(cache_dir)
+        {
             self.write_favorites(&favorites).await?;
             std::fs::remove_file(cache_dir.join("favorites.bin")).ok();
         }
 
-        if let Some(metrics) = crate::cacher::legacy::read_legacy_metrics(cache_dir) {
+        let metrics_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM track_metrics")
+            .fetch_one(&self.pool)
+            .await?;
+        if metrics_count == 0
+            && let Some(metrics) = crate::cacher::legacy::read_legacy_metrics(cache_dir)
+        {
             self.write_metrics(&metrics).await?;
             std::fs::remove_file(cache_dir.join("metrics.bin")).ok();
         }
@@ -824,9 +831,9 @@ impl Db {
     /// from SQLite plus the playback session from its RON file.
     pub async fn load_app_state(
         &self,
-        cache_dir: &Path,
+        data_dir: &Path,
     ) -> Result<crate::controller::state::AppState, CacherError> {
-        let playback = crate::cacher::io::read_playback_state_from_disk(cache_dir)?;
+        let playback = crate::cacher::io::read_playback_state_from_disk(data_dir)?;
         let library = self.load_library().await?;
         let queue = self.load_queue().await?;
         let favorites = self.load_favorites().await?;
@@ -844,5 +851,50 @@ impl Db {
             pending_playback_write: None,
             last_playback_write: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn migrates_cache_database_to_persistent_data_directory() {
+        let root = std::env::temp_dir().join(format!("wiremann-db-{}", uuid::Uuid::new_v4()));
+        let cache_dir = root.join("cache");
+        let data_dir = root.join("data");
+        let unused_cache_dir = root.join("unused-cache");
+        fs::create_dir_all(&cache_dir).unwrap();
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::create_dir_all(&unused_cache_dir).unwrap();
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let old_db = Db::connect(&cache_dir, &unused_cache_dir).await.unwrap();
+            sqlx::query(
+                "INSERT INTO tracks (id, title, album, duration_ms, image_id) \
+                 VALUES ('persisted-track', 'Persisted track', '0', 0, NULL)",
+            )
+            .execute(&old_db.pool)
+            .await
+            .unwrap();
+            old_db.pool.close().await;
+
+            let new_db = Db::connect(&data_dir, &cache_dir).await.unwrap();
+            let track_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tracks")
+                .fetch_one(&new_db.pool)
+                .await
+                .unwrap();
+            assert_eq!(track_count, 1);
+            new_db.pool.close().await;
+        });
+
+        assert!(!cache_dir.join("wiremann.db").exists());
+        assert!(data_dir.join("wiremann.db").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 }
