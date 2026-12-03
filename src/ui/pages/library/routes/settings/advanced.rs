@@ -57,7 +57,7 @@ pub(super) fn render(
                     theme,
                     |_, _, cx| {
                         let paths = cx.global::<AppPaths>();
-                        if let Err(error) = open_folder(&paths.cache.join("logs")) {
+                        if let Err(error) = open_folder(&paths.state.join("logs")) {
                             tracing::error!(%error, "failed to open application logs folder");
                         }
                     },

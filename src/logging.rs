@@ -10,7 +10,7 @@ pub fn init(app_paths: &AppPaths) -> Result<WorkerGuard> {
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
 
     let file_appender =
-        tracing_appender::rolling::daily(app_paths.cache.join("logs"), "wiremann.log");
+        tracing_appender::rolling::daily(app_paths.state.join("logs"), "wiremann.log");
 
     let (file_writer, guard) = tracing_appender::non_blocking(file_appender);
 
