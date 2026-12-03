@@ -5,6 +5,7 @@ use crate::controller::state::{
 use crate::errors::CacherError;
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use std::collections::HashMap;
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -72,9 +73,16 @@ fn source_from_str(s: &str) -> PlaylistSource {
 }
 
 impl Db {
-    /// Opens (creating if necessary) the database at `cache_dir/wiremann.db`.
-    pub async fn connect(cache_dir: &Path) -> Result<Self, CacherError> {
-        let url = cache_dir.join("wiremann.db");
+    /// Opens the persistent database, importing the previous cache copy once.
+    pub async fn connect(data_dir: &Path, cache_dir: &Path) -> Result<Self, CacherError> {
+        let url = data_dir.join("wiremann.db");
+        let legacy_database = cache_dir.join("wiremann.db");
+        let copied_legacy_database = if !url.exists() && legacy_database.exists() {
+            Self::copy_database_from_cache(&legacy_database, &url).await?;
+            true
+        } else {
+            false
+        };
         let options = sqlx::sqlite::SqliteConnectOptions::new()
             .filename(&url)
             .create_if_missing(true)
@@ -87,7 +95,70 @@ impl Db {
         let db = Self { pool };
         db.init_schema().await?;
         db.migrate_from_legacy(cache_dir).await?;
+        if copied_legacy_database && let Err(error) = Self::remove_legacy_database(&legacy_database)
+        {
+            tracing::warn!(
+                path = %legacy_database.display(),
+                %error,
+                "failed to remove migrated database from cache"
+            );
+        }
         Ok(db)
+    }
+
+    async fn copy_database_from_cache(
+        source: &Path,
+        destination: &Path,
+    ) -> Result<(), CacherError> {
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(source)
+            .create_if_missing(false)
+            .foreign_keys(true);
+        let pool = SqlitePool::connect_with(options).await?;
+
+        let checkpoint = sqlx::query("PRAGMA wal_checkpoint(FULL)")
+            .fetch_one(&pool)
+            .await?;
+        if checkpoint.get::<i64, _>(0) != 0 {
+            pool.close().await;
+            return Err(std::io::Error::other(
+                "could not checkpoint the previous application database",
+            )
+            .into());
+        }
+
+        let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode=DELETE")
+            .fetch_one(&pool)
+            .await?;
+        if !journal_mode.eq_ignore_ascii_case("delete") {
+            pool.close().await;
+            return Err(std::io::Error::other(
+                "could not safely prepare the previous application database for migration",
+            )
+            .into());
+        }
+        pool.close().await;
+
+        if let Err(error) = fs::copy(source, destination) {
+            let _ = fs::remove_file(destination);
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
+    fn remove_legacy_database(path: &Path) -> std::io::Result<()> {
+        for path in [
+            path.to_path_buf(),
+            path.with_extension("db-wal"),
+            path.with_extension("db-shm"),
+        ] {
+            match fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 
     /// One-time import of the pre-SQLite bitcode caches. When the DB has no

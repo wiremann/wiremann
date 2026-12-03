@@ -197,7 +197,8 @@ impl Cacher {
                 }
             };
 
-            let db = match rt.block_on(Db::connect(&cacher.app_paths.cache)) {
+            let db = match rt.block_on(Db::connect(&cacher.app_paths.data, &cacher.app_paths.cache))
+            {
                 Ok(db) => db,
                 Err(e) => {
                     error!(error = ?e, "failed to open database");
