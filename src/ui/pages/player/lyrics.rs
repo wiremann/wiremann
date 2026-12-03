@@ -25,6 +25,13 @@ fn transparent_color(color: Rgba) -> Rgba {
     Rgba { a: 0.0, ..color }
 }
 
+fn match_fade_opacity_to_panel(fade: Rgba, panel: Rgba) -> Rgba {
+    Rgba {
+        a: fade.a.min(panel.a),
+        ..fade
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub struct LyricsStateInner {
     pub status: LyricsStatus,
@@ -505,7 +512,9 @@ impl Render for LyricsView {
             .h_full()
             .min_h_0()
             .child(list)
-            .child(
+            .child({
+                let fade =
+                    match_fade_opacity_to_panel(theme.lyrics_fade_top, theme.player_panel_bg);
                 div()
                     .absolute()
                     .top_0()
@@ -514,11 +523,13 @@ impl Render for LyricsView {
                     .h(relative(0.32))
                     .bg(linear_gradient(
                         180.,
-                        gradient_color_stop(theme.lyrics_fade_top, 0.0),
-                        gradient_color_stop(transparent_color(theme.lyrics_fade_top), 1.0),
-                    )),
-            )
-            .child(
+                        gradient_color_stop(fade, 0.0),
+                        gradient_color_stop(transparent_color(fade), 1.0),
+                    ))
+            })
+            .child({
+                let fade =
+                    match_fade_opacity_to_panel(theme.lyrics_fade_bottom, theme.player_panel_bg);
                 div()
                     .absolute()
                     .bottom_0()
@@ -527,10 +538,10 @@ impl Render for LyricsView {
                     .h(relative(0.32))
                     .bg(linear_gradient(
                         0.,
-                        gradient_color_stop(theme.lyrics_fade_bottom, 0.0),
-                        gradient_color_stop(transparent_color(theme.lyrics_fade_bottom), 1.0),
-                    )),
-            );
+                        gradient_color_stop(fade, 0.0),
+                        gradient_color_stop(transparent_color(fade), 1.0),
+                    ))
+            });
 
         observe_bounds("lyrics_panel_bounds", root, move |bounds, _, cx| {
             entity.update(cx, |this, cx| {
@@ -540,5 +551,22 @@ impl Render for LyricsView {
             });
         })
         .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lyrics_fade_opacity_does_not_exceed_the_panel_surface() {
+        let fade = gpui::rgba(0xFFFFFFCC);
+        let panel = gpui::rgba(0xFFFFFF80);
+        let matched = match_fade_opacity_to_panel(fade, panel);
+
+        assert_eq!(matched.r, fade.r);
+        assert_eq!(matched.g, fade.g);
+        assert_eq!(matched.b, fade.b);
+        assert_eq!(matched.a, panel.a);
     }
 }

@@ -236,4 +236,24 @@ mod tests {
 
         fs::remove_dir_all(directory).unwrap();
     }
+
+    #[test]
+    fn light_themes_keep_player_surfaces_bright() {
+        let directory = temporary_directory();
+        let manager = ThemeManager::load(&directory).unwrap();
+
+        for id in ["wiremann_light", "catppuccin_latte"] {
+            let theme = &manager.get(id).unwrap().theme;
+            assert!(
+                theme.player_bg.a >= 0.94,
+                "{id} player background is too transparent"
+            );
+            assert!(
+                theme.player_panel_bg.a >= 0.94,
+                "{id} player panel background is too transparent"
+            );
+        }
+
+        fs::remove_dir_all(directory).unwrap();
+    }
 }
