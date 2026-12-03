@@ -67,7 +67,8 @@ impl Sidebar {
     ) -> impl IntoElement {
         let active = current == section;
         let hover_text_color = theme.library_sidebar_item_text_hover;
-        let active_icon_color = theme.library_sidebar_bg;
+        let hover_bg = theme.library_sidebar_item_bg_hover;
+        let active_icon_color = theme.library_sidebar_item_icon_active;
         let highlight = div()
             .absolute()
             .size(px(44.0))
@@ -128,7 +129,7 @@ impl Sidebar {
             })
             .motion(format!("sidebar_item_{text}"))
             .transition(snappy_interaction_transition())
-            .while_hovered(move |style| style.text_color(hover_text_color))
+            .while_hovered(move |style| style.text_color(hover_text_color).bg(hover_bg))
             .child(
                 div()
                     .w_full()

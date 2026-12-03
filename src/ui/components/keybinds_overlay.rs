@@ -1,7 +1,7 @@
 use gpui::{
     App, AppContext, Context, ElementId, Entity, FontWeight, Global, InteractiveElement,
     IntoElement, ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled, Window,
-    div, px, rgb, rgba,
+    div, px,
 };
 
 use crate::settings::{KeyboardBindingsStore, SettingsStore};
@@ -120,7 +120,7 @@ impl Render for KeybindsOverlay {
             .size_full()
             .top_0()
             .left_0()
-            .bg(rgba(0x000000B3))
+            .bg(theme.keyboard_shortcuts_overlay_bg)
             .flex()
             .items_center()
             .justify_center()
@@ -150,7 +150,7 @@ impl Render for KeybindsOverlay {
             .child(
                 div()
                     .id("keybinds_overlay_modal")
-                    .bg(rgb(0x1A1A1A))
+                    .bg(theme.keyboard_shortcuts_dialog_bg)
                     .border_1()
                     .border_color(theme.border)
                     .rounded_xl()
@@ -172,7 +172,7 @@ impl Render for KeybindsOverlay {
                             .id("keybinds_header")
                             .text_xl()
                             .font_weight(FontWeight::BOLD)
-                            .text_color(theme.library_text)
+                            .text_color(theme.keyboard_shortcuts_text)
                             .child("Keyboard Shortcuts"),
                     )
                     .child(
@@ -201,7 +201,7 @@ impl Render for KeybindsOverlay {
                                     .child(
                                         div()
                                             .text_sm()
-                                            .text_color(theme.library_text)
+                                            .text_color(theme.keyboard_shortcuts_text)
                                             .child(action),
                                     )
                                     .child(
@@ -209,10 +209,10 @@ impl Render for KeybindsOverlay {
                                             .px_3()
                                             .py_1()
                                             .rounded_md()
-                                            .bg(rgba(0xFFFFFF14))
+                                            .bg(theme.keyboard_shortcuts_key_bg)
                                             .text_sm()
                                             .font_family("JetBrains Mono")
-                                            .text_color(theme.library_text)
+                                            .text_color(theme.keyboard_shortcuts_text)
                                             .child(key),
                                     )
                             })),
@@ -229,7 +229,7 @@ impl Render for KeybindsOverlay {
                             .id("keybinds_close_hint")
                             .flex_shrink_0()
                             .text_sm()
-                            .text_color(theme.library_text)
+                            .text_color(theme.keyboard_shortcuts_text)
                             .child("Click anywhere outside to close"),
                     ),
             )

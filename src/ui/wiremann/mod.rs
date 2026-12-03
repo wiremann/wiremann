@@ -64,6 +64,26 @@ impl Wiremann {
             cx.notify();
         })
         .detach();
+        cx.observe_global::<Theme>(|this, cx| {
+            let _ = this.titlebar.update(cx, |_, cx| cx.notify());
+            let _ = this.player_page.update(cx, |page, cx| {
+                page.queue.update(cx, |_, cx| cx.notify());
+                page.lyrics.update(cx, |_, cx| cx.notify());
+                page.controlbar.update(cx, |_, cx| cx.notify());
+                cx.notify();
+            });
+            let _ = this
+                .library_page
+                .update(cx, |page, cx| page.notify_theme_changed(cx));
+            let _ = this.dock.update(cx, |_, cx| cx.notify());
+            let _ = this
+                .toast_manager
+                .update(cx, |manager, cx| manager.notify_theme_changed(cx));
+            let _ = this.keybinds_overlay.update(cx, |_, cx| cx.notify());
+            let _ = this.popout_player.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        })
+        .detach();
         let startup_destination = cx
             .global::<SettingsStore>()
             .settings
@@ -123,7 +143,6 @@ impl Wiremann {
         )
         .detach();
 
-        cx.set_global(Theme::default());
         cx.set_global(DominantColors::default());
         cx.set_global(match startup_destination {
             StartupDestination::Player => Page::Player,

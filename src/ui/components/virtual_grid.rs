@@ -43,6 +43,7 @@ pub struct VirtualGrid {
     min_card_width: Pixels,
     footer_height: Pixels,
     cell_padding: Pixels,
+    fixed_row_height: Option<Pixels>,
     scroll_past: Pixels,
     content_height: Pixels,
     scroll_state: Rc<RefCell<VirtualGridScrollState>>,
@@ -98,6 +99,7 @@ where
         min_card_width,
         footer_height,
         cell_padding: vertical_padding,
+        fixed_row_height: None,
         scroll_past: px(0.0),
         content_height: px(0.0),
         scroll_state: controller.state.clone(),
@@ -109,6 +111,11 @@ where
 impl VirtualGrid {
     pub fn scroll_past(mut self, height: Pixels) -> Self {
         self.scroll_past = height;
+        self
+    }
+
+    pub fn fixed_row_height(mut self, height: Pixels) -> Self {
+        self.fixed_row_height = Some(height);
         self
     }
 }
@@ -181,8 +188,10 @@ impl Element for VirtualGrid {
         }
 
         let cell_width_px = available_width_px / (cols as f32);
-        let row_height_px = cell_width_px + footer_height_px + (cell_padding_px * 2.0);
-        let row_height = px(row_height_px);
+        let row_height = self
+            .fixed_row_height
+            .unwrap_or_else(|| px(cell_width_px + footer_height_px + (cell_padding_px * 2.0)));
+        let row_height_px: f32 = row_height.into();
 
         let rows = self.item_count.div_ceil(cols);
 

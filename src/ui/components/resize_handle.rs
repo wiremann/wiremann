@@ -123,6 +123,7 @@ impl RenderOnce for ResizeHandle {
         let state_for_mouse_up = self.state.clone();
         let state_for_mouse_up_out = self.state.clone();
         let theme = cx.global::<Theme>();
+        let hover_bg = theme.resize_handle_bg_hover;
 
         div()
             .id(("resize_handle", entity_id))
@@ -139,7 +140,7 @@ impl RenderOnce for ResizeHandle {
                     .id("resize_handle_inner")
                     .w(px(1.0))
                     .h_full()
-                    .bg(theme.resize_handle),
+                    .bg(theme.resize_handle_indicator),
             )
             .opacity(0.55)
             .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
@@ -182,6 +183,6 @@ impl RenderOnce for ResizeHandle {
             })
             .motion(("resize_handle", entity_id))
             .transition(page_transition())
-            .while_hovered(|style| style.bg(rgba(0xFFFFFF10)).opacity(1.0))
+            .while_hovered(move |style| style.bg(hover_bg).opacity(1.0))
     }
 }

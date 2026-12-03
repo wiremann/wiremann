@@ -37,9 +37,9 @@ pub fn toggle(
                 .size(px(16.0))
                 .rounded_full()
                 .bg(if value {
-                    theme.app_bg
+                    theme.settings_toggle_thumb_active_bg
                 } else {
-                    theme.settings_muted
+                    theme.settings_toggle_thumb_inactive_bg
                 })
                 .motion(format!("toggle_thumb_{id}"))
                 .transition(snappy_interaction_transition()),

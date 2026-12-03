@@ -1,7 +1,7 @@
 use gpui::{
     AnyElement, App, Bounds, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
-    px, relative, rems,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder, px, relative, rems,
 };
 use wgpui_motion::prelude::MotionExt;
 
@@ -14,6 +14,23 @@ use crate::ui::{
 };
 
 use super::SettingsSection;
+
+fn dropdown_colors(theme: &Theme) -> dropdown::DropdownColors {
+    dropdown::DropdownColors {
+        control_background: theme.settings_dropdown_control_bg,
+        control_border: theme.settings_border,
+        control_text: theme.settings_text,
+        control_hover_background: theme.settings_control_bg_hover,
+        control_icon: theme.settings_muted,
+        menu_background: theme.settings_dropdown_menu_bg,
+        menu_border: theme.settings_border,
+        item_text: theme.settings_text,
+        selected_item_background: theme.settings_dropdown_item_bg_selected,
+        selected_item_text: theme.settings_text,
+        item_hover_background: theme.settings_dropdown_item_bg_hover,
+        item_hover_text: theme.settings_dropdown_item_text_hover,
+    }
+}
 
 pub(super) fn page_header(
     title: &'static str,
@@ -76,7 +93,7 @@ pub(super) fn group(
 pub(super) fn setting_row(
     id: &'static str,
     title: &'static str,
-    description: &'static str,
+    description: impl Into<SharedString>,
     control: impl IntoElement,
     theme: &Theme,
 ) -> impl IntoElement {
@@ -109,7 +126,7 @@ pub(super) fn setting_row(
                                 .pt_1()
                                 .text_xs()
                                 .text_color(theme.settings_muted)
-                                .child(description),
+                                .child(description.into()),
                         ),
                 )
                 .child(
@@ -166,7 +183,7 @@ pub(super) fn dropdown_row(
     let settings_for_bounds = settings.clone();
     let control = div().w_full().max_w(px(168.0)).child(observe_bounds(
         format!("settings_dropdown_anchor_{id}"),
-        dropdown::button(id, value, theme, move |_, _, cx| {
+        dropdown::button(id, value, dropdown_colors(theme), move |_, _, cx| {
             state_for_toggle.update(cx, |state, cx| {
                 state.open_dropdown = if state.open_dropdown == Some(id) {
                     None
@@ -206,10 +223,10 @@ pub(super) fn dropdown_menu(
         selected,
         anchor,
         page,
-        theme,
+        dropdown_colors(theme),
         move |index, _, cx| {
             state.update(cx, |state, cx| {
-                state.set_dropdown_value(id, index);
+                state.set_dropdown_value(id, index, cx);
                 state.open_dropdown = None;
                 state.persist_preferences(cx);
                 cx.notify();
@@ -271,7 +288,7 @@ pub(super) fn action_row_with_click(
         })
         .bg(theme.settings_control_bg)
         .cursor_pointer()
-        .hover(|style| style.bg(theme.settings_control_hover))
+        .hover(|style| style.bg(theme.settings_control_bg_hover))
         .on_click(on_click)
         .motion(format!("settings_action_motion_{id}"))
         .transition(snappy_interaction_transition())
@@ -467,7 +484,7 @@ pub(super) fn shortcut_row(
                                             theme.settings_text
                                         })
                                         .cursor_pointer()
-                                        .hover(|style| style.bg(theme.settings_control_hover))
+                                        .hover(|style| style.bg(theme.settings_control_bg_hover))
                                         .on_click(move |_, window, cx| {
                                             recording_focus.focus(window, cx);
                                             settings.update(cx, |settings, cx| {
@@ -491,7 +508,7 @@ pub(super) fn shortcut_row(
                                                     .rounded_sm()
                                                     .border_1()
                                                     .border_color(theme.settings_border)
-                                                    .bg(theme.settings_control_hover)
+                                                    .bg(theme.settings_control_bg_hover)
                                                     .text_color(if recording {
                                                         theme.settings_accent
                                                     } else {

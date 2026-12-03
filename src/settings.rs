@@ -107,6 +107,7 @@ pub enum StartupDestination {
 #[serde(default)]
 pub struct AppearanceSettings {
     pub theme: ThemePreference,
+    pub theme_id: String,
     pub use_album_art_colors: bool,
     pub text_size_percent: u16,
     pub reduce_motion: bool,
@@ -116,6 +117,7 @@ impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             theme: ThemePreference::Dark,
+            theme_id: "wiremann_dark".to_string(),
             use_album_art_colors: false,
             text_size_percent: 100,
             reduce_motion: false,

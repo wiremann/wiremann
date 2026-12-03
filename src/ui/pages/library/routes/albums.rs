@@ -91,6 +91,8 @@ impl AlbumsSection {
                                 .border_color(theme.border),
 
                             None => img("icons/placeholder.svg")
+                                .bg(theme.image_placeholder_bg)
+                                .text_color(theme.image_placeholder_icon)
                                 .size_full()
                                 .object_fit(ObjectFit::Contain)
                                 .rounded_xl()
@@ -99,6 +101,7 @@ impl AlbumsSection {
                         },
                         loading,
                         format!("album-loader-{}", album.id.0),
+                        &theme,
                     )
                     .w_full()
                     .aspect_square(),

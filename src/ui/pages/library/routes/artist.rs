@@ -93,7 +93,7 @@ impl ArtistViewSection {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(theme.library_artist_section_table_slno)
+                        .text_color(theme.library_artist_section_table_serial_number_text)
                         .text_sm()
                         .font_family("JetBrains Mono")
                         .child(format!("{index:02}")),
@@ -117,14 +117,17 @@ impl ArtistViewSection {
                                         .border_color(theme.border)
                                         .rounded_md(),
                                     None => img("icons/placeholder.svg")
-                                        .object_fit(ObjectFit::Contain)
+                                        .bg(theme.image_placeholder_bg)
+                                        .text_color(theme.image_placeholder_icon)
                                         .size_full()
+                                        .object_fit(ObjectFit::Contain)
                                         .border_1()
                                         .border_color(theme.border)
                                         .rounded_md(),
                                 },
                                 loading,
                                 format!("artist-track-loader_{:?}", track.id.0),
+                                &theme,
                             )
                             .w_11()
                             .h_11()
@@ -262,6 +265,8 @@ impl Render for ArtistViewSection {
                                     .border_color(theme.border),
 
                                 None => img("icons/placeholder.svg")
+                                    .bg(theme.image_placeholder_bg)
+                                    .text_color(theme.image_placeholder_icon)
                                     .size_full()
                                     .object_fit(ObjectFit::Contain)
                                     .rounded_full()
@@ -270,6 +275,7 @@ impl Render for ArtistViewSection {
                             },
                             loading,
                             format!("artist-view-loader-{}", artist.id.0),
+                            &theme,
                         )
                         .size_64()
                         .flex_shrink_0(),

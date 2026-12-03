@@ -69,7 +69,7 @@ impl Render for ControlBar {
                     .child(
                         Slider::new(&self.playback_slider_state.clone(), "playback_slider", 6.0)
                             .text_color(theme.playback_slider_fill)
-                            .bg(theme.playback_slider_track),
+                            .bg(theme.playback_slider_track_bg),
                     )
                     .child(
                         div()
@@ -125,7 +125,7 @@ impl Render for ControlBar {
                                                 let controller = controller.clone();
                                                 move |_, _, cx| controller.set_mute(cx)
                                             })
-                                            .text_color(theme.volume_icon)
+                                            .text_color(theme.volume_icon_text)
                                             .cursor_pointer()
                                             .motion("player_volume")
                                             .transition(snappy_interaction_transition())

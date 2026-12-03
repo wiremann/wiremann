@@ -12,14 +12,25 @@ use std::cell::RefCell;
 use crate::ui::components::virtual_list::{VirtualListScrollController, vlist};
 use gpui::{
     Animation, AnimationExt, App, AppContext, Bounds, Context, Entity, FontWeight, Global,
-    InteractiveElement, IntoElement, ParentElement, Pixels, Render, ScrollHandle, Styled, Window,
-    div, gradient_color_stop, linear, linear_gradient, percentage, px, relative, rgba,
+    InteractiveElement, IntoElement, ParentElement, Pixels, Render, Rgba, ScrollHandle, Styled,
+    Window, div, gradient_color_stop, linear, linear_gradient, percentage, px, relative,
 };
 
 use std::rc::Rc;
 use std::time::Duration;
 
 const LYRICS_TEXT_SIZE: Pixels = px(38.0);
+
+fn transparent_color(color: Rgba) -> Rgba {
+    Rgba { a: 0.0, ..color }
+}
+
+fn match_fade_opacity_to_panel(fade: Rgba, panel: Rgba) -> Rgba {
+    Rgba {
+        a: fade.a.min(panel.a),
+        ..fade
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub struct LyricsStateInner {
@@ -501,7 +512,9 @@ impl Render for LyricsView {
             .h_full()
             .min_h_0()
             .child(list)
-            .child(
+            .child({
+                let fade =
+                    match_fade_opacity_to_panel(theme.lyrics_fade_top, theme.player_panel_bg);
                 div()
                     .absolute()
                     .top_0()
@@ -510,11 +523,13 @@ impl Render for LyricsView {
                     .h(relative(0.32))
                     .bg(linear_gradient(
                         180.,
-                        gradient_color_stop(theme.lyrics_fade_top, 0.0),
-                        gradient_color_stop(rgba(0x00000000), 1.0),
-                    )),
-            )
-            .child(
+                        gradient_color_stop(fade, 0.0),
+                        gradient_color_stop(transparent_color(fade), 1.0),
+                    ))
+            })
+            .child({
+                let fade =
+                    match_fade_opacity_to_panel(theme.lyrics_fade_bottom, theme.player_panel_bg);
                 div()
                     .absolute()
                     .bottom_0()
@@ -523,10 +538,10 @@ impl Render for LyricsView {
                     .h(relative(0.32))
                     .bg(linear_gradient(
                         0.,
-                        gradient_color_stop(theme.lyrics_fade_bottom, 0.0),
-                        gradient_color_stop(rgba(0x00000000), 1.0),
-                    )),
-            );
+                        gradient_color_stop(fade, 0.0),
+                        gradient_color_stop(transparent_color(fade), 1.0),
+                    ))
+            });
 
         observe_bounds("lyrics_panel_bounds", root, move |bounds, _, cx| {
             entity.update(cx, |this, cx| {

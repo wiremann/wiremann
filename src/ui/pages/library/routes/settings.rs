@@ -37,6 +37,7 @@ use crate::ui::{
         slider::{SliderEvent, SliderState},
     },
     theme::Theme,
+    theme_manager::ThemeManager,
 };
 
 use self::components::{dropdown_menu, page_header};
@@ -135,6 +136,7 @@ impl SettingsCategory {
         settings: &SettingsSection,
         entity: Entity<SettingsSection>,
         theme: &Theme,
+        active_theme_name: &str,
         text_size: f32,
         lyrics_sync: f32,
         scroll_handle: ScrollHandle,
@@ -142,7 +144,13 @@ impl SettingsCategory {
         let header = page_header(self.title(), self.description(), theme);
         let content = match self {
             Self::General => general::render(settings, entity.clone(), theme),
-            Self::Appearance => appearance::render(settings, entity.clone(), text_size, theme),
+            Self::Appearance => appearance::render(
+                settings,
+                entity.clone(),
+                text_size,
+                active_theme_name,
+                theme,
+            ),
             Self::Playback => playback::render(settings, entity.clone(), theme),
             Self::Audio => audio::render(settings, entity.clone(), theme),
             Self::Library => library::render(settings, entity.clone(), theme),
@@ -443,7 +451,6 @@ impl SettingsSection {
                     preferences.general.startup_destination == StartupDestination::LibraryHome,
                 ),
             ),
-            ("theme", 0),
             (
                 "seek_amount",
                 seek_amount_index(preferences.playback.seek_amount_seconds),
@@ -484,7 +491,6 @@ impl SettingsSection {
     fn dropdown_options(&self, id: &'static str) -> Option<Vec<String>> {
         let options: Vec<String> = match id {
             "startup_location" => ["Player", "Library Home"].map(str::to_string).to_vec(),
-            "theme" => ["Dark"].map(str::to_string).to_vec(),
             "seek_amount" => ["5 seconds", "10 seconds", "15 seconds", "30 seconds"]
                 .map(str::to_string)
                 .to_vec(),
@@ -507,7 +513,12 @@ impl SettingsSection {
         self.dropdown_values.get(key).copied().unwrap_or(0)
     }
 
-    pub(super) fn set_dropdown_value(&mut self, key: &'static str, value: usize) {
+    pub(super) fn set_dropdown_value(
+        &mut self,
+        key: &'static str,
+        value: usize,
+        _cx: &mut Context<Self>,
+    ) {
         self.dropdown_values.insert(key, value);
         if key == "output_device" {
             self.preferences.audio.output_device_id = value
@@ -646,6 +657,12 @@ impl SettingsSection {
             .settings
             .library
             .sort_choices
+            .clone();
+        self.preferences.appearance.theme_id = cx
+            .global::<SettingsStore>()
+            .settings
+            .appearance
+            .theme_id
             .clone();
 
         let store = cx.global_mut::<SettingsStore>();
@@ -851,6 +868,17 @@ impl Render for SettingsSection {
         let text_size = self.text_size.read(cx).value();
         let lyrics_sync = self.lyrics_sync.read(cx).value();
         let reduce_motion = self.toggle("reduce_motion");
+        let active_theme_name = cx
+            .global::<SettingsStore>()
+            .settings
+            .appearance
+            .theme_id
+            .as_str();
+        let active_theme_name = cx
+            .global::<ThemeManager>()
+            .get(active_theme_name)
+            .map_or("Unknown theme", |theme| theme.metadata.name.as_str())
+            .to_string();
 
         let is_transitioning = self.target_category != self.settled_category
             || self.previous_category != self.target_category;
@@ -862,6 +890,7 @@ impl Render for SettingsSection {
             self,
             entity.clone(),
             &theme,
+            &active_theme_name,
             text_size,
             lyrics_sync,
             scroll_handle,

@@ -121,6 +121,8 @@ impl Render for Dock {
                 .border_color(theme.dock_border)
                 .into_any_element(),
             None => img("icons/placeholder.svg")
+                .bg(theme.image_placeholder_bg)
+                .text_color(theme.image_placeholder_icon)
                 .size_full()
                 .object_fit(ObjectFit::Contain)
                 .rounded_md()

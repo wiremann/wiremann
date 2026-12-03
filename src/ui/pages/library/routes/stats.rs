@@ -125,8 +125,8 @@ impl StatsSection {
             .rounded_2xl()
             .bg(linear_gradient(
                 100.0,
-                gradient_color_stop(theme.library_stats_banner_gradient_a, 0.0),
-                gradient_color_stop(theme.library_stats_banner_gradient_b, 1.0),
+                gradient_color_stop(theme.library_stats_banner_gradient_start, 0.0),
+                gradient_color_stop(theme.library_stats_banner_gradient_end, 1.0),
             ))
             .child(
                 div()
@@ -202,7 +202,7 @@ impl StatsSection {
                                 top_artist
                                     .map(|(name, plays)| vec![name, format!("{plays} plays")])
                                     .unwrap_or_default(),
-                                theme,
+                                &theme,
                             ))
                             .child(Self::banner_pill(
                                 "TOP TRACK",
@@ -211,7 +211,7 @@ impl StatsSection {
                                         vec![title, format!("{artist} · {plays} plays")]
                                     })
                                     .unwrap_or_default(),
-                                theme,
+                                &theme,
                             )),
                     ),
             )
@@ -254,7 +254,7 @@ impl StatsSection {
             .child(Self::stat_card(
                 stats.total_plays.to_string(),
                 "Total plays",
-                theme,
+                &theme,
             ))
             .child(Self::stat_card(
                 stats.total_tracks_listened.to_string(),
@@ -345,14 +345,17 @@ impl StatsSection {
                             .border_color(theme.border)
                             .rounded_md(),
                         None => img("icons/placeholder.svg")
-                            .object_fit(ObjectFit::Contain)
+                            .bg(theme.image_placeholder_bg)
+                            .text_color(theme.image_placeholder_icon)
                             .size_full()
+                            .object_fit(ObjectFit::Contain)
                             .border_1()
                             .border_color(theme.border)
                             .rounded_md(),
                     },
                     loading,
                     format!("stats-track-loader_{:?}", track.id.0),
+                    theme,
                 )
                 .w_11()
                 .h_11()
@@ -489,6 +492,8 @@ impl StatsSection {
                                 .border_1()
                                 .border_color(theme.border),
                             None => img("icons/placeholder.svg")
+                                .bg(theme.image_placeholder_bg)
+                                .text_color(theme.image_placeholder_icon)
                                 .size_full()
                                 .object_fit(ObjectFit::Contain)
                                 .rounded_full()
@@ -497,6 +502,7 @@ impl StatsSection {
                         },
                         loading,
                         format!("stats-artist-loader_{}", artist.id.0),
+                        &theme,
                     )
                     .w_full()
                     .aspect_square(),
@@ -577,6 +583,8 @@ impl StatsSection {
                                 .border_1()
                                 .border_color(theme.border),
                             None => img("icons/placeholder.svg")
+                                .bg(theme.image_placeholder_bg)
+                                .text_color(theme.image_placeholder_icon)
                                 .size_full()
                                 .object_fit(ObjectFit::Contain)
                                 .rounded_md()
@@ -585,6 +593,7 @@ impl StatsSection {
                         },
                         loading,
                         format!("stats-album-loader_{}", album.id.0),
+                        &theme,
                     )
                     .w_full()
                     .aspect_square(),

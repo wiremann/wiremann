@@ -86,7 +86,7 @@ impl FavoritesSection {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(theme.library_tracks_section_table_slno)
+                        .text_color(theme.library_tracks_section_table_serial_number_text)
                         .text_sm()
                         .font_family("JetBrains Mono")
                         .child(format!("{index:02}")),
@@ -110,14 +110,17 @@ impl FavoritesSection {
                                         .border_color(theme.border)
                                         .rounded_md(),
                                     None => img("icons/placeholder.svg")
-                                        .object_fit(ObjectFit::Contain)
+                                        .bg(theme.image_placeholder_bg)
+                                        .text_color(theme.image_placeholder_icon)
                                         .size_full()
+                                        .object_fit(ObjectFit::Contain)
                                         .border_1()
                                         .border_color(theme.border)
                                         .rounded_md(),
                                 },
                                 loading,
                                 format!("favorite_loader_{:?}", track.id.0),
+                                &theme,
                             )
                             .w_11()
                             .h_11()
@@ -200,7 +203,7 @@ impl FavoritesSection {
                         .text_color(if is_favorite {
                             theme.library_favorites_section_title
                         } else {
-                            theme.library_tracks_section_table_slno
+                            theme.library_tracks_section_table_serial_number_text
                         })
                         .on_click({
                             let controller = controller.clone();
