@@ -18,6 +18,30 @@ pub use io::CacheJob;
 pub use schema::{CachedImage, CachedTrackSource, ImageKind};
 use tracing::{error, info};
 
+#[derive(Default)]
+struct LibraryWriteRevisions {
+    highest_seen: u64,
+    highest_persisted: u64,
+}
+
+impl LibraryWriteRevisions {
+    fn should_write(&mut self, revision: u64) -> bool {
+        if revision < self.highest_seen {
+            return false;
+        }
+        self.highest_seen = revision;
+        true
+    }
+
+    fn record_persisted(&mut self, revision: u64) {
+        self.highest_persisted = self.highest_persisted.max(revision);
+    }
+
+    fn is_persisted(&self, revision: u64) -> bool {
+        self.highest_persisted >= revision
+    }
+}
+
 #[derive(Clone)]
 pub struct Cacher {
     pub tx: Sender<CacherEvent>,
@@ -53,14 +77,36 @@ impl Cacher {
 
         loop {
             match self.rx.recv()? {
-                CacherCommand::WriteLibraryState(state) => {
+                CacherCommand::WriteLibraryState { revision, state } => {
                     info!(
                         action = "CacherCommand::WriteLibraryState",
+                        revision,
                         tracks = state.tracks.len(),
                         "received command, forwarding to app_state_worker"
                     );
-                    let _ = app_state_tx.send(CacheJob::WriteLibraryState(state));
+                    let _ = app_state_tx.send(CacheJob::WriteLibraryState { revision, state });
                 }
+                CacherCommand::PersistScanLibrary {
+                    scan_id,
+                    revision,
+                    state,
+                } => {
+                    if let Err(error) = app_state_tx.send(CacheJob::PersistScanLibrary {
+                        scan_id,
+                        revision,
+                        state,
+                    }) {
+                        let scan_id = match error.0 {
+                            CacheJob::PersistScanLibrary { scan_id, .. } => scan_id,
+                            _ => unreachable!(),
+                        };
+                        let _ = self.tx.send(CacherEvent::ScanLibraryPersisted {
+                            scan_id,
+                            error: Some("database worker is unavailable".to_string()),
+                        });
+                    }
+                }
+
                 CacherCommand::WritePlaybackState(state) => {
                     info!(action = "CacherCommand::WritePlaybackState", current = ?state.current, index = state.current_index, "received command, forwarding to app_state_worker");
                     let _ = app_state_tx.send(CacheJob::WritePlaybackState(state));
@@ -193,6 +239,7 @@ impl Cacher {
                 Ok(rt) => rt,
                 Err(e) => {
                     error!(error = ?e, "failed to start SQLite runtime");
+                    fail_pending_scan_jobs(&cacher, &rx, &e.to_string());
                     return;
                 }
             };
@@ -202,6 +249,7 @@ impl Cacher {
                 Ok(db) => db,
                 Err(e) => {
                     error!(error = ?e, "failed to open database");
+                    fail_pending_scan_jobs(&cacher, &rx, &e.to_string());
                     return;
                 }
             };
@@ -210,6 +258,7 @@ impl Cacher {
                 io::migrate_playback_state(&cacher.app_paths.cache, &cacher.app_paths.data)
             {
                 error!(error = ?e, "failed to migrate playback state from cache");
+                fail_pending_scan_jobs(&cacher, &rx, &e.to_string());
                 return;
             }
 
@@ -221,6 +270,8 @@ impl Cacher {
                 }
                 Err(e) => {
                     error!(error = ?e, "failed to load app state on startup");
+                    fail_pending_scan_jobs(&cacher, &rx, &e.to_string());
+                    return;
                 }
             }
 
@@ -228,39 +279,71 @@ impl Cacher {
             // applying the AppState. Keep only the newest write for each category
             // so a stale empty startup queue cannot overwrite a valid restored queue.
             let mut backlog: Vec<CacheJob> = Vec::new();
-            let mut latest_queue: Option<crate::controller::state::QueueState> = None;
-            let mut latest_playback: Option<crate::controller::state::PlaybackState> = None;
-            let mut latest_library: Option<crate::controller::state::LibraryState> = None;
-            let mut latest_favorites: Option<Vec<crate::controller::state::TrackId>> = None;
             loop {
                 match rx.recv() {
                     Ok(CacheJob::AckAppState) => break,
-                    Ok(CacheJob::WriteQueueState(state)) => latest_queue = Some(state),
-                    Ok(CacheJob::WritePlaybackState(state)) => latest_playback = Some(state),
-                    Ok(CacheJob::WriteLibraryState(state)) => latest_library = Some(state),
-                    Ok(CacheJob::WriteFavorites(ids)) => latest_favorites = Some(ids),
-                    Ok(job @ (CacheJob::WriteMetrics(_) | CacheJob::ClearMetrics)) => {
-                        backlog.push(job);
-                    }
                     Ok(job) => backlog.push(job),
                     Err(_) => break,
                 }
             }
 
-            // Helper closure to process jobs (reused for backlog and main loop)
-            let process_job = |job: CacheJob| {
+            // Process snapshots serially in channel order. Coalescing by
+            // draining the receiver can discard a non-library job and can let
+            // a stale snapshot replace a newer persisted state.
+            let mut library_revisions = LibraryWriteRevisions::default();
+            let mut process_job = |job: CacheJob| {
                 let result: Result<(), CacherError> = match job {
-                    CacheJob::WriteLibraryState(state) => {
+                    CacheJob::WriteLibraryState { revision, state } => {
                         info!(
                             action = "app_state_worker::WriteLibraryState",
+                            revision,
                             tracks = state.tracks.len(),
                             "processing WriteLibraryState"
                         );
-                        let mut state = state;
-                        while let Ok(CacheJob::WriteLibraryState(later)) = rx.try_recv() {
-                            state = later;
+                        if !library_revisions.should_write(revision) {
+                            info!(
+                                revision,
+                                highest_seen = library_revisions.highest_seen,
+                                "skipping stale library snapshot"
+                            );
+                            Ok(())
+                        } else {
+                            let result = rt.block_on(db.write_library(&state));
+                            if result.is_ok() {
+                                library_revisions.record_persisted(revision);
+                            }
+                            result.map_err(Into::into)
                         }
-                        rt.block_on(db.write_library(&state)).map_err(Into::into)
+                    }
+                    CacheJob::PersistScanLibrary {
+                        scan_id,
+                        revision,
+                        state,
+                    } => {
+                        let result = if !library_revisions.should_write(revision) {
+                            info!(
+                                revision,
+                                highest_seen = library_revisions.highest_seen,
+                                "scan snapshot already superseded"
+                            );
+                            if library_revisions.is_persisted(revision) {
+                                Ok(())
+                            } else {
+                                Err(CacherError::IoError(std::io::Error::other(
+                                    "scan snapshot superseded by a library write that was not persisted",
+                                )))
+                            }
+                        } else {
+                            rt.block_on(db.write_library(&state))
+                        };
+                        if result.is_ok() {
+                            library_revisions.record_persisted(revision);
+                        }
+                        let error = result.as_ref().err().map(ToString::to_string);
+                        let _ = cacher
+                            .tx
+                            .send(CacherEvent::ScanLibraryPersisted { scan_id, error });
+                        result.map_err(Into::into)
                     }
                     CacheJob::WriteQueueState(state) => {
                         info!(
@@ -313,20 +396,6 @@ impl Cacher {
                 }
             };
 
-            // Process the latest valid startup backlog now that the controller
-            // has applied the restored state.
-            if let Some(state) = latest_queue {
-                process_job(CacheJob::WriteQueueState(state));
-            }
-            if let Some(state) = latest_playback {
-                process_job(CacheJob::WritePlaybackState(state));
-            }
-            if let Some(state) = latest_library {
-                process_job(CacheJob::WriteLibraryState(state));
-            }
-            if let Some(ids) = latest_favorites {
-                process_job(CacheJob::WriteFavorites(ids));
-            }
             for job in backlog {
                 process_job(job);
             }
@@ -364,5 +433,44 @@ impl Cacher {
         }
 
         remove_artwork_files(&self.app_paths.cache.join("images"))
+    }
+}
+
+fn fail_pending_scan_jobs(cacher: &Cacher, rx: &Receiver<CacheJob>, message: &str) {
+    for job in rx.try_iter() {
+        if let CacheJob::PersistScanLibrary { scan_id, .. } = job {
+            let _ = cacher.tx.send(CacherEvent::ScanLibraryPersisted {
+                scan_id,
+                error: Some(message.to_string()),
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LibraryWriteRevisions;
+
+    #[test]
+    fn older_library_snapshots_cannot_follow_newer_revisions() {
+        let mut revisions = LibraryWriteRevisions::default();
+
+        assert!(revisions.should_write(1));
+        revisions.record_persisted(1);
+        assert!(revisions.should_write(3));
+        revisions.record_persisted(3);
+        assert!(!revisions.should_write(2));
+        assert!(revisions.is_persisted(2));
+    }
+
+    #[test]
+    fn failed_newer_snapshot_does_not_make_an_older_scan_look_persisted() {
+        let mut revisions = LibraryWriteRevisions::default();
+
+        assert!(revisions.should_write(1));
+        revisions.record_persisted(1);
+        assert!(revisions.should_write(3));
+        assert!(!revisions.should_write(2));
+        assert!(!revisions.is_persisted(2));
     }
 }

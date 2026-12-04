@@ -1,4 +1,5 @@
 use crate::cacher::ImageKind;
+use crate::controller::events::ScanId;
 use crate::controller::state::PlaylistId;
 use crate::controller::state::{ImageId, TrackId};
 use crate::controller::state::{
@@ -53,7 +54,15 @@ pub enum ImageProcessorCommand {
 pub enum CacherCommand {
     GetAppState,
 
-    WriteLibraryState(LibraryState),
+    WriteLibraryState {
+        revision: u64,
+        state: LibraryState,
+    },
+    PersistScanLibrary {
+        scan_id: ScanId,
+        revision: u64,
+        state: LibraryState,
+    },
     WritePlaybackState(PlaybackState),
     WriteQueueState(QueueState),
     WriteFavorites(Vec<TrackId>),

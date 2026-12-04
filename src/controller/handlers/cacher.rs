@@ -27,6 +27,9 @@ impl Controller {
         view: &Entity<Wiremann>,
     ) -> Result<(), ControllerError> {
         match event {
+            CacherEvent::ScanLibraryPersisted { scan_id, error } => {
+                self.handle_scan_persisted(cx, *scan_id, error.clone(), view)?;
+            }
             CacherEvent::AppState(state) => {
                 let mut playback_state = state.playback.clone();
                 let resume_playback = cx
