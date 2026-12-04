@@ -283,7 +283,7 @@ impl Controller {
 
     pub fn delete_playlist(&self, id: PlaylistId, cx: &mut App) {
         self.state.update(cx, |this, cx| {
-            this.library.playlists.remove(&id);
+            this.library.delete_playlist(id);
 
             if this.playback.current_playlist == Some(id) {
                 this.playback.current_playlist = None;
