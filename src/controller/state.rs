@@ -79,6 +79,13 @@ pub struct TrackSource {
     pub modified: u64,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TrackUpsertOutcome {
+    New,
+    Updated,
+    Unchanged,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub enum PlaybackStatus {
     #[default]
@@ -362,6 +369,24 @@ impl LibraryState {
     pub fn delete_playlist(&mut self, id: PlaylistId) -> bool {
         self.playlists.remove(&id).is_some()
     }
+
+    pub fn upsert_scanned_track_classified(
+        &mut self,
+        scanned: &ScannedTrack,
+    ) -> Result<(TrackId, TrackUpsertOutcome), io::Error> {
+        let expected_id =
+            TrackId::generate(&scanned.title, &scanned.artists.join(", "), &scanned.album)?;
+        let before = self.tracks.get(&expected_id).cloned();
+        let id = self.upsert_scanned_track(scanned)?;
+        let outcome = match before {
+            None => TrackUpsertOutcome::New,
+            Some(before) if Some(&*before) != self.tracks.get(&id).map(Arc::as_ref) => {
+                TrackUpsertOutcome::Updated
+            }
+            Some(_) => TrackUpsertOutcome::Unchanged,
+        };
+        Ok((id, outcome))
+    }
 }
 
 impl Playlist {
@@ -451,11 +476,15 @@ impl LibraryState {
         if let Some(existing) = self.tracks.get_mut(&track_id) {
             let existing = Arc::make_mut(existing);
 
-            if !existing
+            if let Some(source) = existing
                 .sources
-                .iter()
-                .any(|s| s.path == scanned.source.path)
+                .iter_mut()
+                .find(|source| source.path == scanned.source.path)
             {
+                if *source != scanned.source {
+                    *source = scanned.source.clone();
+                }
+            } else {
                 existing.sources.push(scanned.source.clone());
             }
 
@@ -514,9 +543,25 @@ impl LibraryState {
 #[cfg(test)]
 mod playlist_tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn track_id(value: u8) -> TrackId {
         TrackId([value; 16])
+    }
+
+    fn scanned_track(path: &str, size: u64) -> ScannedTrack {
+        ScannedTrack {
+            id: TrackId::generate("Title", "Artist", "Album").unwrap(),
+            source: TrackSource {
+                path: PathBuf::from(path),
+                size,
+                modified: 1,
+            },
+            title: "Title".to_string(),
+            artists: vec!["Artist".to_string()],
+            album: "Album".to_string(),
+            duration: Duration::from_secs(10),
+        }
     }
 
     #[test]
@@ -611,5 +656,29 @@ mod playlist_tests {
         assert!(library.playlists.is_empty());
         assert!(library.tracks.contains_key(&track_id));
         assert!(!library.delete_playlist(playlist_id));
+    }
+
+    #[test]
+    fn classified_upsert_detects_new_unchanged_and_updated_sources() {
+        let mut library = LibraryState::default();
+        let first = scanned_track("/music/one.mp3", 100);
+
+        assert_eq!(
+            library.upsert_scanned_track_classified(&first).unwrap().1,
+            TrackUpsertOutcome::New
+        );
+        assert_eq!(
+            library.upsert_scanned_track_classified(&first).unwrap().1,
+            TrackUpsertOutcome::Unchanged
+        );
+
+        let mut updated_source = first;
+        updated_source.source.size = 200;
+        let (id, outcome) = library
+            .upsert_scanned_track_classified(&updated_source)
+            .unwrap();
+
+        assert_eq!(outcome, TrackUpsertOutcome::Updated);
+        assert_eq!(library.tracks[&id].sources[0].size, 200);
     }
 }

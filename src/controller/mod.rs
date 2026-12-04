@@ -9,9 +9,10 @@ use crate::controller::commands::{
 use crate::controller::events::{
     CacherEvent, ImageProcessorEvent, LyricsEvent, SystemIntegrationEvent,
 };
-use crate::controller::state::PlaybackStatus;
+use crate::controller::events::{ScanId, ScanResult};
 use crate::controller::state::{AlbumId, ArtistId, PlaylistId};
 use crate::controller::state::{MetricsSession, TrackListenMetrics};
+use crate::controller::state::{PlaybackStatus, TrackUpsertOutcome};
 use crate::controller::state::{Track, TrackId};
 use crate::settings::SettingsStore;
 use crate::ui::components::toasts::scanning_status::ScanningStatus;
@@ -30,6 +31,8 @@ use okmain::rgb::Rgb;
 use rand::rng;
 use rand::seq::{IteratorRandom, SliceRandom};
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use std::{path::PathBuf, sync::Arc};
 use tracing::info;
@@ -61,6 +64,44 @@ pub struct Controller {
     // Lyrics manager channel
     pub lyrics_manager_tx: Sender<LyricsCommand>,
     pub lyrics_manager_rx: Receiver<LyricsEvent>,
+
+    scan_results: Arc<Mutex<HashMap<ScanId, ScanResultAccumulator>>>,
+    active_scan: Arc<Mutex<Option<ScanId>>>,
+    library_revision: Arc<AtomicU64>,
+}
+
+#[derive(Default)]
+struct ScanResultAccumulator {
+    result: ScanResult,
+    discovered: HashSet<TrackId>,
+    new: HashSet<TrackId>,
+    updated: HashSet<TrackId>,
+    complete: bool,
+}
+
+impl ScanResultAccumulator {
+    fn new(scan_id: ScanId) -> Self {
+        Self {
+            result: ScanResult {
+                scan_id,
+                ..ScanResult::default()
+            },
+            ..Self::default()
+        }
+    }
+
+    fn record_track(&mut self, id: TrackId, outcome: TrackUpsertOutcome) {
+        if self.discovered.insert(id) {
+            self.result.discovered_tracks.push(id);
+        }
+        match outcome {
+            TrackUpsertOutcome::New if self.new.insert(id) => self.result.new_tracks.push(id),
+            TrackUpsertOutcome::Updated if !self.new.contains(&id) && self.updated.insert(id) => {
+                self.result.updated_tracks.push(id);
+            }
+            _ => {}
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -108,7 +149,40 @@ impl Controller {
             system_integration_rx,
             lyrics_manager_tx,
             lyrics_manager_rx,
+            scan_results: Arc::new(Mutex::new(HashMap::new())),
+            active_scan: Arc::new(Mutex::new(None)),
+            library_revision: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    fn next_library_revision(&self) -> u64 {
+        self.library_revision.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn persist_library_state(&self, cx: &App) {
+        let revision = self.next_library_revision();
+        let state = self.state.read(cx).library.clone();
+        let _ = self
+            .cacher_tx
+            .send(CacherCommand::WriteLibraryState { revision, state });
+    }
+
+    fn persist_scan_library_state(&self, scan_id: ScanId, cx: &App) {
+        let revision = self.next_library_revision();
+        let state = self.state.read(cx).library.clone();
+        let _ = self.cacher_tx.send(CacherCommand::PersistScanLibrary {
+            scan_id,
+            revision,
+            state,
+        });
+    }
+
+    pub fn take_scan_result(&self, scan_id: ScanId) -> Option<ScanResult> {
+        let mut results = self.scan_results.lock().unwrap();
+        if !results.get(&scan_id)?.complete {
+            return None;
+        }
+        results.remove(&scan_id).map(|scan| scan.result)
     }
 
     fn persist_queue_state(&self, cx: &mut App, state: crate::controller::state::QueueState) {
@@ -249,10 +323,7 @@ impl Controller {
             id
         });
 
-        let library = self.state.read(cx).library.clone();
-        let _ = self
-            .cacher_tx
-            .send(CacherCommand::WriteLibraryState(library));
+        self.persist_library_state(cx);
 
         id
     }
@@ -272,10 +343,7 @@ impl Controller {
         });
 
         if added.is_some_and(|count| count > 0) {
-            let library = self.state.read(cx).library.clone();
-            let _ = self
-                .cacher_tx
-                .send(CacherCommand::WriteLibraryState(library));
+            self.persist_library_state(cx);
         }
 
         added
@@ -299,15 +367,12 @@ impl Controller {
 
         let _ = self.audio_tx.send(AudioCommand::Stop);
 
-        let library = self.state.read(cx).library.clone();
         tracing::info!(
             action = "WriteLibraryState",
-            tracks = library.tracks.len(),
+            tracks = self.state.read(cx).library.tracks.len(),
             "enqueuing WriteLibraryState"
         );
-        let _ = self
-            .cacher_tx
-            .send(CacherCommand::WriteLibraryState(library));
+        self.persist_library_state(cx);
         let playback = self.state.read(cx).playback.clone();
         tracing::info!(action = "WritePlaybackState", current = ?playback.current, index = playback.current_index, "enqueuing WritePlaybackState");
         self.persist_playback_state(cx, playback);
@@ -1055,6 +1120,32 @@ impl Controller {
             .collect();
 
         stats
+    }
+}
+
+#[cfg(test)]
+mod scan_result_tests {
+    use super::*;
+
+    fn id(value: u8) -> TrackId {
+        TrackId([value; 16])
+    }
+
+    #[test]
+    fn scan_result_keeps_discoveries_unique_and_classifications_disjoint() {
+        let scan_id = ScanId(uuid::Uuid::new_v4());
+        let mut scan = ScanResultAccumulator::new(scan_id);
+
+        scan.record_track(id(1), TrackUpsertOutcome::New);
+        scan.record_track(id(1), TrackUpsertOutcome::Updated);
+        scan.record_track(id(2), TrackUpsertOutcome::Unchanged);
+        scan.record_track(id(2), TrackUpsertOutcome::Updated);
+        scan.record_track(id(2), TrackUpsertOutcome::Updated);
+
+        assert_eq!(scan.result.scan_id, scan_id);
+        assert_eq!(scan.result.discovered_tracks, [id(1), id(2)]);
+        assert_eq!(scan.result.new_tracks, [id(1)]);
+        assert_eq!(scan.result.updated_tracks, [id(2)]);
     }
 }
 
