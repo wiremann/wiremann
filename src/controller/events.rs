@@ -9,6 +9,32 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use uuid::Uuid;
+
+#[derive(Clone, Copy, Hash, Eq, PartialEq, Debug, Default)]
+pub struct ScanId(pub Uuid);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScanError {
+    pub path: Option<PathBuf>,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScanResult {
+    pub scan_id: ScanId,
+    pub discovered_tracks: Vec<TrackId>,
+    pub new_tracks: Vec<TrackId>,
+    pub updated_tracks: Vec<TrackId>,
+    pub errors: Vec<ScanError>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct ScannedTrackBatchItem {
+    pub track: ScannedTrack,
+    pub playlist_id: Option<PlaylistId>,
+    pub cached_id: Option<TrackId>,
+}
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum AudioEvent {
@@ -25,7 +51,10 @@ pub enum AudioEvent {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum ScannerEvent {
-    UpsertTracks(Vec<(ScannedTrack, Option<PlaylistId>)>),
+    UpsertTracks {
+        scan_id: Option<ScanId>,
+        tracks: Vec<ScannedTrackBatchItem>,
+    },
     InsertTracksIntoPlaylist(PlaylistId, Vec<TrackId>),
 
     AddTrackSource(TrackId, TrackSource),
@@ -33,10 +62,20 @@ pub enum ScannerEvent {
 
     InsertPlaylist(Playlist),
 
-    ScanStarted,
-    Discovered(usize),
-    Processed { processed: usize, total: usize },
-    ScanFinished,
+    ScanStarted(ScanId),
+    Discovered {
+        scan_id: ScanId,
+        discovered: usize,
+    },
+    Processed {
+        scan_id: ScanId,
+        processed: usize,
+        total: usize,
+    },
+    ScanWorkFinished {
+        scan_id: ScanId,
+        errors: Vec<ScanError>,
+    },
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -53,6 +92,10 @@ pub enum ImageProcessorEvent {
 #[derive(Clone, PartialEq, Debug)]
 pub enum CacherEvent {
     AppState(Box<AppState>),
+    ScanLibraryPersisted {
+        scan_id: ScanId,
+        error: Option<String>,
+    },
 
     AlbumArt(Arc<RenderImage>),
     Thumbnails(HashMap<ImageId, Arc<RenderImage>>, ImageKind),
