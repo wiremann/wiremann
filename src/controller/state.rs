@@ -568,4 +568,48 @@ mod playlist_tests {
         assert_eq!(playlist.add_tracks([]), 0);
         assert_eq!(playlist, before);
     }
+
+    #[test]
+    fn library_creates_and_appends_arbitrary_track_ids() {
+        let mut library = LibraryState::default();
+        let id = library.create_playlist("Mix", [track_id(1), track_id(2), track_id(1)]);
+
+        assert_eq!(library.playlists[&id].tracks, [track_id(1), track_id(2)]);
+        assert_eq!(
+            library.add_tracks_to_playlist(id, [track_id(2), track_id(3), track_id(3)]),
+            Some(1)
+        );
+        assert_eq!(
+            library.playlists[&id].tracks,
+            [track_id(1), track_id(2), track_id(3)]
+        );
+        assert_eq!(
+            library.add_tracks_to_playlist(PlaylistId(Uuid::nil()), []),
+            None
+        );
+    }
+
+    #[test]
+    fn deleting_playlist_does_not_delete_library_tracks() {
+        let mut library = LibraryState::default();
+        let track_id = track_id(1);
+        library.tracks.insert(
+            track_id,
+            Arc::new(Track {
+                id: track_id,
+                sources: Vec::new(),
+                title: "Track".into(),
+                artists: Vec::new(),
+                album: AlbumId::default(),
+                duration: Duration::ZERO,
+                image_id: None,
+            }),
+        );
+        let playlist_id = library.create_playlist("Mix", [track_id]);
+
+        assert!(library.delete_playlist(playlist_id));
+        assert!(library.playlists.is_empty());
+        assert!(library.tracks.contains_key(&track_id));
+        assert!(!library.delete_playlist(playlist_id));
+    }
 }
