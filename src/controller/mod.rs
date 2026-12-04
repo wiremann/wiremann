@@ -237,6 +237,50 @@ impl Controller {
         let _ = self.scanner_tx.send(ScannerCommand::ScanDir(path));
     }
 
+    pub fn create_playlist(
+        &self,
+        name: impl Into<Arc<str>>,
+        tracks: impl IntoIterator<Item = TrackId>,
+        cx: &mut App,
+    ) -> PlaylistId {
+        let id = self.state.update(cx, |this, cx| {
+            let id = this.library.create_playlist(name, tracks);
+            cx.notify();
+            id
+        });
+
+        let library = self.state.read(cx).library.clone();
+        let _ = self
+            .cacher_tx
+            .send(CacherCommand::WriteLibraryState(library));
+
+        id
+    }
+
+    pub fn add_tracks_to_playlist(
+        &self,
+        id: PlaylistId,
+        tracks: impl IntoIterator<Item = TrackId>,
+        cx: &mut App,
+    ) -> Option<usize> {
+        let added = self.state.update(cx, |this, cx| {
+            let added = this.library.add_tracks_to_playlist(id, tracks);
+            if added.is_some_and(|count| count > 0) {
+                cx.notify();
+            }
+            added
+        });
+
+        if added.is_some_and(|count| count > 0) {
+            let library = self.state.read(cx).library.clone();
+            let _ = self
+                .cacher_tx
+                .send(CacherCommand::WriteLibraryState(library));
+        }
+
+        added
+    }
+
     pub fn delete_playlist(&self, id: PlaylistId, cx: &mut App) {
         self.state.update(cx, |this, cx| {
             this.library.playlists.remove(&id);
