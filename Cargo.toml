@@ -62,7 +62,7 @@ debug = 0
 incremental = true
 codegen-units = 256
 lto = false
-panic = "abort"
+panic = "unwind"
 
 # The profile that 'dist' will build with
 [profile.dist]
