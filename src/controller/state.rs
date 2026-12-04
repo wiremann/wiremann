@@ -337,6 +337,66 @@ impl LibraryState {
     pub fn album(&self, id: AlbumId) -> Option<&Arc<Album>> {
         self.albums.get(&id)
     }
+
+    pub fn create_playlist(
+        &mut self,
+        name: impl Into<Arc<str>>,
+        tracks: impl IntoIterator<Item = TrackId>,
+    ) -> PlaylistId {
+        let playlist = Playlist::from_tracks(name, tracks);
+        let id = playlist.id;
+        self.playlists.insert(id, playlist);
+        id
+    }
+
+    pub fn add_tracks_to_playlist(
+        &mut self,
+        id: PlaylistId,
+        tracks: impl IntoIterator<Item = TrackId>,
+    ) -> Option<usize> {
+        self.playlists
+            .get_mut(&id)
+            .map(|playlist| playlist.add_tracks(tracks))
+    }
+
+    pub fn delete_playlist(&mut self, id: PlaylistId) -> bool {
+        self.playlists.remove(&id).is_some()
+    }
+}
+
+impl Playlist {
+    #[must_use]
+    pub fn new(name: impl Into<Arc<str>>) -> Self {
+        Self {
+            id: PlaylistId(Uuid::new_v4()),
+            name: name.into(),
+            source: PlaylistSource::User,
+            folder_path: None,
+            duration: Duration::ZERO,
+            tracks: Vec::new(),
+            image_id: None,
+        }
+    }
+
+    #[must_use]
+    pub fn from_tracks(
+        name: impl Into<Arc<str>>,
+        tracks: impl IntoIterator<Item = TrackId>,
+    ) -> Self {
+        let mut playlist = Self::new(name);
+        playlist.add_tracks(tracks);
+        playlist
+    }
+
+    pub fn add_tracks(&mut self, tracks: impl IntoIterator<Item = TrackId>) -> usize {
+        let mut seen: std::collections::HashSet<TrackId> = self.tracks.iter().copied().collect();
+        let previous_len = self.tracks.len();
+
+        self.tracks
+            .extend(tracks.into_iter().filter(|track| seen.insert(*track)));
+
+        self.tracks.len() - previous_len
+    }
 }
 
 impl Track {
@@ -448,5 +508,64 @@ impl LibraryState {
         }
 
         Ok(track_id)
+    }
+}
+
+#[cfg(test)]
+mod playlist_tests {
+    use super::*;
+
+    fn track_id(value: u8) -> TrackId {
+        TrackId([value; 16])
+    }
+
+    #[test]
+    fn creates_empty_playlist() {
+        let playlist = Playlist::new("Empty");
+
+        assert_eq!(playlist.name.as_ref(), "Empty");
+        assert!(playlist.tracks.is_empty());
+        assert_eq!(playlist.duration, Duration::ZERO);
+        assert_eq!(playlist.source, PlaylistSource::User);
+        assert!(playlist.folder_path.is_none());
+        assert!(playlist.image_id.is_none());
+    }
+
+    #[test]
+    fn creates_playlist_with_unique_tracks_in_input_order() {
+        let playlist =
+            Playlist::from_tracks("Mix", [track_id(1), track_id(2), track_id(1), track_id(3)]);
+
+        assert_eq!(playlist.tracks, [track_id(1), track_id(2), track_id(3)]);
+    }
+
+    #[test]
+    fn appends_only_new_tracks_and_preserves_playlist_metadata() {
+        let mut playlist = Playlist::from_tracks("Mix", [track_id(1), track_id(2)]);
+        let id = playlist.id;
+        let image_id = ImageId([9; 16]);
+        let duration = Duration::from_secs(42);
+        playlist.image_id = Some(image_id);
+        playlist.duration = duration;
+
+        let added = playlist.add_tracks([track_id(2), track_id(3), track_id(3), track_id(4)]);
+
+        assert_eq!(added, 2);
+        assert_eq!(playlist.id, id);
+        assert_eq!(
+            playlist.tracks,
+            [track_id(1), track_id(2), track_id(3), track_id(4)]
+        );
+        assert_eq!(playlist.image_id, Some(image_id));
+        assert_eq!(playlist.duration, duration);
+    }
+
+    #[test]
+    fn adding_empty_collection_does_not_change_playlist() {
+        let mut playlist = Playlist::from_tracks("Mix", [track_id(1)]);
+        let before = playlist.clone();
+
+        assert_eq!(playlist.add_tracks([]), 0);
+        assert_eq!(playlist, before);
     }
 }
