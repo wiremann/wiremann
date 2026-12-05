@@ -433,6 +433,12 @@ mod tests {
             matches!(events.last(), Some(ScannerEvent::ScanWorkFinished { scan_id: id, errors }) if *id == scan_id && errors.is_empty())
         );
         assert!(events.iter().any(|event| matches!(event, ScannerEvent::Discovered { scan_id: id, discovered: 0 } if *id == scan_id)));
+        assert!(events.iter().all(|event| matches!(
+            event,
+            ScannerEvent::Discovered { .. }
+                | ScannerEvent::Processed { .. }
+                | ScannerEvent::ScanWorkFinished { .. }
+        )));
         std::fs::remove_dir_all(path).unwrap();
     }
 
