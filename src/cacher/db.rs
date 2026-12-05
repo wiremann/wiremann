@@ -3,8 +3,9 @@ use crate::controller::state::{
     QueueState, Track, TrackId, TrackListenMetrics, TrackSource,
 };
 use crate::errors::CacherError;
+use crate::settings::MusicSourceRemovalJournalEntry;
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -57,6 +58,16 @@ fn from_artist_hex(s: &str) -> ArtistId {
 }
 
 impl Db {
+    #[cfg(test)]
+    pub(super) fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
+    #[cfg(test)]
+    pub(super) async fn close(&self) {
+        self.pool.close().await;
+    }
+
     /// Opens the persistent database, importing the previous cache copy once.
     pub async fn connect(data_dir: &Path, cache_dir: &Path) -> Result<Self, CacherError> {
         let url = data_dir.join("wiremann.db");
@@ -663,6 +674,44 @@ impl Db {
             artists,
             albums,
         })
+    }
+
+    pub async fn recover_music_source_removal(
+        &self,
+        operation: &MusicSourceRemovalJournalEntry,
+    ) -> Result<HashSet<TrackId>, CacherError> {
+        let mut library = self.load_library().await?;
+        let existing_ids = library.tracks.keys().copied().collect::<HashSet<_>>();
+        let preview = library
+            .preview_music_source_removal(&operation.source, &operation.registered_roots)
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        library
+            .remove_music_source(&preview, &operation.registered_roots)
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+
+        let mut removed_ids = operation
+            .removed_track_ids
+            .iter()
+            .copied()
+            .map(TrackId)
+            .collect::<HashSet<_>>();
+        removed_ids.extend(
+            existing_ids
+                .into_iter()
+                .filter(|id| !library.tracks.contains_key(id)),
+        );
+        removed_ids.retain(|id| !library.tracks.contains_key(id));
+
+        self.write_library(&library).await?;
+
+        let mut queue = self.load_queue().await?;
+        queue.remove_tracks(&removed_ids);
+        self.write_queue(&queue).await?;
+
+        let mut favorites = self.load_favorites().await?;
+        favorites.retain(|id| !removed_ids.contains(id));
+        self.write_favorites(&favorites).await?;
+        Ok(removed_ids)
     }
 
     pub async fn write_queue(&self, state: &QueueState) -> Result<(), CacherError> {

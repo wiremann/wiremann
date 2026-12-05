@@ -72,6 +72,7 @@ pub struct Settings {
     pub playback: PlaybackSettings,
     pub audio: AudioSettings,
     pub library: LibrarySettings,
+    pub pending_music_source_removals: Vec<MusicSourceRemovalJournalEntry>,
     pub lyrics: LyricsSettings,
     pub artwork: ArtworkSettings,
     pub privacy: PrivacySettings,
@@ -89,6 +90,7 @@ impl Default for Settings {
             playback: PlaybackSettings::default(),
             audio: AudioSettings::default(),
             library: LibrarySettings::default(),
+            pending_music_source_removals: Vec::new(),
             lyrics: LyricsSettings::default(),
             artwork: ArtworkSettings::default(),
             privacy: PrivacySettings::default(),
@@ -96,6 +98,14 @@ impl Default for Settings {
             advanced: AdvancedSettings::default(),
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MusicSourceRemovalJournalEntry {
+    pub operation_id: String,
+    pub source: PathBuf,
+    pub registered_roots: Vec<PathBuf>,
+    pub removed_track_ids: Vec<[u8; 16]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -452,6 +462,7 @@ impl AdvancedSettings {
 #[derive(Clone, Debug)]
 pub struct SettingsStore {
     pub settings: Settings,
+    pub recovery_error: Option<String>,
     path: PathBuf,
 }
 
@@ -461,6 +472,7 @@ impl SettingsStore {
         if !path.exists() {
             return Ok(Self {
                 settings: Settings::default(),
+                recovery_error: None,
                 path,
             });
         }
@@ -485,8 +497,23 @@ impl SettingsStore {
             }
         }
         settings.library.folders = normalized_folders;
+        for operation in &mut settings.pending_music_source_removals {
+            operation.source = normalize_music_source_path(&operation.source)?;
+            let mut roots = Vec::with_capacity(operation.registered_roots.len());
+            for root in &operation.registered_roots {
+                let root = normalize_music_source_path(root)?;
+                if !roots.contains(&root) {
+                    roots.push(root);
+                }
+            }
+            operation.registered_roots = roots;
+        }
 
-        Ok(Self { settings, path })
+        Ok(Self {
+            settings,
+            recovery_error: None,
+            path,
+        })
     }
 
     pub fn save(&mut self) -> Result<(), SettingsError> {
@@ -503,6 +530,78 @@ impl SettingsStore {
 
     pub fn registered_music_sources(&self) -> &[PathBuf] {
         &self.settings.library.folders
+    }
+
+    pub fn pending_music_source_removals(&self) -> &[MusicSourceRemovalJournalEntry] {
+        &self.settings.pending_music_source_removals
+    }
+
+    pub fn has_pending_music_source_removal(&self) -> bool {
+        !self.settings.pending_music_source_removals.is_empty()
+    }
+
+    pub(crate) fn begin_music_source_removal(
+        &mut self,
+        operation: MusicSourceRemovalJournalEntry,
+    ) -> Result<bool, SettingsError> {
+        if self.has_pending_music_source_removal() {
+            return Ok(false);
+        }
+
+        let source = normalize_music_source_path(&operation.source)?;
+        if !self.settings.library.folders.contains(&source) {
+            return Ok(false);
+        }
+        let mut operation = operation;
+        operation.source = source;
+        operation.registered_roots = operation
+            .registered_roots
+            .iter()
+            .map(|root| normalize_music_source_path(root))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let previous_settings = self.settings.clone();
+        self.settings.pending_music_source_removals.push(operation);
+        if let Err(error) = self.save() {
+            self.settings = previous_settings;
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn complete_music_source_removal(
+        &mut self,
+        operation_id: &str,
+    ) -> Result<bool, SettingsError> {
+        let Some(operation_index) = self
+            .settings
+            .pending_music_source_removals
+            .iter()
+            .position(|operation| operation.operation_id == operation_id)
+        else {
+            return Ok(false);
+        };
+
+        let previous_settings = self.settings.clone();
+        let operation = self
+            .settings
+            .pending_music_source_removals
+            .remove(operation_index);
+        if let Some(source_index) = self
+            .settings
+            .library
+            .folders
+            .iter()
+            .position(|source| source == &operation.source)
+        {
+            self.settings.library.folders.remove(source_index);
+        }
+        if let Err(error) = self.save() {
+            self.settings = previous_settings;
+            return Err(error);
+        }
+        self.recovery_error = None;
+        Ok(true)
     }
 
     pub fn register_music_source(&mut self, path: &Path) -> Result<bool, SettingsError> {
@@ -537,25 +636,6 @@ impl SettingsStore {
             return Err(error);
         }
         Ok(true)
-    }
-
-    pub(crate) fn restore_music_source_at(
-        &mut self,
-        path: &Path,
-        index: usize,
-    ) -> Result<(), SettingsError> {
-        let path = normalize_music_source_path(path)?;
-        if self.settings.library.folders.contains(&path) {
-            return Ok(());
-        }
-
-        let index = index.min(self.settings.library.folders.len());
-        self.settings.library.folders.insert(index, path);
-        if let Err(error) = self.save() {
-            self.settings.library.folders.remove(index);
-            return Err(error);
-        }
-        Ok(())
     }
 }
 
@@ -615,6 +695,95 @@ mod music_source_tests {
 
         let reloaded = SettingsStore::load(&settings_path).unwrap();
         assert_eq!(reloaded.registered_music_sources(), [folder]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn source_removal_journal_survives_reload_and_completes_atomically() {
+        let root = temp_dir();
+        let settings_path = root.join("settings.ron");
+        let source = root.join("music");
+        let nested = source.join("rock");
+        let mut store = SettingsStore::load(&settings_path).unwrap();
+        store.register_music_source(&source).unwrap();
+        store.register_music_source(&nested).unwrap();
+
+        let operation = MusicSourceRemovalJournalEntry {
+            operation_id: "removal-1".to_string(),
+            source: source.clone(),
+            registered_roots: vec![source.clone(), nested.clone()],
+            removed_track_ids: vec![[1; 16]],
+        };
+        assert!(store.begin_music_source_removal(operation).unwrap());
+        assert_eq!(
+            store.registered_music_sources(),
+            [source.clone(), nested.clone()]
+        );
+
+        let mut reloaded = SettingsStore::load(&settings_path).unwrap();
+        assert_eq!(reloaded.pending_music_source_removals().len(), 1);
+        assert_eq!(
+            reloaded.pending_music_source_removals()[0].removed_track_ids,
+            [[1; 16]]
+        );
+        assert!(reloaded.complete_music_source_removal("removal-1").unwrap());
+        assert_eq!(reloaded.registered_music_sources(), [nested.clone()]);
+        assert!(!reloaded.has_pending_music_source_removal());
+
+        let after_completion = SettingsStore::load(&settings_path).unwrap();
+        assert_eq!(after_completion.registered_music_sources(), [nested]);
+        assert!(!after_completion.has_pending_music_source_removal());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_journal_write_keeps_registered_source_and_no_pending_intent() {
+        let root = temp_dir();
+        let settings_path = root.join("missing").join("settings.ron");
+        let source = root.join("music");
+        let mut store = SettingsStore::load(&settings_path).unwrap();
+        store.settings.library.folders.push(source.clone());
+        let operation = MusicSourceRemovalJournalEntry {
+            operation_id: "removal-failed".to_string(),
+            source: source.clone(),
+            registered_roots: vec![source.clone()],
+            removed_track_ids: vec![],
+        };
+
+        assert!(store.begin_music_source_removal(operation).is_err());
+        assert_eq!(store.registered_music_sources(), [source]);
+        assert!(!store.has_pending_music_source_removal());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_journal_completion_keeps_intent_for_the_next_restart() {
+        let root = temp_dir();
+        let settings_path = root.join("settings.ron");
+        let source = root.join("music");
+        let mut store = SettingsStore::load(&settings_path).unwrap();
+        store.register_music_source(&source).unwrap();
+        store
+            .begin_music_source_removal(MusicSourceRemovalJournalEntry {
+                operation_id: "completion-failure".to_string(),
+                source: source.clone(),
+                registered_roots: vec![source.clone()],
+                removed_track_ids: vec![[3; 16]],
+            })
+            .unwrap();
+
+        store.path = root.join("missing").join("settings.ron");
+        assert!(
+            store
+                .complete_music_source_removal("completion-failure")
+                .is_err()
+        );
+        assert_eq!(store.registered_music_sources(), [source.clone()]);
+        assert!(store.has_pending_music_source_removal());
+
+        let reloaded = SettingsStore::load(&settings_path).unwrap();
+        assert_eq!(reloaded.registered_music_sources(), [source]);
+        assert!(reloaded.has_pending_music_source_removal());
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -143,6 +143,11 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                     system_integration_rx,
                     lyrics_manager_tx,
                     lyrics_manager_rx,
+                    settings
+                        .pending_music_source_removals()
+                        .iter()
+                        .map(|operation| operation.source.clone())
+                        .collect(),
                 );
 
                 spawn_worker("audio", move || audio.run());

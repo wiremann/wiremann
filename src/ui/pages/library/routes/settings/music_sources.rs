@@ -174,7 +174,8 @@ pub(super) fn render(
             let available = source.is_dir();
             let is_scanning = matches!(scan_state, MusicSourceScanState::Scanning { .. });
             let is_queued = scan_state == MusicSourceScanState::Queued;
-            let rescan_disabled = is_scanning || is_queued;
+            let removal_pending = scan_state == MusicSourceScanState::RemovalPending;
+            let rescan_disabled = is_scanning || is_queued || removal_pending;
             let source_label = source.display().to_string();
             let entity_for_rescan = entity.clone();
             let entity_for_remove = entity.clone();
@@ -225,6 +226,9 @@ pub(super) fn render(
             let scan_message = match scan_state {
                 MusicSourceScanState::Idle => None,
                 MusicSourceScanState::Queued => Some("Scan queued".to_string()),
+                MusicSourceScanState::RemovalPending => {
+                    Some("Removal pending recovery; source actions are paused".to_string())
+                }
                 MusicSourceScanState::Scanning {
                     discovering,
                     discovered,
@@ -301,9 +305,15 @@ pub(super) fn render(
                             .rounded_md()
                             .bg(theme.app_bg)
                             .text_xs()
-                            .cursor_pointer()
-                            .hover(|this| this.bg(theme.settings_control_bg_hover))
+                            .when(!removal_pending, |this| {
+                                this.cursor_pointer()
+                                    .hover(|this| this.bg(theme.settings_control_bg_hover))
+                            })
+                            .when(removal_pending, |this| this.opacity(0.5))
                             .on_click(move |_, _, cx| {
+                                if removal_pending {
+                                    return;
+                                }
                                 let result = cx
                                     .global::<Controller>()
                                     .clone()

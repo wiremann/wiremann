@@ -97,6 +97,12 @@ pub enum ImageProcessorEvent {
 #[derive(Clone, PartialEq, Debug)]
 pub enum CacherEvent {
     AppState(Box<AppState>),
+    MusicSourceRecoveryCompleted {
+        operations: Vec<crate::settings::MusicSourceRemovalJournalEntry>,
+    },
+    MusicSourceRecoveryFailed {
+        error: String,
+    },
     ScanLibraryPersisted {
         scan_id: ScanId,
         error: Option<String>,
