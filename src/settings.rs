@@ -39,6 +39,30 @@ fn write_atomic(path: &Path, data: &str) -> Result<(), SettingsError> {
     Ok(())
 }
 
+pub fn normalize_music_source_path(path: &Path) -> Result<PathBuf, std::io::Error> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+
+    let mut normalized = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            std::path::Component::Prefix(_) | std::path::Component::RootDir => {
+                normalized.push(component.as_os_str());
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                normalized.pop();
+            }
+            std::path::Component::Normal(_) => normalized.push(component.as_os_str()),
+        }
+    }
+
+    Ok(normalized)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -453,6 +477,14 @@ impl SettingsStore {
             settings.schema_version = SETTINGS_SCHEMA_VERSION;
         }
         settings.validate();
+        let mut normalized_folders = Vec::with_capacity(settings.library.folders.len());
+        for folder in &settings.library.folders {
+            let folder = normalize_music_source_path(folder)?;
+            if !normalized_folders.contains(&folder) {
+                normalized_folders.push(folder);
+            }
+        }
+        settings.library.folders = normalized_folders;
 
         Ok(Self { settings, path })
     }
@@ -467,6 +499,63 @@ impl SettingsStore {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub fn registered_music_sources(&self) -> &[PathBuf] {
+        &self.settings.library.folders
+    }
+
+    pub fn register_music_source(&mut self, path: &Path) -> Result<bool, SettingsError> {
+        let path = normalize_music_source_path(path)?;
+        if self.settings.library.folders.contains(&path) {
+            return Ok(false);
+        }
+
+        self.settings.library.folders.push(path);
+        if let Err(error) = self.save() {
+            self.settings.library.folders.pop();
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    pub fn remove_music_source(&mut self, path: &Path) -> Result<bool, SettingsError> {
+        let path = normalize_music_source_path(path)?;
+        let Some(index) = self
+            .settings
+            .library
+            .folders
+            .iter()
+            .position(|folder| folder == &path)
+        else {
+            return Ok(false);
+        };
+
+        let removed = self.settings.library.folders.remove(index);
+        if let Err(error) = self.save() {
+            self.settings.library.folders.insert(index, removed);
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn restore_music_source_at(
+        &mut self,
+        path: &Path,
+        index: usize,
+    ) -> Result<(), SettingsError> {
+        let path = normalize_music_source_path(path)?;
+        if self.settings.library.folders.contains(&path) {
+            return Ok(());
+        }
+
+        let index = index.min(self.settings.library.folders.len());
+        self.settings.library.folders.insert(index, path);
+        if let Err(error) = self.save() {
+            self.settings.library.folders.remove(index);
+            return Err(error);
+        }
+        Ok(())
     }
 }
 
@@ -486,3 +575,68 @@ impl Settings {
 }
 
 impl Global for SettingsStore {}
+
+#[cfg(test)]
+mod music_source_tests {
+    use super::*;
+
+    fn temp_dir() -> PathBuf {
+        let path = std::env::temp_dir().join(format!("wiremann-settings-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn normalizes_paths_without_requiring_them_to_exist() {
+        let root = temp_dir();
+        let path = root.join("music").join("..").join("missing");
+
+        assert_eq!(
+            normalize_music_source_path(&path).unwrap(),
+            root.join("missing")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn registration_deduplicates_normalized_paths_and_survives_reload() {
+        let root = temp_dir();
+        let settings_path = root.join("settings.ron");
+        let mut store = SettingsStore::load(&settings_path).unwrap();
+        let folder = root.join("music");
+
+        assert!(store.register_music_source(&folder).unwrap());
+        assert!(
+            !store
+                .register_music_source(&root.join("music").join("..").join("music"))
+                .unwrap()
+        );
+        assert_eq!(store.registered_music_sources(), [folder.clone()]);
+
+        let reloaded = SettingsStore::load(&settings_path).unwrap();
+        assert_eq!(reloaded.registered_music_sources(), [folder]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn settings_without_registered_folders_load_with_an_empty_list() {
+        let root = temp_dir();
+        let settings_path = root.join("settings.ron");
+        fs::write(&settings_path, "(schema_version: 3)").unwrap();
+
+        let store = SettingsStore::load(&settings_path).unwrap();
+        assert!(store.registered_music_sources().is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_settings_write_does_not_change_registered_sources() {
+        let root = temp_dir();
+        let missing_parent = root.join("missing").join("settings.ron");
+        let mut store = SettingsStore::load(&missing_parent).unwrap();
+
+        assert!(store.register_music_source(&root.join("music")).is_err());
+        assert!(store.registered_music_sources().is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+}
