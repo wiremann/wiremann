@@ -1,7 +1,7 @@
 use super::{
     App, AudioEvent, CacherCommand, Controller, ControllerError, Duration, Entity, HashSet,
-    ImageKind, ImageProcessorCommand, Instant, PlaybackStatus, ScannerCommand,
-    SystemIntegrationCommand, Wiremann, duration_to_slider,
+    ImageKind, ImageProcessorCommand, Instant, PlaybackStatus, SystemIntegrationCommand, Wiremann,
+    duration_to_slider,
 };
 use crate::settings::SettingsStore;
 use crate::ui::pages::player::lyrics::{LyricsState, LyricsStatus};
@@ -107,9 +107,7 @@ impl Controller {
             AudioEvent::TrackLoaded(track_id, path) => {
                 let state = self.state.read(cx);
                 if !state.library.tracks.contains_key(track_id) {
-                    let _ = self
-                        .scanner_tx
-                        .send(ScannerCommand::ScanTrack(path.clone()));
+                    self.scan_track(path.clone());
                 }
 
                 // Always send album art extraction — the path is valid even if the track

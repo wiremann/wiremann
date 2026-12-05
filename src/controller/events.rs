@@ -74,6 +74,9 @@ pub enum ScannerEvent {
         processed: usize,
         total: usize,
     },
+    TrackImportFinished {
+        path: PathBuf,
+    },
     ScanWorkFinished {
         scan_id: ScanId,
         errors: Vec<ScanError>,

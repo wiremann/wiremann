@@ -320,6 +320,30 @@ impl QueueState {
         let track_idx = self.tracks.iter().position(|&t| t == id)?;
         self.order.iter().position(|&o| o == track_idx)
     }
+
+    pub fn remove_tracks(&mut self, removed: &std::collections::HashSet<TrackId>) -> bool {
+        let mut old_to_new = vec![None; self.tracks.len()];
+        let mut tracks = Vec::with_capacity(self.tracks.len());
+        for (old_index, track_id) in self.tracks.iter().copied().enumerate() {
+            if !removed.contains(&track_id) {
+                old_to_new[old_index] = Some(tracks.len());
+                tracks.push(track_id);
+            }
+        }
+
+        if tracks.len() == self.tracks.len() {
+            return false;
+        }
+
+        let order = self
+            .order
+            .iter()
+            .filter_map(|old_index| old_to_new.get(*old_index).copied().flatten())
+            .collect();
+        self.tracks = tracks;
+        self.order = order;
+        true
+    }
 }
 
 impl AppState {
@@ -337,6 +361,40 @@ impl AppState {
             self.favorites.push(id);
             true
         }
+    }
+
+    pub fn remove_deleted_tracks(
+        &mut self,
+        removed: &std::collections::HashSet<TrackId>,
+    ) -> (bool, bool, bool, bool) {
+        let queue_changed = self.queue.remove_tracks(removed);
+        let previous_favorites_len = self.favorites.len();
+        self.favorites.retain(|id| !removed.contains(id));
+        let favorites_changed = self.favorites.len() != previous_favorites_len;
+
+        let stop_playback = self
+            .playback
+            .current
+            .is_some_and(|id| removed.contains(&id));
+        let previous_playback = self.playback.clone();
+        if stop_playback {
+            self.playback.current = None;
+            self.playback.current_index = 0;
+            self.playback.position = Duration::ZERO;
+            self.playback.status = PlaybackStatus::Stopped;
+        } else if let Some(current) = self.playback.current
+            && let Some(index) = self.queue.get_index(current)
+        {
+            self.playback.current_index = index;
+        }
+        let playback_changed = self.playback != previous_playback;
+
+        (
+            queue_changed,
+            favorites_changed,
+            playback_changed,
+            stop_playback,
+        )
     }
 }
 
@@ -410,17 +468,27 @@ impl LibraryState {
                 }
             }
         }
-        let affected_tracks = source_entries
-            .iter()
-            .map(|(id, _)| *id)
-            .collect::<std::collections::HashSet<_>>();
         let mut tracks_to_delete = 0;
         let mut tracks_to_preserve = 0;
-        for id in affected_tracks {
-            let track = &self.tracks[&id];
+        for (id, track) in &self.tracks {
+            let covered_by_source =
+                track
+                    .sources
+                    .iter()
+                    .try_fold(false, |covered, source_entry| {
+                        if covered {
+                            return Ok(true);
+                        }
+                        Ok::<_, io::Error>(
+                            normalize_music_source_path(&source_entry.path)?.starts_with(&source),
+                        )
+                    })?;
+            if !covered_by_source {
+                continue;
+            }
             let removed_count = source_entries
                 .iter()
-                .filter(|(source_id, _)| *source_id == id)
+                .filter(|(source_id, _)| source_id == id)
                 .count();
             if track.sources.len() == removed_count {
                 tracks_to_delete += 1;
@@ -791,6 +859,7 @@ mod playlist_tests {
                 .unwrap();
             assert_eq!(preview.file_sources_to_remove, 1);
             assert_eq!(preview.tracks_to_delete, 1);
+            assert_eq!(preview.tracks_to_preserve, 1);
             library
                 .remove_music_source(&preview, &[parent.clone(), nested.clone()])
                 .unwrap();
@@ -803,6 +872,27 @@ mod playlist_tests {
                 .preview_music_source_removal(&nested, &[parent.clone(), nested.clone()])
                 .unwrap();
             assert_eq!(overlapping.file_sources_to_remove, 0);
+            assert_eq!(overlapping.tracks_to_delete, 0);
+            assert_eq!(overlapping.tracks_to_preserve, 1);
+            library
+                .remove_music_source(&overlapping, &[parent.clone(), nested.clone()])
+                .unwrap();
+            assert!(library.tracks.contains_key(&nested_track));
+            assert_eq!(
+                library.tracks[&nested_track].sources[0].path,
+                PathBuf::from("/music/rock/a.mp3")
+            );
+
+            let parent_only = [parent.clone()];
+            let parent_preview = library
+                .preview_music_source_removal(&parent, &parent_only)
+                .unwrap();
+            assert_eq!(parent_preview.file_sources_to_remove, 1);
+            assert_eq!(parent_preview.tracks_to_delete, 1);
+            library
+                .remove_music_source(&parent_preview, &parent_only)
+                .unwrap();
+            assert!(!library.tracks.contains_key(&nested_track));
         }
 
         #[test]
@@ -1010,6 +1100,41 @@ mod playlist_tests {
         assert!(library.playlists.is_empty());
         assert!(library.tracks.contains_key(&track_id));
         assert!(!library.delete_playlist(playlist_id));
+    }
+
+    #[test]
+    fn removing_library_tracks_cleans_queue_favorites_and_playback_references() {
+        let current = track_id(1);
+        let removed = track_id(2);
+        let retained = track_id(3);
+        let mut state = AppState::default();
+        state.queue = QueueState {
+            tracks: vec![current, removed, retained],
+            order: vec![1, 0, 2],
+        };
+        state.favorites = vec![removed, retained];
+        state.playback.current = Some(current);
+        state.playback.current_index = 1;
+
+        assert_eq!(
+            state.remove_deleted_tracks(&std::collections::HashSet::from([removed])),
+            (true, true, true, false)
+        );
+        assert_eq!(state.queue.tracks, [current, retained]);
+        assert_eq!(state.queue.order, [0, 1]);
+        assert_eq!(state.favorites, [retained]);
+        assert_eq!(state.playback.current, Some(current));
+        assert_eq!(state.playback.current_index, 0);
+
+        assert_eq!(
+            state.remove_deleted_tracks(&std::collections::HashSet::from([current])),
+            (true, false, true, true)
+        );
+        assert_eq!(state.queue.tracks, [retained]);
+        assert_eq!(state.queue.order, [0]);
+        assert_eq!(state.playback.current, None);
+        assert_eq!(state.playback.status, PlaybackStatus::Stopped);
+        assert_eq!(state.playback.current_index, 0);
     }
 
     #[test]

@@ -4,6 +4,7 @@ use super::{
     Wiremann, drop_images_from_app, duration_to_slider, notify_image_views,
     pick_playlist_thumbnail_tracks, rgb,
 };
+use crate::controller::commands::AudioCommand;
 use crate::settings::SettingsStore;
 
 fn startup_playback_status(
@@ -38,8 +39,12 @@ impl Controller {
                     .remove(mutation_id);
                 if let Some(error) = error {
                     if let Some(pending) = pending {
-                        let current_library = self.state.read(cx).library.clone();
-                        if current_library == pending.removed_library {
+                        let current_state = self.state.read(cx).clone();
+                        if current_state.library == pending.removed_library
+                            && current_state.queue == pending.removed_queue
+                            && current_state.favorites == pending.removed_favorites
+                            && current_state.playback == pending.removed_playback
+                        {
                             match cx
                                 .global_mut::<SettingsStore>()
                                 .restore_music_source_at(&pending.source, pending.source_index)
@@ -47,8 +52,44 @@ impl Controller {
                                 Ok(()) => {
                                     self.state.update(cx, |state, cx| {
                                         state.library = pending.previous_library;
+                                        state.queue = pending.previous_queue.clone();
+                                        state.favorites = pending.previous_favorites.clone();
+                                        state.playback = pending.previous_playback.clone();
                                         cx.notify();
                                     });
+                                    self.persist_queue_state(cx, pending.previous_queue);
+                                    let _ = self.cacher_tx.send(
+                                        crate::controller::commands::CacherCommand::WriteFavorites(
+                                            pending.previous_favorites,
+                                        ),
+                                    );
+                                    self.persist_playback_state(
+                                        cx,
+                                        pending.previous_playback.clone(),
+                                    );
+                                    if let Some(track_id) = pending.previous_playback.current
+                                        && let Some(source) = self
+                                            .state
+                                            .read(cx)
+                                            .library
+                                            .tracks
+                                            .get(&track_id)
+                                            .and_then(|track| track.get_valid_source())
+                                    {
+                                        match pending.previous_playback.status {
+                                            PlaybackStatus::Playing => {
+                                                self.load_audio(&track_id, cx);
+                                            }
+                                            PlaybackStatus::Paused => {
+                                                let _ =
+                                                    self.audio_tx.send(AudioCommand::LoadPaused(
+                                                        track_id,
+                                                        source.path.clone(),
+                                                    ));
+                                            }
+                                            PlaybackStatus::Stopped => {}
+                                        }
+                                    }
                                 }
                                 Err(settings_error) => {
                                     tracing::error!(

@@ -173,6 +173,9 @@ impl Controller {
                     cx.notify();
                 });
             }
+            ScannerEvent::TrackImportFinished { path } => {
+                self.finish_track_import(path);
+            }
             ScannerEvent::ScanWorkFinished { scan_id, errors } => {
                 let start = Instant::now();
                 trace!(thread_id = ?std::thread::current().id(), ?scan_id, "controller handling ScanWorkFinished");
@@ -183,7 +186,14 @@ impl Controller {
                 if let Some(scan) = self.scan_results.lock().unwrap().get_mut(scan_id) {
                     scan.result.errors.extend(errors.iter().cloned());
                 }
-                self.persist_scan_library_state(*scan_id, cx);
+                if !self.persist_scan_library_state(*scan_id, cx) {
+                    self.handle_scan_persisted(
+                        cx,
+                        *scan_id,
+                        Some("database worker is unavailable".to_string()),
+                        view,
+                    )?;
+                }
                 trace!(thread_id = ?std::thread::current().id(), elapsed_ms = ?start.elapsed().as_millis(), "controller queued scan persistence");
             }
         }

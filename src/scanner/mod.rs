@@ -148,19 +148,29 @@ impl Scanner {
         let worker_path = path.clone();
         let spawn = std::thread::Builder::new()
             .name("scan-track".to_string())
-            .spawn(move || match scan_file(&worker_path, &scan_record) {
-                Ok(item) => {
-                    let _ = tx.send(ScannerEvent::UpsertTracks {
-                        scan_id: None,
-                        tracks: vec![item],
-                    });
+            .spawn(move || {
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    scan_file(&worker_path, &scan_record)
+                }));
+                match result {
+                    Ok(Ok(item)) => {
+                        let _ = tx.send(ScannerEvent::UpsertTracks {
+                            scan_id: None,
+                            tracks: vec![item],
+                        });
+                    }
+                    Ok(Err(error)) => {
+                        trace!(%error, path = %worker_path.display(), "single-track import failed");
+                    }
+                    Err(_) => {
+                        error!(path = %worker_path.display(), "single-track import worker panicked");
+                    }
                 }
-                Err(error) => {
-                    trace!(%error, path = %worker_path.display(), "single-track import failed");
-                }
+                let _ = tx.send(ScannerEvent::TrackImportFinished { path: worker_path });
             });
         if let Err(error) = spawn {
             error!(%error, path = %path.display(), "could not start single-track import");
+            let _ = self.tx.send(ScannerEvent::TrackImportFinished { path });
         }
     }
 
@@ -401,6 +411,7 @@ fn is_supported_audio_extension(extension: &str, file_types: &BTreeSet<AudioFile
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::AppPaths;
     use crossbeam_channel::unbounded;
 
     fn temp_dir() -> PathBuf {
@@ -547,5 +558,61 @@ mod tests {
         assert_eq!(tracks.len(), 2);
         assert_eq!(tracks[0].track.id, tracks[1].track.id);
         std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn single_track_import_emits_terminal_event_after_upsert() {
+        let parent = temp_dir();
+        let path = parent.join("import.mp3");
+        std::fs::write(&path, []).unwrap();
+        let (scanner, _, events) = Scanner::new(
+            AppPaths {
+                cache: parent.join("cache"),
+                config: parent.join("config"),
+                data: parent.join("data"),
+                state: parent.join("state"),
+            },
+            audio_types(),
+        );
+
+        scanner.scan_track(path.clone());
+
+        assert!(matches!(
+            events.recv_timeout(std::time::Duration::from_secs(2)).unwrap(),
+            ScannerEvent::UpsertTracks { scan_id: None, tracks }
+                if tracks.len() == 1 && tracks[0].track.source.path == path
+        ));
+        assert_eq!(
+            events
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap(),
+            ScannerEvent::TrackImportFinished { path: path.clone() }
+        );
+        std::fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[test]
+    fn failed_single_track_import_still_emits_terminal_event() {
+        let parent = temp_dir();
+        let path = parent.join("missing.mp3");
+        let (scanner, _, events) = Scanner::new(
+            AppPaths {
+                cache: parent.join("cache"),
+                config: parent.join("config"),
+                data: parent.join("data"),
+                state: parent.join("state"),
+            },
+            audio_types(),
+        );
+
+        scanner.scan_track(path.clone());
+
+        assert_eq!(
+            events
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap(),
+            ScannerEvent::TrackImportFinished { path }
+        );
+        std::fs::remove_dir_all(parent).unwrap();
     }
 }

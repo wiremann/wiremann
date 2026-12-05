@@ -73,6 +73,7 @@ pub struct Controller {
     active_scan: Arc<Mutex<Option<ScanId>>>,
     pending_scan_paths: Arc<Mutex<VecDeque<PathBuf>>>,
     active_scan_paths: Arc<Mutex<HashMap<ScanId, PathBuf>>>,
+    active_track_imports: Arc<Mutex<HashMap<PathBuf, usize>>>,
     pending_music_source_removals:
         Arc<Mutex<HashMap<LibraryMutationId, PendingMusicSourceRemoval>>>,
     library_revision: Arc<AtomicU64>,
@@ -120,6 +121,12 @@ struct PendingMusicSourceRemoval {
     source_index: usize,
     previous_library: crate::controller::state::LibraryState,
     removed_library: crate::controller::state::LibraryState,
+    previous_queue: crate::controller::state::QueueState,
+    removed_queue: crate::controller::state::QueueState,
+    previous_favorites: Vec<TrackId>,
+    removed_favorites: Vec<TrackId>,
+    previous_playback: crate::controller::state::PlaybackState,
+    removed_playback: crate::controller::state::PlaybackState,
 }
 
 #[derive(Default)]
@@ -205,6 +212,7 @@ impl Controller {
             active_scan: Arc::new(Mutex::new(None)),
             pending_scan_paths: Arc::new(Mutex::new(VecDeque::new())),
             active_scan_paths: Arc::new(Mutex::new(HashMap::new())),
+            active_track_imports: Arc::new(Mutex::new(HashMap::new())),
             pending_music_source_removals: Arc::new(Mutex::new(HashMap::new())),
             library_revision: Arc::new(AtomicU64::new(0)),
         }
@@ -222,14 +230,16 @@ impl Controller {
             .send(CacherCommand::WriteLibraryState { revision, state });
     }
 
-    fn persist_scan_library_state(&self, scan_id: ScanId, cx: &App) {
+    fn persist_scan_library_state(&self, scan_id: ScanId, cx: &App) -> bool {
         let revision = self.next_library_revision();
         let state = self.state.read(cx).library.clone();
-        let _ = self.cacher_tx.send(CacherCommand::PersistScanLibrary {
-            scan_id,
-            revision,
-            state,
-        });
+        self.cacher_tx
+            .send(CacherCommand::PersistScanLibrary {
+                scan_id,
+                revision,
+                state,
+            })
+            .is_ok()
     }
 
     pub fn take_scan_result(&self, scan_id: ScanId) -> Option<ScanResult> {
@@ -477,7 +487,8 @@ impl Controller {
         cx: &mut App,
     ) -> Result<MusicSourceRemovalReceipt, MusicSourceError> {
         let sources = self.registered_music_sources(cx);
-        let previous_library = self.state.read(cx).library.clone();
+        let previous_state = self.state.read(cx).clone();
+        let previous_library = previous_state.library.clone();
         let mut removed_library = previous_library.clone();
         let current_preview = removed_library.remove_music_source(preview, &sources)?;
         if self.source_has_pending_scan(&current_preview.source) {
@@ -516,10 +527,34 @@ impl Controller {
             return Err(MusicSourceError::CacherUnavailable);
         }
 
-        self.state.update(cx, |state, cx| {
-            state.library = removed_library.clone();
-            cx.notify();
-        });
+        let removed_tracks = previous_library
+            .tracks
+            .keys()
+            .filter(|id| !removed_library.tracks.contains_key(id))
+            .copied()
+            .collect::<HashSet<_>>();
+        let (queue_changed, favorites_changed, playback_changed, stop_playback) =
+            self.state.update(cx, |state, cx| {
+                state.library = removed_library.clone();
+                let changes = state.remove_deleted_tracks(&removed_tracks);
+                cx.notify();
+                changes
+            });
+        if stop_playback {
+            let _ = self.audio_tx.send(AudioCommand::Stop);
+        }
+        if queue_changed {
+            self.persist_queue_state(cx, self.state.read(cx).queue.clone());
+        }
+        if favorites_changed {
+            let _ = self.cacher_tx.send(CacherCommand::WriteFavorites(
+                self.state.read(cx).favorites.clone(),
+            ));
+        }
+        if playback_changed {
+            self.persist_playback_state(cx, self.state.read(cx).playback.clone());
+        }
+        let removed_state = self.state.read(cx).clone();
         self.pending_music_source_removals.lock().unwrap().insert(
             mutation_id,
             PendingMusicSourceRemoval {
@@ -527,6 +562,12 @@ impl Controller {
                 source_index,
                 previous_library,
                 removed_library,
+                previous_queue: previous_state.queue,
+                removed_queue: removed_state.queue,
+                previous_favorites: previous_state.favorites,
+                removed_favorites: removed_state.favorites,
+                previous_playback: previous_state.playback,
+                removed_playback: removed_state.playback,
             },
         );
 
@@ -537,8 +578,10 @@ impl Controller {
     }
 
     fn source_has_pending_scan(&self, source: &Path) -> bool {
-        let overlaps =
-            |scan_path: &Path| scan_path.starts_with(source) || source.starts_with(scan_path);
+        let overlaps = |scan_path: &Path| match normalize_music_source_path(scan_path) {
+            Ok(scan_path) => scan_path.starts_with(source) || source.starts_with(&scan_path),
+            Err(_) => true,
+        };
         self.active_scan_paths
             .lock()
             .unwrap()
@@ -549,6 +592,12 @@ impl Controller {
                 .lock()
                 .unwrap()
                 .iter()
+                .any(|path| overlaps(path))
+            || self
+                .active_track_imports
+                .lock()
+                .unwrap()
+                .keys()
                 .any(|path| overlaps(path))
     }
 
@@ -736,7 +785,30 @@ impl Controller {
     }
 
     pub fn scan_track(&self, path: PathBuf) {
-        let _ = self.scanner_tx.send(ScannerCommand::ScanTrack(path));
+        *self
+            .active_track_imports
+            .lock()
+            .unwrap()
+            .entry(path.clone())
+            .or_default() += 1;
+        if self
+            .scanner_tx
+            .send(ScannerCommand::ScanTrack(path.clone()))
+            .is_err()
+        {
+            self.finish_track_import(&path);
+            tracing::warn!(path = %path.display(), "scanner unavailable for single-track import");
+        }
+    }
+
+    fn finish_track_import(&self, path: &Path) {
+        let mut imports = self.active_track_imports.lock().unwrap();
+        if let Some(count) = imports.get_mut(path) {
+            *count -= 1;
+            if *count == 0 {
+                imports.remove(path);
+            }
+        }
     }
 
     pub fn play(&self) {
