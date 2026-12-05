@@ -140,6 +140,15 @@ impl Controller {
             }
             ScannerEvent::ScanStarted { scan_id, path } => {
                 *self.active_scan.lock().unwrap() = Some(*scan_id);
+                let mut pending_paths = self.pending_scan_paths.lock().unwrap();
+                if let Some(index) = pending_paths.iter().position(|queued| queued == path) {
+                    pending_paths.remove(index);
+                }
+                drop(pending_paths);
+                self.active_scan_paths
+                    .lock()
+                    .unwrap()
+                    .insert(*scan_id, path.clone());
                 self.scan_results
                     .lock()
                     .unwrap()
@@ -276,6 +285,7 @@ impl Controller {
             scan.complete = true;
         }
         self.folder_scan_playlists.lock().unwrap().remove(&scan_id);
+        self.active_scan_paths.lock().unwrap().remove(&scan_id);
         *self.active_scan.lock().unwrap() = None;
 
         self.scanner_tx.send(ScannerCommand::StartNextScan).ok();

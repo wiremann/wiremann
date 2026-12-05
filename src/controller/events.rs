@@ -14,6 +14,9 @@ use uuid::Uuid;
 #[derive(Clone, Copy, Hash, Eq, PartialEq, Debug, Default)]
 pub struct ScanId(pub Uuid);
 
+#[derive(Clone, Copy, Hash, Eq, PartialEq, Debug)]
+pub struct LibraryMutationId(pub Uuid);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScanError {
     pub path: Option<PathBuf>,
@@ -93,6 +96,10 @@ pub enum CacherEvent {
     AppState(Box<AppState>),
     ScanLibraryPersisted {
         scan_id: ScanId,
+        error: Option<String>,
+    },
+    LibraryMutationPersisted {
+        mutation_id: LibraryMutationId,
         error: Option<String>,
     },
 

@@ -106,6 +106,26 @@ impl Cacher {
                         });
                     }
                 }
+                CacherCommand::PersistLibraryMutation {
+                    mutation_id,
+                    revision,
+                    state,
+                } => {
+                    if let Err(error) = app_state_tx.send(CacheJob::PersistLibraryMutation {
+                        mutation_id,
+                        revision,
+                        state,
+                    }) {
+                        let mutation_id = match error.0 {
+                            CacheJob::PersistLibraryMutation { mutation_id, .. } => mutation_id,
+                            _ => unreachable!(),
+                        };
+                        let _ = self.tx.send(CacherEvent::LibraryMutationPersisted {
+                            mutation_id,
+                            error: Some("database worker is unavailable".to_string()),
+                        });
+                    }
+                }
 
                 CacherCommand::WritePlaybackState(state) => {
                     info!(action = "CacherCommand::WritePlaybackState", current = ?state.current, index = state.current_index, "received command, forwarding to app_state_worker");
@@ -345,6 +365,31 @@ impl Cacher {
                             .send(CacherEvent::ScanLibraryPersisted { scan_id, error });
                         result.map_err(Into::into)
                     }
+                    CacheJob::PersistLibraryMutation {
+                        mutation_id,
+                        revision,
+                        state,
+                    } => {
+                        let result = if !library_revisions.should_write(revision) {
+                            if library_revisions.is_persisted(revision) {
+                                Ok(())
+                            } else {
+                                Err(CacherError::IoError(std::io::Error::other(
+                                    "library mutation superseded by a write that was not persisted",
+                                )))
+                            }
+                        } else {
+                            rt.block_on(db.write_library(&state))
+                        };
+                        if result.is_ok() {
+                            library_revisions.record_persisted(revision);
+                        }
+                        let error = result.as_ref().err().map(ToString::to_string);
+                        let _ = cacher
+                            .tx
+                            .send(CacherEvent::LibraryMutationPersisted { mutation_id, error });
+                        result.map_err(Into::into)
+                    }
                     CacheJob::WriteQueueState(state) => {
                         info!(
                             action = "app_state_worker::WriteQueueState",
@@ -438,11 +483,20 @@ impl Cacher {
 
 fn fail_pending_scan_jobs(cacher: &Cacher, rx: &Receiver<CacheJob>, message: &str) {
     for job in rx.try_iter() {
-        if let CacheJob::PersistScanLibrary { scan_id, .. } = job {
-            let _ = cacher.tx.send(CacherEvent::ScanLibraryPersisted {
-                scan_id,
-                error: Some(message.to_string()),
-            });
+        match job {
+            CacheJob::PersistScanLibrary { scan_id, .. } => {
+                let _ = cacher.tx.send(CacherEvent::ScanLibraryPersisted {
+                    scan_id,
+                    error: Some(message.to_string()),
+                });
+            }
+            CacheJob::PersistLibraryMutation { mutation_id, .. } => {
+                let _ = cacher.tx.send(CacherEvent::LibraryMutationPersisted {
+                    mutation_id,
+                    error: Some(message.to_string()),
+                });
+            }
+            _ => {}
         }
     }
 }

@@ -853,3 +853,103 @@ impl Db {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_full_library_write_rolls_back_clear_and_replacement() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let root = std::env::temp_dir().join(format!("wiremann-db-{}", uuid::Uuid::new_v4()));
+            let data_dir = root.join("data");
+            let cache_dir = root.join("cache");
+            std::fs::create_dir_all(&data_dir).unwrap();
+            std::fs::create_dir_all(&cache_dir).unwrap();
+
+            let db = Db::connect(&data_dir, &cache_dir).await.unwrap();
+            let original_id = TrackId([41; 16]);
+            let original_album_id = AlbumId(6);
+            let mut original = LibraryState::default();
+            original.tracks.insert(
+                original_id,
+                Arc::new(Track {
+                    id: original_id,
+                    sources: vec![TrackSource {
+                        path: std::path::PathBuf::from("/music/original.mp3"),
+                        size: 100,
+                        modified: 200,
+                    }],
+                    title: "Original".into(),
+                    artists: Vec::new(),
+                    album: original_album_id,
+                    duration: Duration::from_secs(5),
+                    image_id: None,
+                }),
+            );
+            original.albums.insert(
+                original_album_id,
+                Arc::new(Album {
+                    id: original_album_id,
+                    name: "Original Album".into(),
+                    artists: Vec::new(),
+                    duration: Duration::from_secs(5),
+                    tracks: vec![original_id],
+                    image_id: None,
+                }),
+            );
+            db.write_library(&original).await.unwrap();
+
+            sqlx::query(
+                "CREATE TRIGGER fail_track_insert BEFORE INSERT ON tracks
+             BEGIN SELECT RAISE(ABORT, 'forced write failure'); END",
+            )
+            .execute(&db.pool)
+            .await
+            .unwrap();
+
+            let id = TrackId([42; 16]);
+            let album_id = AlbumId(7);
+            let mut replacement = LibraryState::default();
+            replacement.tracks.insert(
+                id,
+                Arc::new(Track {
+                    id,
+                    sources: vec![TrackSource {
+                        path: std::path::PathBuf::from("/music/forced.mp3"),
+                        size: 123,
+                        modified: 456,
+                    }],
+                    title: "Forced".into(),
+                    artists: Vec::new(),
+                    album: album_id,
+                    duration: Duration::from_secs(10),
+                    image_id: None,
+                }),
+            );
+            replacement.albums.insert(
+                album_id,
+                Arc::new(Album {
+                    id: album_id,
+                    name: "Album".into(),
+                    artists: Vec::new(),
+                    duration: Duration::from_secs(10),
+                    tracks: vec![id],
+                    image_id: None,
+                }),
+            );
+
+            assert!(db.write_library(&replacement).await.is_err());
+            let loaded = db.load_library().await.unwrap();
+            assert!(loaded.tracks.contains_key(&original_id));
+            assert!(!loaded.tracks.contains_key(&id));
+
+            sqlx::query("DROP TRIGGER fail_track_insert")
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            db.pool.close().await;
+            std::fs::remove_dir_all(root).unwrap();
+        });
+    }
+}

@@ -62,6 +62,11 @@ pub enum CacherCommand {
         revision: u64,
         state: LibraryState,
     },
+    PersistLibraryMutation {
+        mutation_id: crate::controller::events::LibraryMutationId,
+        revision: u64,
+        state: LibraryState,
+    },
     WritePlaybackState(PlaybackState),
     WriteQueueState(QueueState),
     WriteFavorites(Vec<TrackId>),

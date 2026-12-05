@@ -1,4 +1,4 @@
-use crate::controller::events::ScanId;
+use crate::controller::events::{LibraryMutationId, ScanId};
 use crate::controller::state::{ImageId, PlaybackState, QueueState};
 use crate::controller::state::{LibraryState, ListenMetrics, TrackId};
 use crate::errors::CacherError;
@@ -19,6 +19,11 @@ pub enum CacheJob {
     },
     PersistScanLibrary {
         scan_id: ScanId,
+        revision: u64,
+        state: LibraryState,
+    },
+    PersistLibraryMutation {
+        mutation_id: LibraryMutationId,
         revision: u64,
         state: LibraryState,
     },

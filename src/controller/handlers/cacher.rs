@@ -30,6 +30,48 @@ impl Controller {
             CacherEvent::ScanLibraryPersisted { scan_id, error } => {
                 self.handle_scan_persisted(cx, *scan_id, error.clone(), view)?;
             }
+            CacherEvent::LibraryMutationPersisted { mutation_id, error } => {
+                let pending = self
+                    .pending_music_source_removals
+                    .lock()
+                    .unwrap()
+                    .remove(mutation_id);
+                if let Some(error) = error {
+                    if let Some(pending) = pending {
+                        let current_library = self.state.read(cx).library.clone();
+                        if current_library == pending.removed_library {
+                            match cx
+                                .global_mut::<SettingsStore>()
+                                .restore_music_source_at(&pending.source, pending.source_index)
+                            {
+                                Ok(()) => {
+                                    self.state.update(cx, |state, cx| {
+                                        state.library = pending.previous_library;
+                                        cx.notify();
+                                    });
+                                }
+                                Err(settings_error) => {
+                                    tracing::error!(
+                                        %settings_error,
+                                        "failed to restore settings after source removal persistence failed"
+                                    );
+                                    self.persist_library_state(cx);
+                                }
+                            }
+                        } else {
+                            self.persist_library_state(cx);
+                        }
+                    }
+                    view.update(cx, |this, cx| {
+                        this.toast_manager.update(cx, |this, cx| {
+                            this.error(
+                                format!("Could not persist music source removal: {error}"),
+                                cx,
+                            );
+                        });
+                    });
+                }
+            }
             CacherEvent::AppState(state) => {
                 let mut playback_state = state.playback.clone();
                 let resume_playback = cx
