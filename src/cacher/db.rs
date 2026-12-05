@@ -1,6 +1,6 @@
 use crate::controller::state::{
     Album, AlbumId, Artist, ArtistId, ImageId, LibraryState, ListenMetrics, Playlist, PlaylistId,
-    PlaylistSource, QueueState, Track, TrackId, TrackListenMetrics, TrackSource,
+    QueueState, Track, TrackId, TrackListenMetrics, TrackSource,
 };
 use crate::errors::CacherError;
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
@@ -54,22 +54,6 @@ fn from_album_hex(s: &str) -> AlbumId {
 
 fn from_artist_hex(s: &str) -> ArtistId {
     ArtistId(u64::from_str_radix(s, 16).unwrap_or_default())
-}
-
-fn source_str(source: &PlaylistSource) -> &'static str {
-    match source {
-        PlaylistSource::User => "user",
-        PlaylistSource::Folder => "folder",
-        PlaylistSource::Generated => "generated",
-    }
-}
-
-fn source_from_str(s: &str) -> PlaylistSource {
-    match s {
-        "user" => PlaylistSource::User,
-        "generated" => PlaylistSource::Generated,
-        _ => PlaylistSource::Folder,
-    }
 }
 
 impl Db {
@@ -439,13 +423,13 @@ impl Db {
         let mut playlist_ids = state.playlists.values().collect::<Vec<_>>();
         playlist_ids.sort_by_key(|p| p.id.0.as_u128());
         for playlist in playlist_ids {
+            // `source` and `folder_path` remain in the legacy schema, but are no
+            // longer part of the runtime playlist model.
             sqlx::query(
-                "INSERT INTO playlists (id, name, source, folder_path, duration_secs, image_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO playlists (id, name, source, folder_path, duration_secs, image_id) VALUES (?1, ?2, 'user', NULL, ?3, ?4)",
             )
             .bind(playlist.id.0.to_string())
             .bind(playlist.name.to_string())
-            .bind(source_str(&playlist.source))
-            .bind(playlist.folder_path.as_ref().map(|p| p.to_string_lossy().to_string()))
             .bind(playlist.duration.as_secs() as i64)
             .bind(playlist.image_id.map(image_hex))
             .execute(&mut *tx)
@@ -637,24 +621,19 @@ impl Db {
         }
 
         let mut playlists: HashMap<PlaylistId, Playlist> = HashMap::new();
-        let rows = sqlx::query(
-            "SELECT id, name, source, folder_path, duration_secs, image_id FROM playlists",
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = sqlx::query("SELECT id, name, duration_secs, image_id FROM playlists")
+            .fetch_all(&self.pool)
+            .await?;
         for row in rows {
             let id = PlaylistId(
                 uuid::Uuid::parse_str(row.get::<String, _>("id").as_str()).unwrap_or_default(),
             );
-            let folder: Option<String> = row.get("folder_path");
             let image_id: Option<String> = row.get("image_id");
             playlists.insert(
                 id,
                 Playlist {
                     id,
                     name: row.get::<String, _>("name").into(),
-                    source: source_from_str(row.get::<String, _>("source").as_str()),
-                    folder_path: folder.map(Into::into),
                     duration: Duration::from_secs(row.get::<i64, _>("duration_secs") as u64),
                     tracks: Vec::new(),
                     image_id: image_id.as_deref().map(from_image_hex),
@@ -857,6 +836,81 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_folder_playlist_loads_as_ordinary_playlist_without_losing_data() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let root = std::env::temp_dir().join(format!("wiremann-db-{}", uuid::Uuid::new_v4()));
+            let data_dir = root.join("data");
+            let cache_dir = root.join("cache");
+            std::fs::create_dir_all(&data_dir).unwrap();
+            std::fs::create_dir_all(&cache_dir).unwrap();
+
+            let db = Db::connect(&data_dir, &cache_dir).await.unwrap();
+            let first_id = TrackId([51; 16]);
+            let second_id = TrackId([52; 16]);
+            let album_id = AlbumId(8);
+            let playlist_id = PlaylistId(uuid::Uuid::new_v4());
+            let artwork_id = ImageId([17; 16]);
+            let mut library = LibraryState::default();
+            for id in [first_id, second_id] {
+                library.tracks.insert(
+                    id,
+                    Arc::new(Track {
+                        id,
+                        sources: vec![TrackSource {
+                            path: format!("/music/{}.mp3", id.0[0]).into(),
+                            size: 100,
+                            modified: 200,
+                        }],
+                        title: format!("Track {}", id.0[0]).into(),
+                        artists: Vec::new(),
+                        album: album_id,
+                        duration: Duration::from_secs(30),
+                        image_id: None,
+                    }),
+                );
+            }
+            library.albums.insert(
+                album_id,
+                Arc::new(Album {
+                    id: album_id,
+                    name: "Album".into(),
+                    artists: Vec::new(),
+                    duration: Duration::from_secs(60),
+                    tracks: vec![first_id, second_id],
+                    image_id: None,
+                }),
+            );
+            library.playlists.insert(
+                playlist_id,
+                Playlist {
+                    id: playlist_id,
+                    name: "Legacy folder mix".into(),
+                    duration: Duration::from_secs(73),
+                    tracks: vec![second_id, first_id],
+                    image_id: Some(artwork_id),
+                },
+            );
+            db.write_library(&library).await.unwrap();
+
+            sqlx::query("UPDATE playlists SET source = 'folder', folder_path = '/old/music'")
+                .execute(&db.pool)
+                .await
+                .unwrap();
+
+            let loaded = db.load_library().await.unwrap();
+            let playlist = &loaded.playlists[&playlist_id];
+            assert_eq!(playlist.id, playlist_id);
+            assert_eq!(playlist.name.as_ref(), "Legacy folder mix");
+            assert_eq!(playlist.image_id, Some(artwork_id));
+            assert_eq!(playlist.duration, Duration::from_secs(73));
+            assert_eq!(playlist.tracks, [second_id, first_id]);
+
+            db.pool.close().await;
+            std::fs::remove_dir_all(root).unwrap();
+        });
+    }
 
     #[test]
     fn failed_full_library_write_rolls_back_clear_and_replacement() {
