@@ -159,20 +159,9 @@ pub struct MetricsSession {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub enum PlaylistSource {
-    User,
-    Folder,
-    Generated,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Playlist {
     pub id: PlaylistId,
     pub name: Arc<str>,
-    pub source: PlaylistSource,
-
-    pub folder_path: Option<PathBuf>,
-
     pub duration: Duration,
 
     pub tracks: Vec<TrackId>,
@@ -589,8 +578,6 @@ impl Playlist {
         Self {
             id: PlaylistId(Uuid::new_v4()),
             name: name.into(),
-            source: PlaylistSource::User,
-            folder_path: None,
             duration: Duration::ZERO,
             tracks: Vec::new(),
             image_id: None,
@@ -774,8 +761,6 @@ mod playlist_tests {
             Playlist {
                 id: PlaylistId(Uuid::from_u128(u128::from(id))),
                 name: format!("Playlist {id}").into(),
-                source: PlaylistSource::User,
-                folder_path: None,
                 duration: Duration::from_secs(duration_secs),
                 tracks,
                 image_id: Some(ImageId([id; 16])),
@@ -942,8 +927,6 @@ mod playlist_tests {
         assert_eq!(playlist.name.as_ref(), "Empty");
         assert!(playlist.tracks.is_empty());
         assert_eq!(playlist.duration, Duration::ZERO);
-        assert_eq!(playlist.source, PlaylistSource::User);
-        assert!(playlist.folder_path.is_none());
         assert!(playlist.image_id.is_none());
     }
 

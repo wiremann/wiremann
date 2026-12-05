@@ -385,11 +385,6 @@ mod tests {
             library.playlists[&playlist_id].tracks,
             [existing, also_existing]
         );
-        assert_eq!(
-            library.playlists[&playlist_id].source,
-            crate::controller::state::PlaylistSource::User
-        );
-        assert!(library.playlists[&playlist_id].folder_path.is_none());
     }
 
     #[test]
