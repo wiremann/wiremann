@@ -209,6 +209,7 @@ impl Render for PlayerPage {
         };
 
         let current_id = state.playback.current;
+        let show_add_music = state.queue.tracks.is_empty() && state.library.tracks.is_empty();
         let panel_width_state = self.panel_width.read(cx);
         let panel_width = panel_width_state.width();
         let panel_resizing = panel_width_state.is_resizing();
@@ -400,6 +401,34 @@ impl Render for PlayerPage {
                                     .text_color(theme.player_artist_text)
                                     .child("Browse your library to find music"),
                             )
+                            .when(show_add_music, |this| {
+                                this.child(
+                                    div()
+                                        .id("player_empty_add_music")
+                                        .mt_2()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .px_4()
+                                        .py_2()
+                                        .rounded_md()
+                                        .bg(theme.library_playlists_section_create_button_bg)
+                                        .text_color(
+                                            theme.library_playlists_section_create_button_text,
+                                        )
+                                        .cursor_pointer()
+                                        .hover(|this| {
+                                            this.bg(
+                                                theme.library_playlists_section_create_button_bg_hover,
+                                            )
+                                        })
+                                        .on_click(|_, _, cx| {
+                                            crate::ui::wiremann::pick_and_scan_music_folder(cx);
+                                        })
+                                        .child(icon(Icons::FolderPlus).size_4())
+                                        .child("Add Music"),
+                                )
+                            })
                     })
                     .child(
                         div()

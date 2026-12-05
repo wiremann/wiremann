@@ -1,5 +1,6 @@
 mod navbar;
 mod titlebar;
+pub(crate) use titlebar::pick_and_scan_music_folder;
 
 use crate::controller::Controller;
 use crate::ui::animations::page_transition;
