@@ -1,51 +1,12 @@
 use super::{
     App, Arc, Controller, ControllerError, Entity, HashSet, ImageKind, ImageProcessorCommand,
-    Instant, PathBuf, PlaylistId, ScannerCommand, ScannerEvent, ScanningStatus, ToastKind,
-    ToastPhase, TrackId, Wiremann,
+    Instant, PathBuf, ScannerCommand, ScannerEvent, ScanningStatus, ToastKind, ToastPhase, TrackId,
+    Wiremann,
 };
 use crate::controller::events::{ScanError, ScanId};
-use crate::controller::state::{LibraryState, Playlist, PlaylistSource};
+use crate::controller::state::PlaylistId;
 use crate::settings::SettingsStore;
-use std::path::Path;
-use std::time::Duration;
 use tracing::{info, trace};
-
-fn get_or_create_folder_playlist(library: &mut LibraryState, path: &Path) -> PlaylistId {
-    if let Some(id) = library.playlists.values().find_map(|playlist| {
-        (playlist.source == PlaylistSource::Folder && playlist.folder_path.as_deref() == Some(path))
-            .then_some(playlist.id)
-    }) {
-        return id;
-    }
-
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("Unnamed Playlist");
-    let playlist = Playlist {
-        id: PlaylistId(uuid::Uuid::new_v4()),
-        name: name.to_string().into(),
-        source: PlaylistSource::Folder,
-        folder_path: Some(path.to_path_buf()),
-        duration: Duration::ZERO,
-        tracks: Vec::new(),
-        image_id: None,
-    };
-    let id = playlist.id;
-    library.playlists.insert(id, playlist);
-    id
-}
-
-fn append_scan_discoveries(
-    library: &mut LibraryState,
-    playlist_id: PlaylistId,
-    discovered_tracks: impl IntoIterator<Item = TrackId>,
-) -> usize {
-    library
-        .playlists
-        .get_mut(&playlist_id)
-        .map_or(0, |playlist| playlist.add_tracks(discovered_tracks))
-}
 
 impl Controller {
     pub fn handle_scanner_event(
@@ -153,17 +114,6 @@ impl Controller {
                     .lock()
                     .unwrap()
                     .insert(*scan_id, super::super::ScanResultAccumulator::new(*scan_id));
-                if path.is_dir() {
-                    let playlist_id = self.state.update(cx, |this, cx| {
-                        let playlist_id = get_or_create_folder_playlist(&mut this.library, path);
-                        cx.notify();
-                        playlist_id
-                    });
-                    self.folder_scan_playlists
-                        .lock()
-                        .unwrap()
-                        .insert(*scan_id, playlist_id);
-                }
                 let scanning_status = cx.global_mut::<ScanningStatus>().clone().0;
 
                 scanning_status.update(cx, |this, cx| {
@@ -233,26 +183,6 @@ impl Controller {
                 if let Some(scan) = self.scan_results.lock().unwrap().get_mut(scan_id) {
                     scan.result.errors.extend(errors.iter().cloned());
                 }
-                if let Some(playlist_id) = self
-                    .folder_scan_playlists
-                    .lock()
-                    .unwrap()
-                    .get(scan_id)
-                    .copied()
-                {
-                    let discovered = self
-                        .scan_results
-                        .lock()
-                        .unwrap()
-                        .get(scan_id)
-                        .map(|scan| scan.result.discovered_tracks.clone())
-                        .unwrap_or_default();
-                    self.state.update(cx, |this, cx| {
-                        if append_scan_discoveries(&mut this.library, playlist_id, discovered) > 0 {
-                            cx.notify();
-                        }
-                    });
-                }
                 self.persist_scan_library_state(*scan_id, cx);
                 trace!(thread_id = ?std::thread::current().id(), elapsed_ms = ?start.elapsed().as_millis(), "controller queued scan persistence");
             }
@@ -284,9 +214,12 @@ impl Controller {
             }
             scan.complete = true;
         }
-        self.folder_scan_playlists.lock().unwrap().remove(&scan_id);
         self.active_scan_paths.lock().unwrap().remove(&scan_id);
         *self.active_scan.lock().unwrap() = None;
+        let scan_result = self.take_scan_result(scan_id);
+        if scan_result.is_none() {
+            tracing::warn!(?scan_id, "completed scan has no result to present");
+        }
 
         self.scanner_tx.send(ScannerCommand::StartNextScan).ok();
         let tracks = self.state.read(cx).library.tracks.clone();
@@ -359,6 +292,9 @@ impl Controller {
 
         view.update(cx, |this, cx| {
             this.toast_manager.update(cx, |this, cx| {
+                if let Some(scan_result) = scan_result {
+                    this.present_scan_result(scan_result, cx);
+                }
                 this.toasts.update(cx, |list, cx| {
                     for toast in list.iter_mut() {
                         if matches!(toast.kind, ToastKind::ScanProgress(_))
@@ -401,42 +337,83 @@ impl Controller {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::controller::events::{ScanId, ScanResult};
+    use crate::controller::state::{AlbumId, LibraryState, Track, TrackId, TrackSource};
+    use std::sync::Arc;
+    use std::time::Duration;
 
     fn track_id(value: u8) -> TrackId {
         TrackId([value; 16])
     }
 
-    #[test]
-    fn folder_workflow_appends_unique_discovered_tracks_in_order() {
-        let mut library = LibraryState::default();
-        let first = track_id(1);
-        let second = track_id(2);
-        let path = Path::new("/music");
-        let playlist_id = get_or_create_folder_playlist(&mut library, path);
-        library
-            .playlists
-            .get_mut(&playlist_id)
-            .unwrap()
-            .tracks
-            .push(first);
-
-        assert_eq!(
-            append_scan_discoveries(&mut library, playlist_id, [first, second, second]),
-            1
+    fn add_library_track(library: &mut LibraryState, id: TrackId) {
+        library.tracks.insert(
+            id,
+            Arc::new(Track {
+                id,
+                sources: vec![TrackSource {
+                    path: format!("/music/{}.mp3", id.0[0]).into(),
+                    size: 1,
+                    modified: 1,
+                }],
+                title: format!("Track {}", id.0[0]).into(),
+                artists: Vec::new(),
+                album: AlbumId::default(),
+                duration: Duration::ZERO,
+                image_id: None,
+            }),
         );
-        assert_eq!(library.playlists[&playlist_id].tracks, [first, second]);
+    }
+
+    #[test]
+    fn playlists_created_from_scan_results_include_already_existing_tracks() {
+        let mut library = LibraryState::default();
+        let existing = track_id(1);
+        let also_existing = track_id(2);
+        add_library_track(&mut library, existing);
+        add_library_track(&mut library, also_existing);
+        let scan_result = ScanResult {
+            scan_id: ScanId::default(),
+            discovered_tracks: vec![existing, also_existing],
+            new_tracks: Vec::new(),
+            updated_tracks: Vec::new(),
+            errors: Vec::new(),
+        };
+
+        let playlist_id = library.create_playlist("Scan selection", scan_result.discovered_tracks);
         assert_eq!(
-            get_or_create_folder_playlist(&mut library, path),
-            playlist_id
+            library.playlists[&playlist_id].tracks,
+            [existing, also_existing]
         );
         assert_eq!(
             library.playlists[&playlist_id].source,
-            PlaylistSource::Folder
+            crate::controller::state::PlaylistSource::User
+        );
+        assert!(library.playlists[&playlist_id].folder_path.is_none());
+    }
+
+    #[test]
+    fn adding_scan_discoveries_preserves_existing_order_and_avoids_duplicates() {
+        let first = track_id(1);
+        let second = track_id(2);
+        let third = track_id(3);
+        let mut library = LibraryState::default();
+        let playlist_id = library.create_playlist("Existing", [first, second]);
+        let scan_result = ScanResult {
+            scan_id: ScanId::default(),
+            discovered_tracks: vec![second, third, third],
+            new_tracks: vec![third],
+            updated_tracks: Vec::new(),
+            errors: Vec::new(),
+        };
+
+        assert_eq!(
+            library.add_tracks_to_playlist(playlist_id, scan_result.discovered_tracks),
+            Some(1)
         );
         assert_eq!(
-            library.playlists[&playlist_id].folder_path.as_deref(),
-            Some(path)
+            library.playlists[&playlist_id].tracks,
+            [first, second, third]
         );
     }
 }

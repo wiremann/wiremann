@@ -71,7 +71,6 @@ pub struct Controller {
 
     scan_results: Arc<Mutex<HashMap<ScanId, ScanResultAccumulator>>>,
     active_scan: Arc<Mutex<Option<ScanId>>>,
-    folder_scan_playlists: Arc<Mutex<HashMap<ScanId, PlaylistId>>>,
     pending_scan_paths: Arc<Mutex<VecDeque<PathBuf>>>,
     active_scan_paths: Arc<Mutex<HashMap<ScanId, PathBuf>>>,
     pending_music_source_removals:
@@ -192,7 +191,6 @@ impl Controller {
             lyrics_manager_rx,
             scan_results: Arc::new(Mutex::new(HashMap::new())),
             active_scan: Arc::new(Mutex::new(None)),
-            folder_scan_playlists: Arc::new(Mutex::new(HashMap::new())),
             pending_scan_paths: Arc::new(Mutex::new(VecDeque::new())),
             active_scan_paths: Arc::new(Mutex::new(HashMap::new())),
             pending_music_source_removals: Arc::new(Mutex::new(HashMap::new())),

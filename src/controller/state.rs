@@ -1032,6 +1032,8 @@ mod playlist_tests {
     #[test]
     fn classified_upsert_detects_new_unchanged_and_updated_sources() {
         let mut library = LibraryState::default();
+        let playlist_id = library.create_playlist("Independent", [track_id(9)]);
+        let playlist_before_scan = library.playlists[&playlist_id].clone();
         let first = scanned_track("/music/one.mp3", 100);
 
         assert_eq!(
@@ -1051,5 +1053,6 @@ mod playlist_tests {
 
         assert_eq!(outcome, TrackUpsertOutcome::Updated);
         assert_eq!(library.tracks[&id].sources[0].size, 200);
+        assert_eq!(library.playlists[&playlist_id], playlist_before_scan);
     }
 }
