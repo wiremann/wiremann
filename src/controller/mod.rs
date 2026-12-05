@@ -585,20 +585,6 @@ impl Controller {
         self.persist_queue_state(cx, queue);
     }
 
-    pub fn rescan_playlist(&self, id: PlaylistId, cx: &mut App) {
-        let path = self
-            .state
-            .read(cx)
-            .library
-            .playlists
-            .get(&id)
-            .and_then(|p| p.folder_path.clone());
-
-        if let Some(path) = path {
-            let _ = self.queue_directory_scan(path);
-        }
-    }
-
     pub fn load_playlist(&self, id: PlaylistId, cx: &mut App) {
         self.state.update(cx, |this, cx| {
             if let Some(playlist) = this.library.playlists.get(&id) {
