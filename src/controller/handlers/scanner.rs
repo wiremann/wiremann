@@ -388,3 +388,45 @@ impl Controller {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track_id(value: u8) -> TrackId {
+        TrackId([value; 16])
+    }
+
+    #[test]
+    fn folder_workflow_appends_unique_discovered_tracks_in_order() {
+        let mut library = LibraryState::default();
+        let first = track_id(1);
+        let second = track_id(2);
+        let path = Path::new("/music");
+        let playlist_id = get_or_create_folder_playlist(&mut library, path);
+        library
+            .playlists
+            .get_mut(&playlist_id)
+            .unwrap()
+            .tracks
+            .push(first);
+
+        assert_eq!(
+            append_scan_discoveries(&mut library, playlist_id, [first, second, second]),
+            1
+        );
+        assert_eq!(library.playlists[&playlist_id].tracks, [first, second]);
+        assert_eq!(
+            get_or_create_folder_playlist(&mut library, path),
+            playlist_id
+        );
+        assert_eq!(
+            library.playlists[&playlist_id].source,
+            PlaylistSource::Folder
+        );
+        assert_eq!(
+            library.playlists[&playlist_id].folder_path.as_deref(),
+            Some(path)
+        );
+    }
+}
