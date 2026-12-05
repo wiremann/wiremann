@@ -28,7 +28,6 @@ pub enum AudioCommand {
 pub enum ScannerCommand {
     SetFileTypes(BTreeSet<AudioFileType>),
     ScanDir(PathBuf),
-    ScanDirRescan { path: PathBuf, playlist: PlaylistId },
     ScanTrack(PathBuf),
     StartNextScan,
 }

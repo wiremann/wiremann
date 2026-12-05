@@ -1,7 +1,7 @@
 use crate::cacher::ImageKind;
+use crate::controller::state::PlaylistId;
 use crate::controller::state::{AppState, PlaybackStatus};
 use crate::controller::state::{ImageId, TrackId, TrackSource};
-use crate::controller::state::{Playlist, PlaylistId};
 use crate::lyrics_manager::Lyrics;
 use crate::scanner::metadata::ScannedTrack;
 use gpui::RenderImage;
@@ -32,7 +32,6 @@ pub struct ScanResult {
 #[derive(Clone, PartialEq, Debug)]
 pub struct ScannedTrackBatchItem {
     pub track: ScannedTrack,
-    pub playlist_id: Option<PlaylistId>,
     pub cached_id: Option<TrackId>,
 }
 
@@ -55,14 +54,14 @@ pub enum ScannerEvent {
         scan_id: Option<ScanId>,
         tracks: Vec<ScannedTrackBatchItem>,
     },
-    InsertTracksIntoPlaylist(PlaylistId, Vec<TrackId>),
 
     AddTrackSource(TrackId, TrackSource),
     RemoveTrackSource(TrackId, PathBuf),
 
-    InsertPlaylist(Playlist),
-
-    ScanStarted(ScanId),
+    ScanStarted {
+        scan_id: ScanId,
+        path: PathBuf,
+    },
     Discovered {
         scan_id: ScanId,
         discovered: usize,

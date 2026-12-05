@@ -4,8 +4,48 @@ use super::{
     ToastPhase, TrackId, Wiremann,
 };
 use crate::controller::events::{ScanError, ScanId};
+use crate::controller::state::{LibraryState, Playlist, PlaylistSource};
 use crate::settings::SettingsStore;
+use std::path::Path;
+use std::time::Duration;
 use tracing::{info, trace};
+
+fn get_or_create_folder_playlist(library: &mut LibraryState, path: &Path) -> PlaylistId {
+    if let Some(id) = library.playlists.values().find_map(|playlist| {
+        (playlist.source == PlaylistSource::Folder && playlist.folder_path.as_deref() == Some(path))
+            .then_some(playlist.id)
+    }) {
+        return id;
+    }
+
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("Unnamed Playlist");
+    let playlist = Playlist {
+        id: PlaylistId(uuid::Uuid::new_v4()),
+        name: name.to_string().into(),
+        source: PlaylistSource::Folder,
+        folder_path: Some(path.to_path_buf()),
+        duration: Duration::ZERO,
+        tracks: Vec::new(),
+        image_id: None,
+    };
+    let id = playlist.id;
+    library.playlists.insert(id, playlist);
+    id
+}
+
+fn append_scan_discoveries(
+    library: &mut LibraryState,
+    playlist_id: PlaylistId,
+    discovered_tracks: impl IntoIterator<Item = TrackId>,
+) -> usize {
+    library
+        .playlists
+        .get_mut(&playlist_id)
+        .map_or(0, |playlist| playlist.add_tracks(discovered_tracks))
+}
 
 impl Controller {
     pub fn handle_scanner_event(
@@ -53,12 +93,6 @@ impl Controller {
                                 }
                             };
 
-                        if let Some(pid) = &item.playlist_id
-                            && let Some(playlist) = this.library.playlists.get_mut(pid)
-                        {
-                            playlist.add_tracks([track_id]);
-                        }
-
                         if let Some(scan_id) = scan_id
                             && let Some(scan) = self.scan_results.lock().unwrap().get_mut(scan_id)
                         {
@@ -80,27 +114,6 @@ impl Controller {
                 if scan_id.is_none() {
                     self.persist_library_state(cx);
                 }
-            }
-            ScannerEvent::InsertTracksIntoPlaylist(pid, tids) => {
-                let start = Instant::now();
-                trace!(thread_id = ?std::thread::current().id(), "controller handling InsertTracksIntoPlaylist pid={:?} count={}", pid, tids.len());
-                self.state.update(cx, |this, cx| {
-                    if let Some(playlist) = this.library.playlists.get_mut(pid) {
-                        for tid in tids {
-                            if !playlist.tracks.contains(tid) {
-                                playlist.tracks.push(*tid);
-                            }
-                        }
-                    }
-                    cx.notify();
-                });
-                info!(
-                    pid = ?pid,
-                    count = tids.len(),
-                    elapsed_ms = ?start.elapsed().as_millis(),
-                    "InsertTracksIntoPlaylist handled"
-                );
-                self.persist_library_state(cx);
             }
             ScannerEvent::AddTrackSource(id, source) => {
                 self.state.update(cx, |this, cx| {
@@ -125,21 +138,23 @@ impl Controller {
                 });
                 self.persist_library_state(cx);
             }
-            ScannerEvent::InsertPlaylist(playlist) => {
-                self.state.update(cx, |this, cx| {
-                    this.library.playlists.insert(playlist.id, playlist.clone());
-
-                    cx.notify();
-                });
-
-                self.persist_library_state(cx);
-            }
-            ScannerEvent::ScanStarted(scan_id) => {
+            ScannerEvent::ScanStarted { scan_id, path } => {
                 *self.active_scan.lock().unwrap() = Some(*scan_id);
                 self.scan_results
                     .lock()
                     .unwrap()
                     .insert(*scan_id, super::super::ScanResultAccumulator::new(*scan_id));
+                if path.is_dir() {
+                    let playlist_id = self.state.update(cx, |this, cx| {
+                        let playlist_id = get_or_create_folder_playlist(&mut this.library, path);
+                        cx.notify();
+                        playlist_id
+                    });
+                    self.folder_scan_playlists
+                        .lock()
+                        .unwrap()
+                        .insert(*scan_id, playlist_id);
+                }
                 let scanning_status = cx.global_mut::<ScanningStatus>().clone().0;
 
                 scanning_status.update(cx, |this, cx| {
@@ -209,10 +224,31 @@ impl Controller {
                 if let Some(scan) = self.scan_results.lock().unwrap().get_mut(scan_id) {
                     scan.result.errors.extend(errors.iter().cloned());
                 }
+                if let Some(playlist_id) = self
+                    .folder_scan_playlists
+                    .lock()
+                    .unwrap()
+                    .get(scan_id)
+                    .copied()
+                {
+                    let discovered = self
+                        .scan_results
+                        .lock()
+                        .unwrap()
+                        .get(scan_id)
+                        .map(|scan| scan.result.discovered_tracks.clone())
+                        .unwrap_or_default();
+                    self.state.update(cx, |this, cx| {
+                        if append_scan_discoveries(&mut this.library, playlist_id, discovered) > 0 {
+                            cx.notify();
+                        }
+                    });
+                }
                 self.persist_scan_library_state(*scan_id, cx);
                 trace!(thread_id = ?std::thread::current().id(), elapsed_ms = ?start.elapsed().as_millis(), "controller queued scan persistence");
             }
         }
+
         Ok(())
     }
 
@@ -239,6 +275,7 @@ impl Controller {
             }
             scan.complete = true;
         }
+        self.folder_scan_playlists.lock().unwrap().remove(&scan_id);
         *self.active_scan.lock().unwrap() = None;
 
         self.scanner_tx.send(ScannerCommand::StartNextScan).ok();

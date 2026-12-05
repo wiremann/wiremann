@@ -67,6 +67,7 @@ pub struct Controller {
 
     scan_results: Arc<Mutex<HashMap<ScanId, ScanResultAccumulator>>>,
     active_scan: Arc<Mutex<Option<ScanId>>>,
+    folder_scan_playlists: Arc<Mutex<HashMap<ScanId, PlaylistId>>>,
     library_revision: Arc<AtomicU64>,
 }
 
@@ -151,6 +152,7 @@ impl Controller {
             lyrics_manager_rx,
             scan_results: Arc::new(Mutex::new(HashMap::new())),
             active_scan: Arc::new(Mutex::new(None)),
+            folder_scan_playlists: Arc::new(Mutex::new(HashMap::new())),
             library_revision: Arc::new(AtomicU64::new(0)),
         }
     }
@@ -395,9 +397,7 @@ impl Controller {
             .and_then(|p| p.folder_path.clone());
 
         if let Some(path) = path {
-            let _ = self
-                .scanner_tx
-                .send(ScannerCommand::ScanDirRescan { path, playlist: id });
+            let _ = self.scanner_tx.send(ScannerCommand::ScanDir(path));
         }
     }
 

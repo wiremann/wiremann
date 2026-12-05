@@ -2,7 +2,6 @@ pub mod metadata;
 use crate::app::AppPaths;
 use crate::cacher::CachedTrackSource;
 use crate::controller::state::TrackSource;
-use crate::controller::state::{Playlist, PlaylistId, PlaylistSource};
 use crate::settings::AudioFileType;
 use crate::{
     controller::{
@@ -19,7 +18,7 @@ use std::ffi::OsStr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tracing::{error, info, trace};
 use uuid::Uuid;
 use walkdir::WalkDir;
@@ -29,7 +28,7 @@ pub struct Scanner {
     pub rx: Receiver<ScannerCommand>,
 
     state: State,
-    queue: VecDeque<(PathBuf, Option<PlaylistId>)>,
+    queue: VecDeque<PathBuf>,
 
     app_paths: AppPaths,
 
@@ -73,11 +72,7 @@ impl Scanner {
             match self.rx.recv()? {
                 ScannerCommand::SetFileTypes(file_types) => self.file_types = file_types,
                 ScannerCommand::ScanDir(path) => {
-                    self.queue.push_back((path, None));
-                    self.start_queued_scan(metadata_workers);
-                }
-                ScannerCommand::ScanDirRescan { path, playlist } => {
-                    self.queue.push_back((path, Some(playlist)));
+                    self.queue.push_back(path);
                     self.start_queued_scan(metadata_workers);
                 }
                 ScannerCommand::StartNextScan => {
@@ -95,7 +90,7 @@ impl Scanner {
             return;
         }
 
-        let Some((path, playlist_id)) = self.queue.pop_front() else {
+        let Some(path) = self.queue.pop_front() else {
             return;
         };
         self.state = State::Scanning;
@@ -107,29 +102,10 @@ impl Scanner {
         let scan_record = self.scan_record.clone();
         let worker_path = path.clone();
 
-        let playlist_id = playlist_id.or_else(|| {
-            path.is_dir().then(|| {
-                let playlist_id = PlaylistId(Uuid::new_v4());
-                let playlist = Playlist {
-                    id: playlist_id,
-                    name: path
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("Unnamed Playlist")
-                        .to_string()
-                        .into(),
-                    source: PlaylistSource::Folder,
-                    folder_path: Some(path.clone()),
-                    tracks: Vec::new(),
-                    duration: Duration::ZERO,
-                    image_id: None,
-                };
-                let _ = tx.send(ScannerEvent::InsertPlaylist(playlist));
-                playlist_id
-            })
+        let _ = self.tx.send(ScannerEvent::ScanStarted {
+            scan_id,
+            path: path.clone(),
         });
-
-        let _ = self.tx.send(ScannerEvent::ScanStarted(scan_id));
         let spawn = std::thread::Builder::new()
             .name(format!("scan-{}", scan_id.0))
             .spawn(move || {
@@ -137,7 +113,6 @@ impl Scanner {
                     scan_directory(
                         scan_id,
                         &worker_path,
-                        playlist_id,
                         &file_types,
                         &scan_record,
                         &tx,
@@ -173,7 +148,7 @@ impl Scanner {
         let worker_path = path.clone();
         let spawn = std::thread::Builder::new()
             .name("scan-track".to_string())
-            .spawn(move || match scan_file(&worker_path, None, &scan_record) {
+            .spawn(move || match scan_file(&worker_path, &scan_record) {
                 Ok(item) => {
                     let _ = tx.send(ScannerEvent::UpsertTracks {
                         scan_id: None,
@@ -220,7 +195,6 @@ impl Scanner {
 fn scan_directory(
     scan_id: ScanId,
     path: &Path,
-    playlist_id: Option<PlaylistId>,
     file_types: &BTreeSet<AudioFileType>,
     scan_record: &ScanRecord,
     tx: &Sender<ScannerEvent>,
@@ -272,7 +246,6 @@ fn scan_directory(
     process_scan_files(
         scan_id,
         path,
-        playlist_id,
         files,
         errors,
         scan_record,
@@ -285,7 +258,6 @@ fn scan_directory(
 fn process_scan_files(
     scan_id: ScanId,
     root: &Path,
-    playlist_id: Option<PlaylistId>,
     files: Vec<PathBuf>,
     mut errors: Vec<ScanError>,
     scan_record: &ScanRecord,
@@ -304,16 +276,13 @@ fn process_scan_files(
         let job_rx = job_rx.clone();
         let result_tx = result_tx.clone();
         let scan_record = scan_record.clone();
-        let worker_playlist_id = playlist_id;
         let _ = std::thread::Builder::new()
             .name("scan-metadata".to_string())
             .spawn(move || {
                 while let Ok((index, path)) = job_rx.recv() {
-                    let result = catch_unwind(AssertUnwindSafe(|| {
-                        scan_file(&path, worker_playlist_id, &scan_record)
-                    }))
-                    .map_err(|_| "metadata worker failed unexpectedly".to_string())
-                    .and_then(|result| result.map_err(|error| error.to_string()));
+                    let result = catch_unwind(AssertUnwindSafe(|| scan_file(&path, &scan_record)))
+                        .map_err(|_| "metadata worker failed unexpectedly".to_string())
+                        .and_then(|result| result.map_err(|error| error.to_string()));
                     if result_tx.send((index, result)).is_err() {
                         break;
                     }
@@ -410,11 +379,7 @@ fn process_scan_files(
     let _ = tx.send(ScannerEvent::ScanWorkFinished { scan_id, errors });
 }
 
-fn scan_file(
-    path: &Path,
-    playlist_id: Option<PlaylistId>,
-    scan_record: &ScanRecord,
-) -> Result<ScannedTrackBatchItem, ScannerError> {
+fn scan_file(path: &Path, scan_record: &ScanRecord) -> Result<ScannedTrackBatchItem, ScannerError> {
     let source = TrackSource::generate(path)?;
     let cached_id = scan_record.get(&source).map(|entry| *entry.value());
 
@@ -424,11 +389,7 @@ fn scan_file(
     let track = metadata::read_metadata(source.clone())?;
     scan_record.insert(source, track.id);
 
-    Ok(ScannedTrackBatchItem {
-        track,
-        playlist_id,
-        cached_id,
-    })
+    Ok(ScannedTrackBatchItem { track, cached_id })
 }
 
 fn is_supported_audio_extension(extension: &str, file_types: &BTreeSet<AudioFileType>) -> bool {
@@ -461,7 +422,6 @@ mod tests {
         scan_directory(
             scan_id,
             &path,
-            None,
             &audio_types(),
             &Arc::new(DashMap::new()),
             &tx,
@@ -485,7 +445,6 @@ mod tests {
         scan_directory(
             scan_id,
             &path,
-            None,
             &audio_types(),
             &Arc::new(DashMap::new()),
             &tx,
@@ -510,7 +469,6 @@ mod tests {
         process_scan_files(
             scan_id,
             &path,
-            None,
             vec![valid, missing],
             Vec::new(),
             &Arc::new(DashMap::new()),
@@ -539,8 +497,8 @@ mod tests {
         std::fs::write(&path, []).unwrap();
         let record = Arc::new(DashMap::new());
 
-        let first = scan_file(&path, None, &record).unwrap();
-        let second = scan_file(&path, None, &record).unwrap();
+        let first = scan_file(&path, &record).unwrap();
+        let second = scan_file(&path, &record).unwrap();
 
         assert_eq!(first.cached_id, None);
         assert_eq!(second.cached_id, Some(second.track.id));
@@ -563,7 +521,6 @@ mod tests {
         process_scan_files(
             scan_id,
             &path,
-            None,
             vec![first, second],
             Vec::new(),
             &Arc::new(DashMap::new()),
