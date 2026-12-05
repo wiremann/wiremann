@@ -1,0 +1,443 @@
+use gpui::{
+    AnyElement, Entity, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+    Styled, div, prelude::FluentBuilder,
+};
+
+use crate::controller::{Controller, MusicSourceScanState};
+use crate::ui::theme::Theme;
+
+use super::SettingsSection;
+
+pub(super) fn render(
+    settings: &SettingsSection,
+    entity: Entity<SettingsSection>,
+    theme: &Theme,
+) -> Vec<AnyElement> {
+    let sources = settings.music_sources.clone();
+    let rescan_all_disabled = sources.is_empty()
+        || settings
+            .music_source_scan_states
+            .values()
+            .any(|state| *state != MusicSourceScanState::Idle);
+    let entity_for_add = entity.clone();
+    let entity_for_rescan_all = entity.clone();
+
+    let mut content = div()
+        .id("music_sources_settings")
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .id("music_sources_add")
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .bg(theme.library_playlists_section_create_button_bg)
+                        .text_color(theme.library_playlists_section_create_button_text)
+                        .cursor_pointer()
+                        .hover(|this| {
+                            this.bg(theme.library_playlists_section_create_button_bg_hover)
+                        })
+                        .on_click({
+                            let entity = entity_for_add.clone();
+                            move |_, _, cx| {
+                                let entity = entity.clone();
+                                let controller = cx.global::<Controller>().clone();
+                                cx.spawn(async move |cx| {
+                                    if let Some(folder) =
+                                        rfd::AsyncFileDialog::new().pick_folder().await
+                                    {
+                                        let path = folder.path().to_path_buf();
+                                        let (result, sources, scan_states) = cx.update(|cx| {
+                                            let result =
+                                                controller.register_music_source(&path, cx);
+                                            let sources = controller.registered_music_sources(cx);
+                                            let scan_states = sources
+                                                .iter()
+                                                .map(|source| {
+                                                    (
+                                                        source.clone(),
+                                                        controller
+                                                            .music_source_scan_state(source, cx),
+                                                    )
+                                                })
+                                                .collect::<std::collections::HashMap<_, _>>();
+                                            (result, sources, scan_states)
+                                        });
+                                        let _ = entity.update(cx, |settings, cx| {
+                                            settings.source_error = result.err().map(|error| {
+                                                format!(
+                                                    "Could not register {}: {error}",
+                                                    path.display()
+                                                )
+                                            });
+                                            settings.music_sources = sources;
+                                            settings.music_source_scan_states = scan_states;
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .detach();
+                            }
+                        })
+                        .child("Add folder"),
+                )
+                .child(
+                    div()
+                        .id("music_sources_rescan_all")
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .bg(theme.settings_control_bg)
+                        .text_color(theme.settings_text)
+                        .when(!rescan_all_disabled, |this| {
+                            this.cursor_pointer()
+                                .hover(|this| this.bg(theme.settings_control_bg_hover))
+                        })
+                        .when(rescan_all_disabled, |this| this.opacity(0.5))
+                        .on_click(move |_, _, cx| {
+                            if rescan_all_disabled {
+                                return;
+                            }
+                            let result = cx
+                                .global::<Controller>()
+                                .clone()
+                                .rescan_all_music_sources(cx);
+                            let sources = entity_for_rescan_all.read(cx).music_sources.clone();
+                            let scan_states = sources
+                                .iter()
+                                .map(|source| {
+                                    (
+                                        source.clone(),
+                                        cx.global::<Controller>()
+                                            .music_source_scan_state(source, cx),
+                                    )
+                                })
+                                .collect();
+                            entity_for_rescan_all.update(cx, |settings, cx| {
+                                settings.source_error = result.err().map(|error| {
+                                    format!("Could not rescan registered folders: {error}")
+                                });
+                                settings.music_source_scan_states = scan_states;
+                                cx.notify();
+                            });
+                        })
+                        .child("Rescan all"),
+                ),
+        );
+
+    if let Some(error) = &settings.source_error {
+        content = content.child(
+            div()
+                .id("music_sources_error")
+                .w_full()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .border_1()
+                .border_color(theme.toast_error_accent)
+                .bg(theme.settings_control_bg)
+                .text_sm()
+                .text_color(theme.toast_error_accent)
+                .child(error.clone()),
+        );
+    }
+
+    if sources.is_empty() {
+        content = content.child(
+            div()
+                .id("music_sources_empty")
+                .w_full()
+                .px_4()
+                .py_4()
+                .rounded_md()
+                .bg(theme.settings_control_bg)
+                .text_sm()
+                .text_color(theme.settings_muted)
+                .child("No music folders registered. Add a folder to scan it into your library."),
+        );
+    } else {
+        for source in sources {
+            let scan_state = settings
+                .music_source_scan_states
+                .get(&source)
+                .copied()
+                .unwrap_or(MusicSourceScanState::Idle);
+            let available = source.is_dir();
+            let is_scanning = matches!(scan_state, MusicSourceScanState::Scanning { .. });
+            let is_queued = scan_state == MusicSourceScanState::Queued;
+            let rescan_disabled = is_scanning || is_queued;
+            let source_label = source.display().to_string();
+            let entity_for_rescan = entity.clone();
+            let entity_for_remove = entity.clone();
+            let source_for_rescan = source.clone();
+            let source_for_remove = source.clone();
+            let mut row = div()
+                .id(format!("music_source_{}", source_label))
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .rounded_md()
+                .border_1()
+                .border_color(theme.settings_border)
+                .bg(theme.settings_control_bg)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_start()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .text_sm()
+                                .text_color(theme.settings_text)
+                                .child(source_label.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(if available {
+                                    theme.toast_success_accent
+                                } else {
+                                    theme.toast_error_accent
+                                })
+                                .child(if available {
+                                    "Available"
+                                } else {
+                                    "Folder unavailable"
+                                }),
+                        ),
+                );
+
+            let scan_message = match scan_state {
+                MusicSourceScanState::Idle => None,
+                MusicSourceScanState::Queued => Some("Scan queued".to_string()),
+                MusicSourceScanState::Scanning {
+                    discovering,
+                    discovered,
+                    processed,
+                    total,
+                } => Some(if discovering {
+                    format!("Scanning… {discovered} files found")
+                } else {
+                    format!("Processing {processed} of {total} tracks")
+                }),
+            };
+            if let Some(message) = scan_message {
+                row = row.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.toast_info_accent)
+                        .child(message),
+                );
+            } else if !available {
+                row = row.child(div().text_xs().text_color(theme.settings_muted).child(
+                    "This folder remains registered. Restore it or rescan to see scan errors.",
+                ));
+            }
+
+            row = row.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id(format!("music_source_rescan_{}", source.display()))
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(theme.app_bg)
+                            .text_xs()
+                            .when(!rescan_disabled, |this| {
+                                this.cursor_pointer()
+                                    .hover(|this| this.bg(theme.settings_control_bg_hover))
+                            })
+                            .when(rescan_disabled, |this| this.opacity(0.5))
+                            .on_click(move |_, _, cx| {
+                                if rescan_disabled {
+                                    return;
+                                }
+                                let result = cx
+                                    .global::<Controller>()
+                                    .clone()
+                                    .rescan_music_source(&source_for_rescan, cx);
+                                let scan_state = cx
+                                    .global::<Controller>()
+                                    .music_source_scan_state(&source_for_rescan, cx);
+                                entity_for_rescan.update(cx, |settings, cx| {
+                                    settings.source_error = result.err().map(|error| {
+                                        format!(
+                                            "Could not rescan {}: {error}",
+                                            source_for_rescan.display()
+                                        )
+                                    });
+                                    settings
+                                        .music_source_scan_states
+                                        .insert(source_for_rescan.clone(), scan_state);
+                                    cx.notify();
+                                });
+                            })
+                            .child("Rescan"),
+                    )
+                    .child(
+                        div()
+                            .id(format!("music_source_remove_{}", source.display()))
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(theme.app_bg)
+                            .text_xs()
+                            .cursor_pointer()
+                            .hover(|this| this.bg(theme.settings_control_bg_hover))
+                            .on_click(move |_, _, cx| {
+                                let result = cx
+                                    .global::<Controller>()
+                                    .clone()
+                                    .preview_music_source_removal(&source_for_remove, cx);
+                                entity_for_remove.update(cx, |settings, cx| {
+                                    match result {
+                                        Ok(preview) => {
+                                            settings.removal_preview = Some(preview);
+                                            settings.source_error = None;
+                                        }
+                                        Err(error) => {
+                                            settings.removal_preview = None;
+                                            settings.source_error = Some(format!(
+                                                "Could not preview removal of {}: {error}",
+                                                source_for_remove.display()
+                                            ));
+                                        }
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .child("Remove…"),
+                    ),
+            );
+            content = content.child(row);
+        }
+    }
+
+    if let Some(preview) = &settings.removal_preview {
+        let source_label = preview.source.display().to_string();
+        let preview_for_remove = preview.clone();
+        let entity_for_remove = entity.clone();
+        let entity_for_cancel = entity.clone();
+        content = content.child(
+            div()
+                .id("music_source_removal_confirmation")
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_4()
+                .rounded_md()
+                .border_1()
+                .border_color(theme.toast_error_accent)
+                .bg(theme.settings_control_bg)
+                .child(
+                    div()
+                        .text_base()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme.settings_text)
+                        .child("Remove this music source?"),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme.settings_text)
+                        .child(source_label.clone()),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.settings_muted)
+                        .child(format!(
+                            "This removes exclusively owned music from your library, not just the folder registration. Other registered roots are accounted for in these counts."
+                        )),
+                )
+                .child(format!(
+                    "{} file sources removed · {} tracks deleted · {} tracks retained because they have other sources",
+                    preview.file_sources_to_remove,
+                    preview.tracks_to_delete,
+                    preview.tracks_to_preserve
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("music_source_remove_cancel")
+                                .px_3()
+                                .py_2()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .hover(|this| this.bg(theme.app_bg))
+                                .on_click(move |_, _, cx| {
+                                    entity_for_cancel.update(cx, |settings, cx| {
+                                        settings.removal_preview = None;
+                                        settings.source_error = None;
+                                        cx.notify();
+                                    });
+                                })
+                                .child("Cancel"),
+                        )
+                        .child(
+                            div()
+                                .id("music_source_remove_confirm")
+                                .px_3()
+                                .py_2()
+                                .rounded_md()
+                                .bg(theme.toast_error_accent)
+                                .text_color(theme.settings_text)
+                                .cursor_pointer()
+                                .on_click(move |_, _, cx| {
+                                    let controller = cx.global::<Controller>().clone();
+                                    let result = controller
+                                        .remove_music_source(&preview_for_remove, cx);
+                                    if let Err(error) = &result {
+                                        let refreshed = controller.preview_music_source_removal(
+                                            &preview_for_remove.source,
+                                            cx,
+                                        );
+                                        entity_for_remove.update(cx, |settings, cx| {
+                                            settings.source_error = Some(format!(
+                                                "Could not remove {}: {error}. Review the refreshed preview before retrying.",
+                                                preview_for_remove.source.display()
+                                            ));
+                                            settings.removal_preview = refreshed.ok();
+                                            cx.notify();
+                                        });
+                                    } else {
+                                        entity_for_remove.update(cx, |settings, cx| {
+                                            settings.removal_preview = None;
+                                            settings.source_error = None;
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .child("Remove source and library music"),
+                        ),
+                ),
+        );
+    }
+
+    vec![content.into_any_element()]
+}

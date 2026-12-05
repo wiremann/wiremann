@@ -84,6 +84,18 @@ pub struct MusicSourceRemovalReceipt {
     pub preview: MusicSourceRemovalPreview,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MusicSourceScanState {
+    Idle,
+    Queued,
+    Scanning {
+        discovering: bool,
+        discovered: usize,
+        processed: usize,
+        total: usize,
+    },
+}
+
 #[derive(Debug, Error)]
 pub enum MusicSourceError {
     #[error(transparent)]
@@ -378,6 +390,35 @@ impl Controller {
         cx.global::<SettingsStore>()
             .registered_music_sources()
             .to_vec()
+    }
+
+    pub fn music_source_scan_state(&self, path: &Path, cx: &App) -> MusicSourceScanState {
+        if self
+            .active_scan_paths
+            .lock()
+            .unwrap()
+            .values()
+            .any(|active_path| active_path == path)
+        {
+            let status = cx.global::<ScanningStatus>().0.read(cx);
+            return MusicSourceScanState::Scanning {
+                discovering: status.is_discovering,
+                discovered: status.discovered,
+                processed: status.processed,
+                total: status.total,
+            };
+        }
+        if self
+            .pending_scan_paths
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|queued_path| queued_path == path)
+        {
+            MusicSourceScanState::Queued
+        } else {
+            MusicSourceScanState::Idle
+        }
     }
 
     pub fn register_music_source(
