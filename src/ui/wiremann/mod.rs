@@ -380,12 +380,6 @@ impl Render for Wiremann {
                 .bg(theme.app_bg)
                 .child(self.titlebar.clone())
                 .child(content)
-                .when(!popout_enabled, |this| {
-                    this.child(self.toast_manager.clone())
-                })
-                .when(!popout_enabled, |this| {
-                    this.child(self.keybinds_overlay.clone())
-                })
                 .when(!popout_enabled && page == Page::Library, |this| {
                     this.child(
                         div()
@@ -399,6 +393,12 @@ impl Render for Wiremann {
                             .px_2()
                             .child(self.dock.clone()),
                     )
+                })
+                .when(!popout_enabled, |this| {
+                    this.child(self.toast_manager.clone())
+                })
+                .when(!popout_enabled, |this| {
+                    this.child(self.keybinds_overlay.clone())
                 })
                 .into_any_element(),
         )

@@ -203,154 +203,132 @@ impl Render for ToastManager {
                         .unwrap_or_else(|| "New Playlist".to_string());
 
                     let mut dialog = div()
-                        .id("scan_organization_backdrop")
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left_0()
-                        .right_0()
+                        .id("scan_organization_dialog")
+                        .w_full()
+                        .max_w(px(760.0))
+                        .max_h(px(720.0))
                         .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(theme.scan_organizer_backdrop)
-                        .block_mouse_except_scroll()
+                        .flex_col()
+                        .gap_4()
+                        .p_5()
+                        .rounded_xl()
+                        .border_1()
+                        .border_color(theme.scan_organizer_border)
+                        .bg(theme.scan_organizer_surface)
+                        .text_color(theme.settings_text)
+                        .child(
+                            div().flex().flex_col().gap_1().child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .child("Scan complete"),
+                            ),
+                        )
+                        .when_some(
+                            result
+                                .source_path
+                                .as_deref()
+                                .and_then(|path| path.file_name())
+                                .map(|name| name.to_string_lossy().into_owned()),
+                            |this, folder_name| {
+                                this.child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(theme.settings_muted)
+                                        .child(folder_name),
+                                )
+                            },
+                        )
                         .child(
                             div()
-                                .id("scan_organization_dialog")
-                                .w_4_5()
-                                .max_w(px(760.0))
-                                .max_h(px(720.0))
+                                .w_full()
+                                .flex()
+                                .gap_3()
+                                .child(scan_count_card(discovered_count, "Discovered", theme))
+                                .child(scan_count_card(new_count, "New", theme))
+                                .child(scan_count_card(updated_count, "Updated", theme)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .child("Files not added"),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.settings_muted)
+                                        .child(format!("{error_count}")),
+                                ),
+                        )
+                        .child(if error_count == 0 {
+                            div()
+                                .h(px(48.0))
+                                .flex()
+                                .items_center()
+                                .text_sm()
+                                .text_color(theme.settings_muted)
+                                .child("No files failed during this scan.")
+                                .into_any_element()
+                        } else {
+                            div()
+                                .id("scan_organization_errors")
+                                .h(px(176.0))
+                                .w_full()
+                                .overflow_y_scroll()
+                                .track_scroll(&self.organizer_scroll)
                                 .flex()
                                 .flex_col()
-                                .gap_4()
-                                .p_5()
-                                .rounded_xl()
-                                .border_1()
-                                .border_color(theme.scan_organizer_border)
-                                .bg(theme.scan_organizer_surface)
-                                .text_color(theme.settings_text)
-                                .child(
-                                    div().flex().flex_col().gap_1().child(
-                                        div()
-                                            .text_lg()
-                                            .font_weight(gpui::FontWeight::BOLD)
-                                            .child("Scan complete"),
-                                    ),
-                                )
-                                .when_some(
-                                    result
-                                        .source_path
+                                .gap_1()
+                                .children(result.errors.iter().enumerate().map(|(index, error)| {
+                                    let file_name = error
+                                        .path
                                         .as_deref()
                                         .and_then(|path| path.file_name())
-                                        .map(|name| name.to_string_lossy().into_owned()),
-                                    |this, folder_name| {
-                                        this.child(
-                                            div()
-                                                .text_sm()
-                                                .text_color(theme.settings_muted)
-                                                .child(folder_name),
-                                        )
-                                    },
-                                )
-                                .child(
+                                        .map_or_else(
+                                            || "Scan".to_string(),
+                                            |name| name.to_string_lossy().into_owned(),
+                                        );
                                     div()
+                                        .id(format!("scan_error_{index}"))
                                         .w_full()
-                                        .flex()
-                                        .gap_3()
-                                        .child(scan_count_card(
-                                            discovered_count,
-                                            "Discovered",
-                                            theme,
-                                        ))
-                                        .child(scan_count_card(new_count, "New", theme))
-                                        .child(scan_count_card(updated_count, "Updated", theme)),
-                                )
-                                .child(
-                                    div()
                                         .flex()
                                         .items_center()
                                         .justify_between()
+                                        .gap_4()
+                                        .px_3()
+                                        .py_2()
+                                        .rounded_md()
+                                        .hover(|this| this.bg(theme.settings_control_bg))
                                         .child(
                                             div()
+                                                .min_w_0()
+                                                .flex_1()
                                                 .text_sm()
-                                                .font_weight(gpui::FontWeight::MEDIUM)
-                                                .child("Files not added"),
+                                                .truncate()
+                                                .child(file_name),
                                         )
                                         .child(
                                             div()
+                                                .min_w_0()
+                                                .flex_1()
+                                                .flex()
+                                                .justify_end()
+                                                .text_right()
                                                 .text_xs()
                                                 .text_color(theme.settings_muted)
-                                                .child(format!("{error_count}")),
-                                        ),
-                                )
-                                .child(if error_count == 0 {
-                                    div()
-                                        .h(px(48.0))
-                                        .flex()
-                                        .items_center()
-                                        .text_sm()
-                                        .text_color(theme.settings_muted)
-                                        .child("No files failed during this scan.")
+                                                .truncate()
+                                                .child(error.message.clone()),
+                                        )
                                         .into_any_element()
-                                } else {
-                                    div()
-                                        .id("scan_organization_errors")
-                                        .h(px(176.0))
-                                        .w_full()
-                                        .overflow_y_scroll()
-                                        .track_scroll(&self.organizer_scroll)
-                                        .flex()
-                                        .flex_col()
-                                        .gap_1()
-                                        .children(result.errors.iter().enumerate().map(
-                                            |(index, error)| {
-                                                let file_name = error
-                                                    .path
-                                                    .as_deref()
-                                                    .and_then(|path| path.file_name())
-                                                    .map_or_else(
-                                                        || "Scan".to_string(),
-                                                        |name| name.to_string_lossy().into_owned(),
-                                                    );
-                                                div()
-                                                    .id(format!("scan_error_{index}"))
-                                                    .w_full()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_between()
-                                                    .gap_4()
-                                                    .px_3()
-                                                    .py_2()
-                                                    .rounded_md()
-                                                    .hover(|this| {
-                                                        this.bg(theme.settings_control_bg)
-                                                    })
-                                                    .child(
-                                                        div()
-                                                            .min_w_0()
-                                                            .flex_1()
-                                                            .text_sm()
-                                                            .truncate()
-                                                            .child(file_name),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .min_w_0()
-                                                            .flex_1()
-                                                            .flex()
-                                                            .justify_end()
-                                                            .text_right()
-                                                            .text_xs()
-                                                            .text_color(theme.settings_muted)
-                                                            .truncate()
-                                                            .child(error.message.clone()),
-                                                    )
-                                                    .into_any_element()
-                                            },
-                                        ))
-                                        .into_any_element()
-                                }),
-                        );
+                                }))
+                                .into_any_element()
+                        });
 
                     if has_discoveries {
                         let create_manager = manager.clone();
@@ -470,7 +448,22 @@ impl Render for ToastManager {
                             })
                             .child("Finish without organizing"),
                     );
-                    elements.push(dialog.into_any_element());
+                    elements.push(
+                        div()
+                            .id("scan_organization_backdrop")
+                            .absolute()
+                            .size_full()
+                            .top_0()
+                            .left_0()
+                            .p_6()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(theme.scan_organizer_backdrop)
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .child(dialog.on_click(|_, _, cx| cx.stop_propagation()))
+                            .into_any_element(),
+                    );
                 }
 
                 elements
