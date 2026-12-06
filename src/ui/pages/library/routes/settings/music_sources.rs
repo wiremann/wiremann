@@ -19,6 +19,10 @@ pub(super) fn render(
             .music_source_scan_states
             .values()
             .any(|state| *state != MusicSourceScanState::Idle);
+    let another_scan_active = settings
+        .music_source_scan_states
+        .values()
+        .any(|state| matches!(state, MusicSourceScanState::Scanning { .. }));
     let entity_for_add = entity.clone();
     let entity_for_rescan_all = entity.clone();
 
@@ -151,6 +155,25 @@ pub(super) fn render(
         );
     }
 
+    if let Some(error) = &settings.source_recovery_error {
+        content = content.child(
+            div()
+                .id("music_sources_recovery_error")
+                .w_full()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .border_1()
+                .border_color(theme.toast_error_accent)
+                .bg(theme.settings_control_bg)
+                .text_sm()
+                .text_color(theme.toast_error_accent)
+                .child(format!(
+                    "Source actions are paused while removal recovery is pending: {error}"
+                )),
+        );
+    }
+
     if sources.is_empty() {
         content = content.child(
             div()
@@ -172,10 +195,8 @@ pub(super) fn render(
                 .copied()
                 .unwrap_or(MusicSourceScanState::Idle);
             let available = source.is_dir();
-            let is_scanning = matches!(scan_state, MusicSourceScanState::Scanning { .. });
-            let is_queued = scan_state == MusicSourceScanState::Queued;
-            let removal_pending = scan_state == MusicSourceScanState::RemovalPending;
-            let rescan_disabled = is_scanning || is_queued || removal_pending;
+            let source_busy = scan_state != MusicSourceScanState::Idle;
+            let rescan_disabled = source_busy;
             let source_label = source.display().to_string();
             let entity_for_rescan = entity.clone();
             let entity_for_remove = entity.clone();
@@ -225,10 +246,18 @@ pub(super) fn render(
 
             let scan_message = match scan_state {
                 MusicSourceScanState::Idle => None,
-                MusicSourceScanState::Queued => Some("Scan queued".to_string()),
-                MusicSourceScanState::RemovalPending => {
-                    Some("Removal pending recovery; source actions are paused".to_string())
-                }
+                MusicSourceScanState::Queued => Some(if another_scan_active {
+                    "Queued · scans run one at a time".to_string()
+                } else {
+                    "Queued · waiting for the scanner".to_string()
+                }),
+                MusicSourceScanState::RemovalPending => Some(
+                    if settings.source_recovery_error.is_some() {
+                        "Removal recovery is pending".to_string()
+                    } else {
+                        "Removal is being finalized".to_string()
+                    },
+                ),
                 MusicSourceScanState::Scanning {
                     discovering,
                     discovered,
@@ -305,13 +334,13 @@ pub(super) fn render(
                             .rounded_md()
                             .bg(theme.app_bg)
                             .text_xs()
-                            .when(!removal_pending, |this| {
+                            .when(!source_busy, |this| {
                                 this.cursor_pointer()
                                     .hover(|this| this.bg(theme.settings_control_bg_hover))
                             })
-                            .when(removal_pending, |this| this.opacity(0.5))
+                            .when(source_busy, |this| this.opacity(0.5))
                             .on_click(move |_, _, cx| {
-                                if removal_pending {
+                                if source_busy {
                                     return;
                                 }
                                 let result = cx

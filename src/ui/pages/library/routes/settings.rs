@@ -321,6 +321,7 @@ pub struct SettingsSection {
     output_devices: Vec<AudioOutputDevice>,
     pub(super) removal_preview: Option<MusicSourceRemovalPreview>,
     pub(super) source_error: Option<String>,
+    pub(super) source_recovery_error: Option<String>,
     pub(super) music_sources: Vec<std::path::PathBuf>,
     pub(super) music_source_scan_states: HashMap<std::path::PathBuf, MusicSourceScanState>,
 }
@@ -504,6 +505,7 @@ impl SettingsSection {
             .global::<SettingsStore>()
             .registered_music_sources()
             .to_vec();
+        let source_recovery_error = cx.global::<SettingsStore>().recovery_error.clone();
         let music_source_scan_states = music_sources
             .iter()
             .map(|path| (path.clone(), controller.music_source_scan_state(path, cx)))
@@ -532,6 +534,7 @@ impl SettingsSection {
             output_devices,
             removal_preview: None,
             source_error: None,
+            source_recovery_error,
             music_sources,
             music_source_scan_states,
         }
@@ -540,13 +543,7 @@ impl SettingsSection {
     fn refresh_music_sources(&mut self, cx: &mut Context<Self>) {
         let store = cx.global::<SettingsStore>();
         self.music_sources = store.registered_music_sources().to_vec();
-        if let Some(error) = &store.recovery_error {
-            self.source_error = Some(error.clone());
-        } else if self.source_error.as_ref().is_some_and(|error| {
-            error.contains("recovery") || error.contains("journal") || error.contains("restart")
-        }) {
-            self.source_error = None;
-        }
+        self.source_recovery_error = store.recovery_error.clone();
         let controller = cx.global::<Controller>().clone();
         self.music_source_scan_states = self
             .music_sources
