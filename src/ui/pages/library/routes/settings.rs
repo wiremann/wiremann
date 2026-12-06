@@ -320,6 +320,7 @@ pub struct SettingsSection {
     preference_save_generation: u64,
     output_devices: Vec<AudioOutputDevice>,
     pub(super) removal_preview: Option<MusicSourceRemovalPreview>,
+    pub(super) removal_dialog_exiting: bool,
     pub(super) source_error: Option<String>,
     pub(super) source_recovery_error: Option<String>,
     pub(super) music_sources: Vec<std::path::PathBuf>,
@@ -533,6 +534,7 @@ impl SettingsSection {
             preference_save_generation: 0,
             output_devices,
             removal_preview: None,
+            removal_dialog_exiting: false,
             source_error: None,
             source_recovery_error,
             music_sources,
@@ -989,8 +991,15 @@ impl Render for SettingsSection {
         let recording_focus = self.recording_focus.clone();
         let recording_entity = entity.clone();
 
+        let removal_dialog = if selected == SettingsCategory::MusicSources {
+            music_sources::render_removal_dialog(self, entity.clone(), &theme)
+        } else {
+            None
+        };
+
         div()
             .id("settings_page")
+            .relative()
             .track_focus(&recording_focus)
             .on_key_down(move |event, _, cx| {
                 if event.is_held {
@@ -1053,6 +1062,7 @@ impl Render for SettingsSection {
                     .overflow_hidden()
                     .child(incoming),
             )
+            .children(removal_dialog)
     }
 }
 
