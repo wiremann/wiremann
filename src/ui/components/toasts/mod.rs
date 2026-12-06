@@ -3,16 +3,19 @@ pub mod scanning_status;
 use crate::controller::Controller;
 use crate::controller::events::ScanResult;
 use crate::ui::{
+    animations::snappy_interaction_transition,
     components::{
         icons::{Icons, icon},
+        image_cache::ImageCache,
         toasts::scanning_status::ScanningStatusToast,
     },
     theme::Theme,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px,
+    App, AppContext, Context, Entity, ImageSource, InteractiveElement, IntoElement, ObjectFit,
+    ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage, Window,
+    div, img, px,
 };
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -180,7 +183,14 @@ impl Render for ToastManager {
                         .library
                         .playlists
                         .values()
-                        .map(|playlist| (playlist.id, playlist.name.to_string()))
+                        .map(|playlist| {
+                            (
+                                playlist.id,
+                                playlist.name.to_string(),
+                                playlist.tracks.len(),
+                                playlist.image_id,
+                            )
+                        })
                         .collect::<Vec<_>>();
                     playlists.sort_by(|left, right| {
                         left.1
@@ -188,6 +198,16 @@ impl Render for ToastManager {
                             .cmp(&right.1.to_lowercase())
                             .then_with(|| left.0.0.cmp(&right.0.0))
                     });
+                    let playlist_ids = playlists.iter().map(|playlist| playlist.0).collect::<Vec<_>>();
+                    controller.request_playlist_thumbnails(&playlist_ids, cx);
+                    let playlists = playlists
+                        .into_iter()
+                        .map(|(id, name, track_count, image_id)| {
+                            let thumbnail = image_id
+                                .and_then(|image_id| cx.global_mut::<ImageCache>().get_playlist(&image_id));
+                            (id, name, track_count, thumbnail)
+                        })
+                        .collect::<Vec<_>>();
                     let manager = cx.entity();
                     let discovered_count = result.discovered_tracks.len();
                     let new_count = result.new_tracks.len();
@@ -205,45 +225,45 @@ impl Render for ToastManager {
                     let mut dialog = div()
                         .id("scan_organization_dialog")
                         .w_full()
-                        .max_w(px(760.0))
-                        .max_h(px(720.0))
+                        .max_w(px(560.0))
+                        .max_h(px(640.0))
                         .flex()
                         .flex_col()
-                        .gap_4()
-                        .p_5()
+                        .gap_3()
+                        .p_4()
                         .rounded_xl()
                         .border_1()
                         .border_color(theme.scan_organizer_border)
                         .bg(theme.scan_organizer_surface)
-                        .text_color(theme.settings_text)
+                        .text_color(theme.scan_organizer_text)
                         .child(
-                            div().flex().flex_col().gap_1().child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .child("Scan complete"),
-                            ),
-                        )
-                        .when_some(
-                            result
-                                .source_path
-                                .as_deref()
-                                .and_then(|path| path.file_name())
-                                .map(|name| name.to_string_lossy().into_owned()),
-                            |this, folder_name| {
-                                this.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_lg()
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .text_color(theme.scan_organizer_heading)
+                                        .child("Scan complete"),
+                                )
+                                .child(
                                     div()
                                         .text_sm()
-                                        .text_color(theme.settings_muted)
-                                        .child(folder_name),
-                                )
-                            },
+                                        .text_color(theme.scan_organizer_muted)
+                                        .child(format!(
+                                            "{} · {discovered_count} {} discovered",
+                                            playlist_name,
+                                            if discovered_count == 1 { "track" } else { "tracks" }
+                                        )),
+                                ),
                         )
                         .child(
                             div()
                                 .w_full()
                                 .flex()
-                                .gap_3()
+                                .gap_2()
                                 .child(scan_count_card(discovered_count, "Discovered", theme))
                                 .child(scan_count_card(new_count, "New", theme))
                                 .child(scan_count_card(updated_count, "Updated", theme)),
@@ -251,34 +271,41 @@ impl Render for ToastManager {
                         .child(
                             div()
                                 .flex()
-                                .items_center()
-                                .justify_between()
+                                .flex_col()
+                                .gap_2()
+                                .p_3()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(theme.scan_organizer_error_border)
+                                .bg(theme.scan_organizer_error_surface)
                                 .child(
                                     div()
-                                        .text_sm()
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .child("Files not added"),
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(theme.scan_organizer_heading)
+                                                .child("Files not added"),
+                                        )
+                                        .child(organizer_count_badge(error_count, theme)),
                                 )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.settings_muted)
-                                        .child(format!("{error_count}")),
-                                ),
-                        )
-                        .child(if error_count == 0 {
+                                .child(div().h(px(1.0)).w_full().bg(theme.scan_organizer_divider))
+                                .child(if error_count == 0 {
                             div()
-                                .h(px(48.0))
+                                .h(px(32.0))
                                 .flex()
                                 .items_center()
                                 .text_sm()
-                                .text_color(theme.settings_muted)
-                                .child("No files failed during this scan.")
+                                .text_color(theme.scan_organizer_success)
+                                .child("All files were added successfully.")
                                 .into_any_element()
                         } else {
                             div()
                                 .id("scan_organization_errors")
-                                .h(px(176.0))
+                                .max_h(px(112.0))
                                 .w_full()
                                 .overflow_y_scroll()
                                 .track_scroll(&self.organizer_scroll)
@@ -301,15 +328,13 @@ impl Render for ToastManager {
                                         .items_center()
                                         .justify_between()
                                         .gap_4()
-                                        .px_3()
-                                        .py_2()
-                                        .rounded_md()
-                                        .hover(|this| this.bg(theme.settings_control_bg))
+                                        .py_1()
                                         .child(
                                             div()
                                                 .min_w_0()
                                                 .flex_1()
                                                 .text_sm()
+                                                .text_color(theme.scan_organizer_text)
                                                 .truncate()
                                                 .child(file_name),
                                         )
@@ -321,67 +346,60 @@ impl Render for ToastManager {
                                                 .justify_end()
                                                 .text_right()
                                                 .text_xs()
-                                                .text_color(theme.settings_muted)
+                                                .text_color(theme.scan_organizer_muted)
                                                 .truncate()
                                                 .child(error.message.clone()),
                                         )
                                         .into_any_element()
                                 }))
                                 .into_any_element()
-                        });
-
-                    if has_discoveries {
-                        let create_manager = manager.clone();
-                        let create_tracks = result.discovered_tracks.clone();
-                        let create_name = playlist_name.clone();
-                        let create_controller = controller.clone();
-                        dialog = dialog.child(
-                            div()
-                                .id("scan_create_playlist")
-                                .w_full()
-                                .px_3()
-                                .py_2()
-                                .rounded_md()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .bg(theme.library_playlists_section_create_button_bg)
-                                .text_color(theme.library_playlists_section_create_button_text)
-                                .cursor_pointer()
-                                .hover(|this| {
-                                    this.bg(theme.library_playlists_section_create_button_bg_hover)
-                                })
-                                .on_click(move |_, _, cx| {
-                                    create_controller.create_playlist(
-                                        create_name.clone(),
-                                        create_tracks.clone(),
-                                        cx,
-                                    );
-                                    create_manager.update(cx, |this, cx| {
-                                        this.finish_scan_organization(cx);
-                                    });
-                                })
-                                .child(format!("Create “{playlist_name}” playlist")),
+                                }),
                         );
 
-                        if playlists.is_empty() {
-                            dialog = dialog.child(
-                                div().text_sm().text_color(theme.settings_muted).child(
-                                    "There are no existing playlists to add these tracks to.",
-                                ),
-                            );
-                        } else {
-                            dialog = dialog
+                    if has_discoveries {
+                        dialog = dialog.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .w_full()
                                 .child(
                                     div()
-                                        .text_sm()
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .child("Add discovered tracks to an existing playlist"),
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(theme.scan_organizer_heading)
+                                                .child("Add to a playlist"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.scan_organizer_muted)
+                                                .child("Choose an existing playlist for these tracks."),
+                                        ),
                                 )
-                                .child(
+                                .child(if playlists.is_empty() {
+                                    div()
+                                        .h(px(52.0))
+                                        .flex()
+                                        .items_center()
+                                        .px_3()
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(theme.scan_organizer_playlist_border)
+                                        .bg(theme.scan_organizer_playlist_surface)
+                                        .text_sm()
+                                        .text_color(theme.scan_organizer_muted)
+                                        .child("No existing playlists yet.")
+                                        .into_any_element()
+                                } else {
                                     div()
                                         .id("scan_existing_playlists")
-                                        .h(px(128.0))
+                                        .max_h(px(132.0))
                                         .w_full()
                                         .overflow_y_scroll()
                                         .track_scroll(&self.playlist_scroll)
@@ -389,7 +407,7 @@ impl Render for ToastManager {
                                         .flex_col()
                                         .gap_1()
                                         .children(playlists.into_iter().map(
-                                            |(playlist_id, name)| {
+                                            |(playlist_id, name, track_count, thumbnail)| {
                                                 let add_manager = manager.clone();
                                                 let add_controller = controller.clone();
                                                 let add_tracks = result.discovered_tracks.clone();
@@ -399,11 +417,17 @@ impl Render for ToastManager {
                                                         playlist_id.0
                                                     ))
                                                     .w_full()
-                                                    .px_3()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_3()
+                                                    .px_2()
                                                     .py_2()
                                                     .rounded_md()
+                                                    .border_1()
+                                                    .border_color(theme.scan_organizer_playlist_border)
+                                                    .bg(theme.scan_organizer_playlist_surface)
                                                     .hover(|this| {
-                                                        this.bg(theme.settings_control_bg)
+                                                        this.bg(theme.scan_organizer_playlist_hover)
                                                     })
                                                     .cursor_pointer()
                                                     .on_click(move |_, _, cx| {
@@ -416,38 +440,148 @@ impl Render for ToastManager {
                                                             this.finish_scan_organization(cx);
                                                         });
                                                     })
-                                                    .child(name)
+                                                    .motion(format!(
+                                                        "scan_organizer_playlist_{}",
+                                                        playlist_id.0
+                                                    ))
+                                                    .transition(snappy_interaction_transition())
+                                                    .child(
+                                                        div()
+                                                            .size(px(40.0))
+                                                            .flex_shrink_0()
+                                                            .rounded_sm()
+                                                            .overflow_hidden()
+                                                            .border_1()
+                                                            .border_color(
+                                                                theme.scan_organizer_playlist_border,
+                                                            )
+                                                            .child(match thumbnail {
+                                                                Some(image) => img(
+                                                                    ImageSource::Render(image),
+                                                                )
+                                                                .size_full()
+                                                                .object_fit(ObjectFit::Cover),
+                                                                None => img("icons/placeholder.svg")
+                                                                    .size_full()
+                                                                    .object_fit(ObjectFit::Cover)
+                                                                    .bg(theme.scan_organizer_playlist_placeholder_surface)
+                                                                    .text_color(theme.scan_organizer_playlist_placeholder_icon),
+                                                            }),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .min_w_0()
+                                                            .flex_1()
+                                                            .flex()
+                                                            .flex_col()
+                                                            .gap_1()
+                                                            .child(
+                                                                div()
+                                                                    .text_sm()
+                                                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                                                    .text_color(theme.scan_organizer_text)
+                                                                    .truncate()
+                                                                    .child(name),
+                                                            )
+                                                            .child(
+                                                                div()
+                                                                    .text_xs()
+                                                                    .text_color(theme.scan_organizer_muted)
+                                                                    .child(format!(
+                                                                        "{track_count} {}",
+                                                                        if track_count == 1 { "track" } else { "tracks" }
+                                                                    )),
+                                                            ),
+                                                    )
                                                     .into_any_element()
                                             },
-                                        )),
-                                );
-                        }
+                                        ))
+                                        .into_any_element()
+                                }),
+                        );
                     } else {
                         dialog = dialog.child(
                             div()
+                                .h(px(52.0))
+                                .flex()
+                                .items_center()
+                                .px_3()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(theme.scan_organizer_playlist_border)
+                                .bg(theme.scan_organizer_playlist_surface)
                                 .text_sm()
-                                .text_color(theme.settings_muted)
-                                .child("No tracks were discovered in this scan."),
+                                .text_color(theme.scan_organizer_muted)
+                                .child("No tracks were found to organize.")
                         );
                     }
 
-                    let finish_manager = manager;
-                    dialog = dialog.child(
-                        div()
-                            .id("scan_organization_finish")
-                            .self_end()
-                            .px_3()
-                            .py_2()
-                            .rounded_md()
-                            .hover(|this| this.bg(theme.app_bg))
-                            .cursor_pointer()
-                            .on_click(move |_, _, cx| {
-                                finish_manager.update(cx, |this, cx| {
+                    let finish_manager = manager.clone();
+                    let mut actions = div()
+                        .w_full()
+                        .flex()
+                        .justify_between()
+                        .gap_3()
+                        .pt_1()
+                        .child(
+                            div()
+                                .id("scan_organization_finish")
+                                .px_4()
+                                .py_2()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(theme.scan_organizer_secondary_action_border)
+                                .bg(theme.scan_organizer_secondary_action_bg)
+                                .text_color(theme.scan_organizer_secondary_action_text)
+                                .hover(|this| {
+                                    this.bg(theme.scan_organizer_secondary_action_hover)
+                                })
+                                .cursor_pointer()
+                                .on_click(move |_, _, cx| {
+                                    finish_manager.update(cx, |this, cx| {
+                                        this.finish_scan_organization(cx);
+                                    });
+                                })
+                                .motion("scan_organizer_skip")
+                                .transition(snappy_interaction_transition())
+                                .child("Skip"),
+                        );
+
+                    let create_manager = manager;
+                    let create_tracks = result.discovered_tracks.clone();
+                    let create_name = playlist_name;
+                    let create_controller = controller;
+                    let create_button = div()
+                        .id("scan_create_playlist")
+                        .px_4()
+                        .py_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(theme.scan_organizer_primary_action_bg)
+                        .bg(theme.scan_organizer_primary_action_bg)
+                        .text_color(theme.scan_organizer_primary_action_text)
+                        .hover(|this| this.bg(theme.scan_organizer_primary_action_hover))
+                        .when(has_discoveries, |this| {
+                            this.cursor_pointer().on_click(move |_, _, cx| {
+                                create_controller.create_playlist(
+                                    create_name.clone(),
+                                    create_tracks.clone(),
+                                    cx,
+                                );
+                                create_manager.update(cx, |this, cx| {
                                     this.finish_scan_organization(cx);
                                 });
                             })
-                            .child("Finish without organizing"),
-                    );
+                        })
+                        .when(!has_discoveries, |this| this.opacity(0.5))
+                        .child("Create new playlist")
+                        .motion("scan_organizer_create")
+                        .transition(snappy_interaction_transition());
+                    actions = actions.child(create_button);
+                    dialog = dialog
+                        .child(div().h(px(1.0)).w_full().bg(theme.scan_organizer_divider))
+                        .child(actions);
+
                     elements.push(
                         div()
                             .id("scan_organization_backdrop")
@@ -478,21 +612,33 @@ fn scan_count_card(count: usize, label: &'static str, theme: Theme) -> impl Into
         .flex_col()
         .items_center()
         .gap_1()
-        .py_3()
-        .rounded_lg()
-        .bg(theme.settings_control_bg)
+        .py_2()
+        .rounded_md()
+        .bg(theme.scan_organizer_metric_surface)
         .child(
             div()
-                .text_2xl()
+                .text_xl()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme.scan_organizer_metric_value)
                 .child(count.to_string()),
         )
         .child(
             div()
                 .text_xs()
-                .text_color(theme.settings_muted)
+                .text_color(theme.scan_organizer_metric_label)
                 .child(label),
         )
+}
+
+fn organizer_count_badge(count: usize, theme: Theme) -> impl IntoElement {
+    div()
+        .px_2()
+        .py_1()
+        .rounded_full()
+        .bg(theme.scan_organizer_metric_surface)
+        .text_xs()
+        .text_color(theme.scan_organizer_metric_label)
+        .child(count.to_string())
 }
 
 impl ToastManager {

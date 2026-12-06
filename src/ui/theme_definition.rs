@@ -206,16 +206,69 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bundled_themes_resolve_scan_organizer_palette() {
+        let bundled = [
+            include_str!("../../assets/themes/wiremann_dark.ron"),
+            include_str!("../../assets/themes/wiremann_light.ron"),
+            include_str!("../../assets/themes/catppuccin_frappe.ron"),
+            include_str!("../../assets/themes/catppuccin_latte.ron"),
+            include_str!("../../assets/themes/catppuccin_macchiato.ron"),
+            include_str!("../../assets/themes/catppuccin_mocha.ron"),
+            include_str!("../../assets/themes/dracula.ron"),
+            include_str!("../../assets/themes/nord.ron"),
+        ];
+
+        for source in bundled {
+            let resolved = ThemeDefinition::parse(source).unwrap().resolve().unwrap();
+            assert_ne!(
+                resolved.theme.scan_organizer_playlist_border,
+                gpui::rgba(0x00000000)
+            );
+        }
+    }
+
+    #[test]
     fn older_themes_get_scan_organizer_colors_from_existing_theme_colors() {
         let mut definition = ThemeDefinition::parse(BUILTIN_THEME).unwrap();
-        definition.colors.remove("scan_organizer_backdrop");
-        definition.colors.remove("scan_organizer_surface");
-        definition.colors.remove("scan_organizer_border");
+        for field in [
+            "scan_organizer_backdrop",
+            "scan_organizer_surface",
+            "scan_organizer_border",
+            "scan_organizer_heading",
+            "scan_organizer_text",
+            "scan_organizer_muted",
+            "scan_organizer_divider",
+            "scan_organizer_metric_surface",
+            "scan_organizer_metric_value",
+            "scan_organizer_metric_label",
+            "scan_organizer_error_surface",
+            "scan_organizer_error_border",
+            "scan_organizer_playlist_surface",
+            "scan_organizer_playlist_hover",
+            "scan_organizer_playlist_border",
+            "scan_organizer_playlist_placeholder_surface",
+            "scan_organizer_playlist_placeholder_icon",
+            "scan_organizer_primary_action_bg",
+            "scan_organizer_primary_action_hover",
+            "scan_organizer_primary_action_text",
+            "scan_organizer_secondary_action_bg",
+            "scan_organizer_secondary_action_hover",
+            "scan_organizer_secondary_action_border",
+            "scan_organizer_secondary_action_text",
+            "scan_organizer_success",
+        ] {
+            definition.colors.remove(field);
+        }
 
         let theme = definition.resolve().unwrap().theme;
         assert_eq!(theme.scan_organizer_surface, theme.toast_bg);
         assert_eq!(theme.scan_organizer_border, theme.settings_border);
         assert_eq!(theme.scan_organizer_backdrop.a, 0x33_u8 as f32 / 255.0);
+        assert_eq!(theme.scan_organizer_heading, gpui::rgb(0xFAFAFA));
+        assert_eq!(
+            theme.scan_organizer_primary_action_text,
+            gpui::rgb(0x18181B)
+        );
     }
 }
 
