@@ -193,12 +193,6 @@ impl Render for ToastManager {
                     let new_count = result.new_tracks.len();
                     let updated_count = result.updated_tracks.len();
                     let error_count = result.errors.len();
-                    let error_detail = result.errors.first().map(|error| {
-                        error.path.as_ref().map_or_else(
-                            || error.message.clone(),
-                            |path| format!("{}: {}", path.display(), error.message),
-                        )
-                    });
                     let has_discoveries = discovered_count > 0;
                     let playlist_name = self.playlist_name.clone();
 
@@ -212,49 +206,128 @@ impl Render for ToastManager {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(theme.app_bg)
+                        .bg(theme.scan_organizer_backdrop)
+                        .block_mouse_except_scroll()
                         .child(
                             div()
                                 .id("scan_organization_dialog")
-                                .w_96()
-                                .max_h_full()
-                                .overflow_y_scroll()
-                                .track_scroll(&self.organizer_scroll)
+                                .w_4_5()
+                                .max_w(px(760.0))
+                                .max_h(px(720.0))
                                 .flex()
                                 .flex_col()
-                                .gap_3()
-                                .p_6()
+                                .gap_4()
+                                .p_5()
                                 .rounded_xl()
                                 .border_1()
-                                .border_color(theme.settings_border)
-                                .bg(theme.settings_control_bg)
+                                .border_color(theme.scan_organizer_border)
+                                .bg(theme.scan_organizer_surface)
                                 .text_color(theme.settings_text)
                                 .child(
-                                    div()
-                                        .text_lg()
-                                        .font_weight(gpui::FontWeight::BOLD)
-                                        .child("Scan complete"),
-                                )
-                                .child(format!(
-                                    "{discovered_count} discovered · {new_count} new · {updated_count} updated"
-                                ))
-                                .when(error_count > 0, |this| {
-                                    this.child(
+                                    div().flex().flex_col().gap_1().child(
                                         div()
-                                            .text_sm()
-                                            .text_color(theme.settings_muted)
-                                            .child(format!(
-                                                "{error_count} file(s) or folder(s) could not be processed."
-                                            )),
-                                    )
-                                    .when_some(error_detail.clone(), |this, detail| {
-                                        this.child(
+                                            .text_lg()
+                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .child("Scan complete"),
+                                    ),
+                                )
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .flex()
+                                        .gap_3()
+                                        .child(scan_count_card(
+                                            discovered_count,
+                                            "Discovered",
+                                            theme,
+                                        ))
+                                        .child(scan_count_card(new_count, "New", theme))
+                                        .child(scan_count_card(updated_count, "Updated", theme)),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(gpui::FontWeight::MEDIUM)
+                                                .child("Files not added"),
+                                        )
+                                        .child(
                                             div()
                                                 .text_xs()
                                                 .text_color(theme.settings_muted)
-                                                .child(detail),
-                                        )
-                                    })
+                                                .child(format!("{error_count}")),
+                                        ),
+                                )
+                                .child(if error_count == 0 {
+                                    div()
+                                        .h(px(48.0))
+                                        .flex()
+                                        .items_center()
+                                        .text_sm()
+                                        .text_color(theme.settings_muted)
+                                        .child("No files failed during this scan.")
+                                        .into_any_element()
+                                } else {
+                                    div()
+                                        .id("scan_organization_errors")
+                                        .h(px(176.0))
+                                        .w_full()
+                                        .overflow_y_scroll()
+                                        .track_scroll(&self.organizer_scroll)
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .children(result.errors.iter().enumerate().map(
+                                            |(index, error)| {
+                                                let file_name = error
+                                                    .path
+                                                    .as_deref()
+                                                    .and_then(|path| path.file_name())
+                                                    .map_or_else(
+                                                        || "Scan".to_string(),
+                                                        |name| name.to_string_lossy().into_owned(),
+                                                    );
+                                                div()
+                                                    .id(format!("scan_error_{index}"))
+                                                    .w_full()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .gap_4()
+                                                    .px_3()
+                                                    .py_2()
+                                                    .rounded_md()
+                                                    .hover(|this| {
+                                                        this.bg(theme.settings_control_bg)
+                                                    })
+                                                    .child(
+                                                        div()
+                                                            .min_w_0()
+                                                            .flex_1()
+                                                            .text_sm()
+                                                            .truncate()
+                                                            .child(file_name),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .min_w_0()
+                                                            .flex_1()
+                                                            .flex()
+                                                            .justify_end()
+                                                            .text_right()
+                                                            .text_xs()
+                                                            .text_color(theme.settings_muted)
+                                                            .truncate()
+                                                            .child(error.message.clone()),
+                                                    )
+                                                    .into_any_element()
+                                            },
+                                        ))
+                                        .into_any_element()
                                 }),
                         );
 
@@ -314,7 +387,9 @@ impl Render for ToastManager {
                                 .text_color(theme.library_playlists_section_create_button_text)
                                 .when(create_enabled, |this| {
                                     this.cursor_pointer().hover(|this| {
-                                        this.bg(theme.library_playlists_section_create_button_bg_hover)
+                                        this.bg(
+                                            theme.library_playlists_section_create_button_bg_hover
+                                        )
                                     })
                                 })
                                 .when(!create_enabled, |this| this.opacity(0.5))
@@ -335,10 +410,9 @@ impl Render for ToastManager {
 
                         if playlists.is_empty() {
                             dialog = dialog.child(
-                                div()
-                                    .text_sm()
-                                    .text_color(theme.settings_muted)
-                                    .child("There are no existing playlists to add these tracks to."),
+                                div().text_sm().text_color(theme.settings_muted).child(
+                                    "There are no existing playlists to add these tracks to.",
+                                ),
                             );
                         } else {
                             dialog = dialog.child(
@@ -406,6 +480,30 @@ impl Render for ToastManager {
                 elements
             })
     }
+}
+
+fn scan_count_card(count: usize, label: &'static str, theme: Theme) -> impl IntoElement {
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_1()
+        .py_3()
+        .rounded_lg()
+        .bg(theme.settings_control_bg)
+        .child(
+            div()
+                .text_2xl()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(count.to_string()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.settings_muted)
+                .child(label),
+        )
 }
 
 impl ToastManager {
