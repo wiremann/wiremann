@@ -236,6 +236,7 @@ impl Render for ToastManager {
                         .border_color(theme.scan_organizer_border)
                         .bg(theme.scan_organizer_surface)
                         .text_color(theme.scan_organizer_text)
+                        .font_family("Space Grotesk")
                         .child(
                             div()
                                 .flex()
@@ -250,13 +251,32 @@ impl Render for ToastManager {
                                 )
                                 .child(
                                     div()
-                                        .text_sm()
-                                        .text_color(theme.scan_organizer_muted)
-                                        .child(format!(
-                                            "{} · {discovered_count} {} discovered",
-                                            playlist_name,
-                                            if discovered_count == 1 { "track" } else { "tracks" }
-                                        )),
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(theme.scan_organizer_muted)
+                                                .child(playlist_name.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_family("JetBrains Mono")
+                                                .text_color(theme.scan_organizer_metric_value)
+                                                .child(discovered_count.to_string()),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(theme.scan_organizer_muted)
+                                                .child(if discovered_count == 1 {
+                                                    "track discovered"
+                                                } else {
+                                                    "tracks discovered"
+                                                }),
+                                        ),
                                 ),
                         )
                         .child(
@@ -292,7 +312,6 @@ impl Render for ToastManager {
                                         )
                                         .child(organizer_count_badge(error_count, theme)),
                                 )
-                                .child(div().h(px(1.0)).w_full().bg(theme.scan_organizer_divider))
                                 .child(if error_count == 0 {
                             div()
                                 .h(px(32.0))
@@ -378,6 +397,7 @@ impl Render for ToastManager {
                                         .child(
                                             div()
                                                 .text_xs()
+                                                .font_family("JetBrains Mono")
                                                 .text_color(theme.scan_organizer_muted)
                                                 .child("Choose an existing playlist for these tracks."),
                                         ),
@@ -535,6 +555,7 @@ impl Render for ToastManager {
                                 .text_color(theme.scan_organizer_secondary_action_text)
                                 .hover(|this| {
                                     this.bg(theme.scan_organizer_secondary_action_hover)
+                                        .text_color(theme.scan_organizer_secondary_action_hover_text)
                                 })
                                 .cursor_pointer()
                                 .on_click(move |_, _, cx| {
@@ -557,10 +578,13 @@ impl Render for ToastManager {
                         .py_2()
                         .rounded_md()
                         .border_1()
-                        .border_color(theme.scan_organizer_primary_action_bg)
+                        .border_color(theme.scan_organizer_primary_action_border)
                         .bg(theme.scan_organizer_primary_action_bg)
                         .text_color(theme.scan_organizer_primary_action_text)
-                        .hover(|this| this.bg(theme.scan_organizer_primary_action_hover))
+                        .hover(|this| {
+                            this.bg(theme.scan_organizer_primary_action_hover)
+                                .text_color(theme.scan_organizer_primary_action_hover_text)
+                        })
                         .when(has_discoveries, |this| {
                             this.cursor_pointer().on_click(move |_, _, cx| {
                                 create_controller.create_playlist(
@@ -578,9 +602,7 @@ impl Render for ToastManager {
                         .motion("scan_organizer_create")
                         .transition(snappy_interaction_transition());
                     actions = actions.child(create_button);
-                    dialog = dialog
-                        .child(div().h(px(1.0)).w_full().bg(theme.scan_organizer_divider))
-                        .child(actions);
+                    dialog = dialog.child(actions);
 
                     elements.push(
                         div()
@@ -619,6 +641,7 @@ fn scan_count_card(count: usize, label: &'static str, theme: Theme) -> impl Into
             div()
                 .text_xl()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
+                .font_family("JetBrains Mono")
                 .text_color(theme.scan_organizer_metric_value)
                 .child(count.to_string()),
         )
@@ -637,6 +660,7 @@ fn organizer_count_badge(count: usize, theme: Theme) -> impl IntoElement {
         .rounded_full()
         .bg(theme.scan_organizer_metric_surface)
         .text_xs()
+        .font_family("JetBrains Mono")
         .text_color(theme.scan_organizer_metric_label)
         .child(count.to_string())
 }

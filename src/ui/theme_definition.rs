@@ -107,7 +107,7 @@ impl ThemeDefinition {
             ("scan_organizer_muted", "#A1A1AA"),
             ("scan_organizer_divider", "#FFFFFF14"),
             ("scan_organizer_metric_surface", "#FFFFFF0A"),
-            ("scan_organizer_metric_value", "#FAFAFA"),
+            ("scan_organizer_metric_value", "#8AB4F8"),
             ("scan_organizer_metric_label", "#A1A1AA"),
             ("scan_organizer_error_surface", "#FFFFFF08"),
             ("scan_organizer_error_border", "#FFFFFF14"),
@@ -116,13 +116,16 @@ impl ThemeDefinition {
             ("scan_organizer_playlist_border", "#FFFFFF14"),
             ("scan_organizer_playlist_placeholder_surface", "#27272A"),
             ("scan_organizer_playlist_placeholder_icon", "#A1A1AA"),
-            ("scan_organizer_primary_action_bg", "#FAFAFA"),
-            ("scan_organizer_primary_action_hover", "#D4D4D8"),
-            ("scan_organizer_primary_action_text", "#18181B"),
-            ("scan_organizer_secondary_action_bg", "#18181B"),
+            ("scan_organizer_primary_action_bg", "#FFFFFF00"),
+            ("scan_organizer_primary_action_hover", "#FAFAFA"),
+            ("scan_organizer_primary_action_border", "#FFFFFFA3"),
+            ("scan_organizer_primary_action_text", "#FAFAFA"),
+            ("scan_organizer_primary_action_hover_text", "#18181B"),
+            ("scan_organizer_secondary_action_bg", "#FFFFFF00"),
             ("scan_organizer_secondary_action_hover", "#FFFFFF0A"),
-            ("scan_organizer_secondary_action_border", "#FFFFFF26"),
+            ("scan_organizer_secondary_action_border", "#FFFFFFA3"),
             ("scan_organizer_secondary_action_text", "#FAFAFA"),
+            ("scan_organizer_secondary_action_hover_text", "#FAFAFA"),
             ("scan_organizer_success", "#4ADE80"),
         ] {
             self.colors
@@ -250,11 +253,14 @@ mod tests {
             "scan_organizer_playlist_placeholder_icon",
             "scan_organizer_primary_action_bg",
             "scan_organizer_primary_action_hover",
+            "scan_organizer_primary_action_border",
             "scan_organizer_primary_action_text",
+            "scan_organizer_primary_action_hover_text",
             "scan_organizer_secondary_action_bg",
             "scan_organizer_secondary_action_hover",
             "scan_organizer_secondary_action_border",
             "scan_organizer_secondary_action_text",
+            "scan_organizer_secondary_action_hover_text",
             "scan_organizer_success",
         ] {
             definition.colors.remove(field);
@@ -265,8 +271,9 @@ mod tests {
         assert_eq!(theme.scan_organizer_border, theme.settings_border);
         assert_eq!(theme.scan_organizer_backdrop.a, 0x33_u8 as f32 / 255.0);
         assert_eq!(theme.scan_organizer_heading, gpui::rgb(0xFAFAFA));
+        assert_eq!(theme.scan_organizer_primary_action_bg.a, 0.0);
         assert_eq!(
-            theme.scan_organizer_primary_action_text,
+            theme.scan_organizer_primary_action_hover_text,
             gpui::rgb(0x18181B)
         );
     }
