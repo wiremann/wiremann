@@ -24,6 +24,12 @@ pub(super) fn render(
         .music_source_scan_states
         .values()
         .any(|state| matches!(state, MusicSourceScanState::Scanning { .. }));
+    let any_scan_busy = settings.music_source_scan_states.values().any(|state| {
+        matches!(
+            state,
+            MusicSourceScanState::Queued | MusicSourceScanState::Scanning { .. }
+        )
+    });
     let entity_for_add = entity.clone();
     let entity_for_rescan_all = entity.clone();
 
@@ -237,6 +243,8 @@ pub(super) fn render(
                 .unwrap_or(MusicSourceScanState::Idle);
             let available = source.is_dir();
             let source_busy = scan_state != MusicSourceScanState::Idle;
+            let removal_disabled =
+                any_scan_busy || scan_state == MusicSourceScanState::RemovalPending;
             let rescan_disabled = source_busy;
             let source_label = source.display().to_string();
             let entity_for_rescan = entity.clone();
@@ -327,6 +335,14 @@ pub(super) fn render(
                     "This folder remains registered. Restore it or rescan to see scan errors.",
                 ));
             }
+            if any_scan_busy && scan_state == MusicSourceScanState::Idle {
+                row = row.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.music_sources_muted)
+                        .child("Source removal is unavailable until queued scans finish."),
+                );
+            }
 
             row = row.child(
                 div()
@@ -386,13 +402,13 @@ pub(super) fn render(
                             .bg(theme.music_sources_control)
                             .text_color(theme.music_sources_text)
                             .text_xs()
-                            .when(!source_busy, |this| {
+                            .when(!removal_disabled, |this| {
                                 this.cursor_pointer()
                                     .hover(|this| this.bg(theme.music_sources_control_hover))
                             })
-                            .when(source_busy, |this| this.opacity(0.5))
+                            .when(removal_disabled, |this| this.opacity(0.5))
                             .on_click(move |_, _, cx| {
-                                if source_busy {
+                                if removal_disabled {
                                     return;
                                 }
                                 let result = cx
