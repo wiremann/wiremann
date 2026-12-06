@@ -173,6 +173,24 @@ fn valid_variable_name(name: &str) -> bool {
         && chars.all(|character| character.is_ascii_alphanumeric() || character == '_')
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_themes_get_scan_organizer_colors_from_existing_theme_colors() {
+        let mut definition = ThemeDefinition::parse(BUILTIN_THEME).unwrap();
+        definition.colors.remove("scan_organizer_backdrop");
+        definition.colors.remove("scan_organizer_surface");
+        definition.colors.remove("scan_organizer_border");
+
+        let theme = definition.resolve().unwrap().theme;
+        assert_eq!(theme.scan_organizer_surface, theme.toast_bg);
+        assert_eq!(theme.scan_organizer_border, theme.settings_border);
+        assert_eq!(theme.scan_organizer_backdrop.a, 0x33_u8 as f32 / 255.0);
+    }
+}
+
 fn parse_literal_color(value: &str) -> Result<Rgba, String> {
     let Some(hex) = value.strip_prefix('#') else {
         return Err("expected a hexadecimal color in `#RRGGBB` or `#RRGGBBAA` format".to_string());

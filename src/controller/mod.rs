@@ -1469,6 +1469,7 @@ mod scan_result_tests {
         scan.record_track(id(2), TrackUpsertOutcome::Updated);
 
         assert_eq!(scan.result.scan_id, scan_id);
+        assert_eq!(scan.result.source_path, Some(PathBuf::from("/music")));
         assert_eq!(scan.result.discovered_tracks, [id(1), id(2)]);
         assert_eq!(scan.result.new_tracks, [id(1)]);
         assert_eq!(scan.result.updated_tracks, [id(2)]);
