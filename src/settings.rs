@@ -251,6 +251,15 @@ pub enum AudioFileType {
 }
 
 impl AudioFileType {
+    pub const ALL: [Self; 6] = [
+        Self::Mp3,
+        Self::Flac,
+        Self::Wav,
+        Self::M4a,
+        Self::Ogg,
+        Self::Aac,
+    ];
+
     pub const fn extension(self) -> &'static str {
         match self {
             Self::Mp3 => "mp3",

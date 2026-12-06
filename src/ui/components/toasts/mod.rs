@@ -211,6 +211,9 @@ impl Render for ToastManager {
                         .collect::<Vec<_>>();
                     let manager = cx.entity();
                     let discovered_count = result.discovered_tracks.len();
+                    let files_found = result.files_found;
+                    let files_processed = result.files_processed;
+                    let files_sharing_track_ids = result.files_sharing_track_ids;
                     let new_count = result.new_tracks.len();
                     let updated_count = result.updated_tracks.len();
                     let error_count = result.errors.len();
@@ -274,7 +277,7 @@ impl Render for ToastManager {
                                 .gap_2()
                                 .child(scan_count_card(
                                     discovered_count,
-                                    "Discovered",
+                                    "Unique tracks",
                                     theme.scan_organizer_discovered_value,
                                     format!("scan_count_{}_discovered", scan_id.0),
                                     theme,
@@ -292,6 +295,14 @@ impl Render for ToastManager {
                                     theme.scan_organizer_updated_value,
                                     format!("scan_count_{}_updated", scan_id.0),
                                     theme,
+                                )),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.scan_organizer_muted)
+                                .child(format!(
+                                    "{files_found} supported files found · {files_processed} processed · {discovered_count} unique tracks · {files_sharing_track_ids} files share a Track ID"
                                 )),
                         )
                         .child(
@@ -314,7 +325,7 @@ impl Render for ToastManager {
                                                 .text_sm()
                                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                                 .text_color(theme.scan_organizer_heading)
-                                                .child("Files not added"),
+                                                .child("Files not added or scanned"),
                                         )
                                         .child(organizer_count_badge(error_count, theme)),
                                 )

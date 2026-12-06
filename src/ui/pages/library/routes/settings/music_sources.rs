@@ -2,10 +2,9 @@ use gpui::{
     AnyElement, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
-use wgpui_motion::prelude::MotionExt;
 
 use crate::controller::{Controller, MusicSourceScanState};
-use crate::ui::{animations::snappy_interaction_transition, theme::Theme};
+use crate::ui::theme::Theme;
 
 use super::SettingsSection;
 
@@ -449,11 +448,9 @@ pub(super) fn render_removal_dialog(
 ) -> Option<AnyElement> {
     let preview = settings.removal_preview.clone()?;
     let source_label = preview.source.display().to_string();
-    let exiting = settings.removal_dialog_exiting;
     let preview_for_remove = preview.clone();
     let entity_for_remove = entity.clone();
     let entity_for_close = entity.clone();
-    let entity_for_exit = entity;
 
     Some(
         div()
@@ -467,17 +464,16 @@ pub(super) fn render_removal_dialog(
             .bg(theme.music_sources_backdrop)
             .on_click(move |_, _, cx| {
                 entity_for_close.update(cx, |settings, cx| {
-                    settings.removal_dialog_exiting = true;
+                    settings.removal_preview = None;
+                    settings.source_error = None;
                     cx.notify();
                 });
             })
-            .motion("music_source_removal_overlay")
-            .transition(snappy_interaction_transition())
-            .opacity(if exiting { 0.0 } else { 1.0 })
             .child(
                 div()
                     .id("music_source_removal_dialog")
                     .w_full()
+                    .min_w_0()
                     .max_w(px(520.0))
                     .flex()
                     .flex_col()
@@ -490,23 +486,10 @@ pub(super) fn render_removal_dialog(
                     .text_color(theme.music_sources_text)
                     .font_family("Space Grotesk")
                     .on_click(|_, _, cx| cx.stop_propagation())
-                    .motion("music_source_removal_dialog")
-                    .enter(|style| style.opacity(0.0).mt(px(10.0)).blur(4.0))
-                    .base(|style| style.opacity(1.0).mt(px(0.0)).blur(0.0))
-                    .transition(snappy_interaction_transition())
-                    .exit_when(exiting, |style| {
-                        style.opacity(0.0).mt(px(8.0)).blur(3.0)
-                    })
-                    .on_exit_complete(move |_, _, cx| {
-                        entity_for_exit.update(cx, |settings, cx| {
-                            settings.removal_preview = None;
-                            settings.removal_dialog_exiting = false;
-                            settings.source_error = None;
-                            cx.notify();
-                        });
-                    })
                     .child(
                         div()
+                            .w_full()
+                            .min_w_0()
                             .flex()
                             .flex_col()
                             .gap_1()
@@ -525,15 +508,17 @@ pub(super) fn render_removal_dialog(
                     )
                     .child(
                         div()
+                            .w_full()
+                            .min_w_0()
                             .flex()
-                            .items_start()
+                            .flex_col()
                             .gap_2()
                             .p_3()
                             .rounded_lg()
                             .bg(theme.music_sources_warning_surface)
                             .text_sm()
                             .text_color(theme.music_sources_warning_text)
-                            .child("Removing this source also removes its exclusively owned music from the library. Tracks covered by other registered folders are kept."),
+                            .child(div().w_full().min_w_0().child("Removing this source also removes its exclusively owned music from the library. Tracks covered by other registered folders are kept.")),
                     )
                     .child(
                         div()
@@ -591,7 +576,7 @@ pub(super) fn render_removal_dialog(
                                         let entity = entity_for_remove.clone();
                                         move |_, _, cx| {
                                             entity.update(cx, |settings, cx| {
-                                                settings.removal_dialog_exiting = true;
+                                                settings.removal_preview = None;
                                                 settings.source_error = None;
                                                 cx.notify();
                                             });
@@ -622,7 +607,7 @@ pub(super) fn render_removal_dialog(
                                         {
                                             Ok(_) => {
                                                 entity_for_remove.update(cx, |settings, cx| {
-                                                    settings.removal_dialog_exiting = true;
+                                                    settings.removal_preview = None;
                                                     settings.source_error = None;
                                                     cx.notify();
                                                 });
@@ -639,7 +624,6 @@ pub(super) fn render_removal_dialog(
                                                         preview_for_remove.source.display()
                                                     ));
                                                     settings.removal_preview = refreshed.ok();
-                                                    settings.removal_dialog_exiting = false;
                                                     cx.notify();
                                                 });
                                             }

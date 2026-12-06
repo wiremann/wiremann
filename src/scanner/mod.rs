@@ -213,6 +213,7 @@ fn scan_directory(
     let started_at = Instant::now();
     let mut files = Vec::new();
     let mut errors = Vec::new();
+    let mut files_found = 0;
 
     if !path.is_dir() {
         errors.push(ScanError {
@@ -222,20 +223,31 @@ fn scan_directory(
     } else {
         for entry in WalkDir::new(path) {
             match entry {
-                Ok(entry)
-                    if entry.file_type().is_file()
-                        && entry
-                            .path()
-                            .extension()
-                            .and_then(OsStr::to_str)
-                            .is_some_and(|ext| is_supported_audio_extension(ext, file_types)) =>
-                {
-                    files.push(entry.into_path());
-                    if files.len().is_multiple_of(16) {
-                        let _ = tx.send(ScannerEvent::Discovered {
-                            scan_id,
-                            discovered: files.len(),
-                        });
+                Ok(entry) if entry.file_type().is_file() => {
+                    if let Some(file_type) = entry
+                        .path()
+                        .extension()
+                        .and_then(OsStr::to_str)
+                        .and_then(find_audio_file_type)
+                    {
+                        files_found += 1;
+                        if file_types.contains(&file_type) {
+                            files.push(entry.into_path());
+                            if files.len().is_multiple_of(16) {
+                                let _ = tx.send(ScannerEvent::Discovered {
+                                    scan_id,
+                                    discovered: files.len(),
+                                });
+                            }
+                        } else {
+                            errors.push(ScanError {
+                                path: Some(entry.into_path()),
+                                message: format!(
+                                    "Skipped because .{} scanning is disabled in Library settings",
+                                    file_type.extension()
+                                ),
+                            });
+                        }
                     }
                 }
                 Ok(_) => {}
@@ -247,6 +259,10 @@ fn scan_directory(
         }
     }
 
+    let _ = tx.send(ScannerEvent::ScanFilesFound {
+        scan_id,
+        count: files_found,
+    });
     let total = files.len();
     let _ = tx.send(ScannerEvent::Discovered {
         scan_id,
@@ -402,10 +418,11 @@ fn scan_file(path: &Path, scan_record: &ScanRecord) -> Result<ScannedTrackBatchI
     Ok(ScannedTrackBatchItem { track, cached_id })
 }
 
-fn is_supported_audio_extension(extension: &str, file_types: &BTreeSet<AudioFileType>) -> bool {
-    file_types
+fn find_audio_file_type(extension: &str) -> Option<AudioFileType> {
+    AudioFileType::ALL
         .iter()
-        .any(|file_type| file_type.extension().eq_ignore_ascii_case(extension))
+        .copied()
+        .find(|file_type| file_type.extension().eq_ignore_ascii_case(extension))
 }
 
 #[cfg(test)]
@@ -444,12 +461,51 @@ mod tests {
             matches!(events.last(), Some(ScannerEvent::ScanWorkFinished { scan_id: id, errors }) if *id == scan_id && errors.is_empty())
         );
         assert!(events.iter().any(|event| matches!(event, ScannerEvent::Discovered { scan_id: id, discovered: 0 } if *id == scan_id)));
+        assert!(events.iter().any(|event| matches!(event, ScannerEvent::ScanFilesFound { scan_id: id, count: 0 } if *id == scan_id)));
         assert!(events.iter().all(|event| matches!(
             event,
             ScannerEvent::Discovered { .. }
+                | ScannerEvent::ScanFilesFound { .. }
                 | ScannerEvent::Processed { .. }
                 | ScannerEvent::ScanWorkFinished { .. }
         )));
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn scan_reports_supported_files_disabled_in_settings() {
+        let path = temp_dir();
+        std::fs::write(path.join("enabled.mp3"), []).unwrap();
+        let disabled = path.join("disabled.flac");
+        std::fs::write(&disabled, []).unwrap();
+        let scan_id = ScanId(Uuid::new_v4());
+        let (tx, rx) = unbounded();
+
+        scan_directory(
+            scan_id,
+            &path,
+            &audio_types(),
+            &Arc::new(DashMap::new()),
+            &tx,
+            2,
+        );
+
+        let events: Vec<_> = rx.try_iter().collect();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            ScannerEvent::ScanFilesFound {
+                scan_id: id,
+                count: 2
+            } if *id == scan_id
+        )));
+        assert!(matches!(
+            events.last(),
+            Some(ScannerEvent::ScanWorkFinished { scan_id: id, errors })
+                if *id == scan_id
+                    && errors.len() == 1
+                    && errors[0].path.as_deref() == Some(disabled.as_path())
+                    && errors[0].message.contains("scanning is disabled")
+        ));
         std::fs::remove_dir_all(path).unwrap();
     }
 

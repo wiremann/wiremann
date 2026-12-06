@@ -150,6 +150,14 @@ impl Controller {
                     cx.notify();
                 });
             }
+            ScannerEvent::ScanFilesFound { scan_id, count } => {
+                if *self.active_scan.lock().unwrap() != Some(*scan_id) {
+                    return Ok(());
+                }
+                if let Some(scan) = self.scan_results.lock().unwrap().get_mut(scan_id) {
+                    scan.result.files_found = *count;
+                }
+            }
             ScannerEvent::Processed {
                 scan_id,
                 processed,
@@ -157,6 +165,9 @@ impl Controller {
             } => {
                 if *self.active_scan.lock().unwrap() != Some(*scan_id) {
                     return Ok(());
+                }
+                if let Some(scan) = self.scan_results.lock().unwrap().get_mut(scan_id) {
+                    scan.result.files_processed = scan.result.files_processed.max(*processed);
                 }
                 let scanning_status = cx.global_mut::<ScanningStatus>().0.clone();
 
@@ -385,6 +396,9 @@ mod tests {
         let scan_result = ScanResult {
             scan_id: ScanId::default(),
             source_path: None,
+            files_found: 0,
+            files_processed: 0,
+            files_sharing_track_ids: 0,
             discovered_tracks: vec![existing, also_existing],
             new_tracks: Vec::new(),
             updated_tracks: Vec::new(),
@@ -408,6 +422,9 @@ mod tests {
         let scan_result = ScanResult {
             scan_id: ScanId::default(),
             source_path: None,
+            files_found: 0,
+            files_processed: 0,
+            files_sharing_track_ids: 0,
             discovered_tracks: vec![second, third, third],
             new_tracks: vec![third],
             updated_tracks: Vec::new(),

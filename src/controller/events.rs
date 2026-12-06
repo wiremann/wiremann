@@ -27,6 +27,9 @@ pub struct ScanError {
 pub struct ScanResult {
     pub scan_id: ScanId,
     pub source_path: Option<PathBuf>,
+    pub files_found: usize,
+    pub files_processed: usize,
+    pub files_sharing_track_ids: usize,
     pub discovered_tracks: Vec<TrackId>,
     pub new_tracks: Vec<TrackId>,
     pub updated_tracks: Vec<TrackId>,
@@ -69,6 +72,10 @@ pub enum ScannerEvent {
     Discovered {
         scan_id: ScanId,
         discovered: usize,
+    },
+    ScanFilesFound {
+        scan_id: ScanId,
+        count: usize,
     },
     Processed {
         scan_id: ScanId,

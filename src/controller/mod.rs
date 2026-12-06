@@ -151,6 +151,8 @@ impl ScanResultAccumulator {
     fn record_track(&mut self, id: TrackId, outcome: TrackUpsertOutcome) {
         if self.discovered.insert(id) {
             self.result.discovered_tracks.push(id);
+        } else {
+            self.result.files_sharing_track_ids += 1;
         }
         match outcome {
             TrackUpsertOutcome::New if self.new.insert(id) => self.result.new_tracks.push(id),
@@ -1470,6 +1472,7 @@ mod scan_result_tests {
 
         assert_eq!(scan.result.scan_id, scan_id);
         assert_eq!(scan.result.source_path, Some(PathBuf::from("/music")));
+        assert_eq!(scan.result.files_sharing_track_ids, 3);
         assert_eq!(scan.result.discovered_tracks, [id(1), id(2)]);
         assert_eq!(scan.result.new_tracks, [id(1)]);
         assert_eq!(scan.result.updated_tracks, [id(2)]);
