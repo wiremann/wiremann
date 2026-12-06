@@ -46,8 +46,8 @@ pub struct ToastManager {
     pub toasts: Entity<Vec<Toast>>,
     next_id: u64,
     scan_organization: VecDeque<ScanResult>,
-    playlist_name: String,
     organizer_scroll: ScrollHandle,
+    playlist_scroll: ScrollHandle,
 }
 
 impl Render for ToastManager {
@@ -194,7 +194,13 @@ impl Render for ToastManager {
                     let updated_count = result.updated_tracks.len();
                     let error_count = result.errors.len();
                     let has_discoveries = discovered_count > 0;
-                    let playlist_name = self.playlist_name.clone();
+                    let playlist_name = result
+                        .source_path
+                        .as_deref()
+                        .and_then(|path| path.file_name())
+                        .map(|name| name.to_string_lossy().trim().to_string())
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or_else(|| "New Playlist".to_string());
 
                     let mut dialog = div()
                         .id("scan_organization_backdrop")
@@ -230,6 +236,21 @@ impl Render for ToastManager {
                                             .font_weight(gpui::FontWeight::BOLD)
                                             .child("Scan complete"),
                                     ),
+                                )
+                                .when_some(
+                                    result
+                                        .source_path
+                                        .as_deref()
+                                        .and_then(|path| path.file_name())
+                                        .map(|name| name.to_string_lossy().into_owned()),
+                                    |this, folder_name| {
+                                        this.child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(theme.settings_muted)
+                                                .child(folder_name),
+                                        )
+                                    },
                                 )
                                 .child(
                                     div()
@@ -332,49 +353,9 @@ impl Render for ToastManager {
                         );
 
                     if has_discoveries {
-                        let input_manager = manager.clone();
-                        dialog = dialog.child(
-                            div()
-                                .id("scan_playlist_name")
-                                .w_full()
-                                .px_3()
-                                .py_2()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(theme.settings_border)
-                                .bg(theme.app_bg)
-                                .text_sm()
-                                .cursor_text()
-                                .tab_index(0)
-                                .on_key_down(move |event, _, cx| {
-                                    if event.is_held {
-                                        return;
-                                    }
-                                    let key = event.keystroke.key.as_str();
-                                    input_manager.update(cx, |this, cx| {
-                                        match key {
-                                            "backspace" | "delete" => {
-                                                this.playlist_name.pop();
-                                            }
-                                            key if key.chars().count() == 1 => {
-                                                this.playlist_name.push_str(key);
-                                            }
-                                            _ => {}
-                                        }
-                                        cx.notify();
-                                    });
-                                })
-                                .child(if playlist_name.is_empty() {
-                                    "Playlist name…".to_string()
-                                } else {
-                                    playlist_name.clone()
-                                }),
-                        );
-
-                        let create_enabled = !playlist_name.trim().is_empty();
                         let create_manager = manager.clone();
                         let create_tracks = result.discovered_tracks.clone();
-                        let create_name = playlist_name.trim().to_string();
+                        let create_name = playlist_name.clone();
                         let create_controller = controller.clone();
                         dialog = dialog.child(
                             div()
@@ -383,29 +364,26 @@ impl Render for ToastManager {
                                 .px_3()
                                 .py_2()
                                 .rounded_md()
+                                .flex()
+                                .items_center()
+                                .justify_center()
                                 .bg(theme.library_playlists_section_create_button_bg)
                                 .text_color(theme.library_playlists_section_create_button_text)
-                                .when(create_enabled, |this| {
-                                    this.cursor_pointer().hover(|this| {
-                                        this.bg(
-                                            theme.library_playlists_section_create_button_bg_hover
-                                        )
-                                    })
+                                .cursor_pointer()
+                                .hover(|this| {
+                                    this.bg(theme.library_playlists_section_create_button_bg_hover)
                                 })
-                                .when(!create_enabled, |this| this.opacity(0.5))
                                 .on_click(move |_, _, cx| {
-                                    if create_enabled {
-                                        create_controller.create_playlist(
-                                            create_name.clone(),
-                                            create_tracks.clone(),
-                                            cx,
-                                        );
-                                        create_manager.update(cx, |this, cx| {
-                                            this.finish_scan_organization(cx);
-                                        });
-                                    }
+                                    create_controller.create_playlist(
+                                        create_name.clone(),
+                                        create_tracks.clone(),
+                                        cx,
+                                    );
+                                    create_manager.update(cx, |this, cx| {
+                                        this.finish_scan_organization(cx);
+                                    });
                                 })
-                                .child("Create playlist"),
+                                .child(format!("Create “{playlist_name}” playlist")),
                         );
 
                         if playlists.is_empty() {
@@ -415,38 +393,56 @@ impl Render for ToastManager {
                                 ),
                             );
                         } else {
-                            dialog = dialog.child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .child("Add to an existing playlist"),
-                            );
-                            for (playlist_id, name) in playlists {
-                                let add_manager = manager.clone();
-                                let add_controller = controller.clone();
-                                let add_tracks = result.discovered_tracks.clone();
-                                dialog = dialog.child(
+                            dialog = dialog
+                                .child(
                                     div()
-                                        .id(format!("scan_add_to_playlist_{}", playlist_id.0))
+                                        .text_sm()
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .child("Add discovered tracks to an existing playlist"),
+                                )
+                                .child(
+                                    div()
+                                        .id("scan_existing_playlists")
+                                        .h(px(128.0))
                                         .w_full()
-                                        .px_3()
-                                        .py_2()
-                                        .rounded_md()
-                                        .hover(|this| this.bg(theme.app_bg))
-                                        .cursor_pointer()
-                                        .on_click(move |_, _, cx| {
-                                            add_controller.add_tracks_to_playlist(
-                                                playlist_id,
-                                                add_tracks.clone(),
-                                                cx,
-                                            );
-                                            add_manager.update(cx, |this, cx| {
-                                                this.finish_scan_organization(cx);
-                                            });
-                                        })
-                                        .child(name),
+                                        .overflow_y_scroll()
+                                        .track_scroll(&self.playlist_scroll)
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .children(playlists.into_iter().map(
+                                            |(playlist_id, name)| {
+                                                let add_manager = manager.clone();
+                                                let add_controller = controller.clone();
+                                                let add_tracks = result.discovered_tracks.clone();
+                                                div()
+                                                    .id(format!(
+                                                        "scan_add_to_playlist_{}",
+                                                        playlist_id.0
+                                                    ))
+                                                    .w_full()
+                                                    .px_3()
+                                                    .py_2()
+                                                    .rounded_md()
+                                                    .hover(|this| {
+                                                        this.bg(theme.settings_control_bg)
+                                                    })
+                                                    .cursor_pointer()
+                                                    .on_click(move |_, _, cx| {
+                                                        add_controller.add_tracks_to_playlist(
+                                                            playlist_id,
+                                                            add_tracks.clone(),
+                                                            cx,
+                                                        );
+                                                        add_manager.update(cx, |this, cx| {
+                                                            this.finish_scan_organization(cx);
+                                                        });
+                                                    })
+                                                    .child(name)
+                                                    .into_any_element()
+                                            },
+                                        )),
                                 );
-                            }
                         }
                     } else {
                         dialog = dialog.child(
@@ -561,8 +557,8 @@ impl ToastManager {
             toasts,
             next_id: 0,
             scan_organization: VecDeque::new(),
-            playlist_name: String::new(),
             organizer_scroll: ScrollHandle::new(),
+            playlist_scroll: ScrollHandle::new(),
         }
     }
 
@@ -615,20 +611,12 @@ impl ToastManager {
     }
 
     pub fn present_scan_result(&mut self, result: ScanResult, cx: &mut Context<Self>) {
-        if self.scan_organization.is_empty() {
-            self.playlist_name = "New Playlist".to_string();
-        }
         self.scan_organization.push_back(result);
         cx.notify();
     }
 
     fn finish_scan_organization(&mut self, cx: &mut Context<Self>) {
         self.scan_organization.pop_front();
-        self.playlist_name = if self.scan_organization.is_empty() {
-            String::new()
-        } else {
-            "New Playlist".to_string()
-        };
         cx.notify();
     }
 }
