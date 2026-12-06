@@ -249,44 +249,30 @@ impl Render for ToastManager {
                                         .text_color(theme.scan_organizer_heading)
                                         .child("Scan complete"),
                                 )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .text_color(theme.scan_organizer_muted)
-                                                .child(playlist_name.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_family("JetBrains Mono")
-                                                .text_color(theme.scan_organizer_metric_value)
-                                                .child(discovered_count.to_string()),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .text_color(theme.scan_organizer_muted)
-                                                .child(if discovered_count == 1 {
-                                                    "track discovered"
-                                                } else {
-                                                    "tracks discovered"
-                                                }),
-                                        ),
-                                ),
                         )
                         .child(
                             div()
                                 .w_full()
                                 .flex()
                                 .gap_2()
-                                .child(scan_count_card(discovered_count, "Discovered", theme))
-                                .child(scan_count_card(new_count, "New", theme))
-                                .child(scan_count_card(updated_count, "Updated", theme)),
+                                .child(scan_count_card(
+                                    discovered_count,
+                                    "Discovered",
+                                    theme.scan_organizer_discovered_value,
+                                    theme,
+                                ))
+                                .child(scan_count_card(
+                                    new_count,
+                                    "New",
+                                    theme.scan_organizer_new_value,
+                                    theme,
+                                ))
+                                .child(scan_count_card(
+                                    updated_count,
+                                    "Updated",
+                                    theme.scan_organizer_updated_value,
+                                    theme,
+                                )),
                         )
                         .child(
                             div()
@@ -397,7 +383,6 @@ impl Render for ToastManager {
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .font_family("JetBrains Mono")
                                                 .text_color(theme.scan_organizer_muted)
                                                 .child("Choose an existing playlist for these tracks."),
                                         ),
@@ -446,9 +431,6 @@ impl Render for ToastManager {
                                                     .border_1()
                                                     .border_color(theme.scan_organizer_playlist_border)
                                                     .bg(theme.scan_organizer_playlist_surface)
-                                                    .hover(|this| {
-                                                        this.bg(theme.scan_organizer_playlist_hover)
-                                                    })
                                                     .cursor_pointer()
                                                     .on_click(move |_, _, cx| {
                                                         add_controller.add_tracks_to_playlist(
@@ -465,6 +447,9 @@ impl Render for ToastManager {
                                                         playlist_id.0
                                                     ))
                                                     .transition(snappy_interaction_transition())
+                                                    .while_hovered(move |style| {
+                                                        style.bg(theme.scan_organizer_playlist_hover)
+                                                    })
                                                     .child(
                                                         div()
                                                             .size(px(40.0))
@@ -504,13 +489,19 @@ impl Render for ToastManager {
                                                                     .child(name),
                                                             )
                                                             .child(
-                                                                div()
-                                                                    .text_xs()
-                                                                    .text_color(theme.scan_organizer_muted)
-                                                                    .child(format!(
-                                                                        "{track_count} {}",
-                                                                        if track_count == 1 { "track" } else { "tracks" }
-                                                                    )),
+                                                                div().flex().items_center().gap_1().child(
+                                                                    div()
+                                                                        .text_xs()
+                                                                        .font_family("JetBrains Mono")
+                                                                        .text_color(theme.scan_organizer_muted)
+                                                                        .child(track_count.to_string()),
+                                                                )
+                                                                .child(
+                                                                    div()
+                                                                        .text_xs()
+                                                                        .text_color(theme.scan_organizer_muted)
+                                                                        .child(if track_count == 1 { "track" } else { "tracks" }),
+                                                                ),
                                                             ),
                                                     )
                                                     .into_any_element()
@@ -553,10 +544,6 @@ impl Render for ToastManager {
                                 .border_color(theme.scan_organizer_secondary_action_border)
                                 .bg(theme.scan_organizer_secondary_action_bg)
                                 .text_color(theme.scan_organizer_secondary_action_text)
-                                .hover(|this| {
-                                    this.bg(theme.scan_organizer_secondary_action_hover)
-                                        .text_color(theme.scan_organizer_secondary_action_hover_text)
-                                })
                                 .cursor_pointer()
                                 .on_click(move |_, _, cx| {
                                     finish_manager.update(cx, |this, cx| {
@@ -565,6 +552,11 @@ impl Render for ToastManager {
                                 })
                                 .motion("scan_organizer_skip")
                                 .transition(snappy_interaction_transition())
+                                .while_hovered(move |style| {
+                                    style
+                                        .bg(theme.scan_organizer_secondary_action_hover)
+                                        .text_color(theme.scan_organizer_secondary_action_hover_text)
+                                })
                                 .child("Skip"),
                         );
 
@@ -581,10 +573,6 @@ impl Render for ToastManager {
                         .border_color(theme.scan_organizer_primary_action_border)
                         .bg(theme.scan_organizer_primary_action_bg)
                         .text_color(theme.scan_organizer_primary_action_text)
-                        .hover(|this| {
-                            this.bg(theme.scan_organizer_primary_action_hover)
-                                .text_color(theme.scan_organizer_primary_action_hover_text)
-                        })
                         .when(has_discoveries, |this| {
                             this.cursor_pointer().on_click(move |_, _, cx| {
                                 create_controller.create_playlist(
@@ -600,7 +588,12 @@ impl Render for ToastManager {
                         .when(!has_discoveries, |this| this.opacity(0.5))
                         .child("Create new playlist")
                         .motion("scan_organizer_create")
-                        .transition(snappy_interaction_transition());
+                        .transition(snappy_interaction_transition())
+                        .while_hovered(move |style| {
+                            style
+                                .bg(theme.scan_organizer_primary_action_hover)
+                                .text_color(theme.scan_organizer_primary_action_hover_text)
+                        });
                     actions = actions.child(create_button);
                     dialog = dialog.child(actions);
 
@@ -627,7 +620,12 @@ impl Render for ToastManager {
     }
 }
 
-fn scan_count_card(count: usize, label: &'static str, theme: Theme) -> impl IntoElement {
+fn scan_count_card(
+    count: usize,
+    label: &'static str,
+    value_color: gpui::Rgba,
+    theme: Theme,
+) -> impl IntoElement {
     div()
         .flex_1()
         .flex()
@@ -642,7 +640,7 @@ fn scan_count_card(count: usize, label: &'static str, theme: Theme) -> impl Into
                 .text_xl()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .font_family("JetBrains Mono")
-                .text_color(theme.scan_organizer_metric_value)
+                .text_color(value_color)
                 .child(count.to_string()),
         )
         .child(
