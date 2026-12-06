@@ -2,10 +2,7 @@ use super::navbar::NavBar;
 use crate::controller::Controller;
 use crate::controller::state::PlaybackStatus;
 use crate::settings::SettingsStore;
-use crate::ui::components::{
-    Page,
-    icons::{Icons, icon},
-};
+use crate::ui::components::icons::{Icons, icon};
 use crate::ui::popout::PopOutHandle;
 use crate::ui::popout::{PopOutState, toggle_pop_out};
 use crate::ui::theme::Theme;
@@ -26,7 +23,6 @@ impl Render for Titlebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<Theme>();
         let popout_enabled = cx.global::<PopOutState>().enabled;
-        let page = *cx.global::<Page>();
         let is_maximized = window.is_maximized();
 
         div()
@@ -56,37 +52,7 @@ impl Render for Titlebar {
                     .flex()
                     .items_center()
                     .justify_start()
-                    .pl_4()
-                    .when(!popout_enabled && page == Page::Library, |this| {
-                        this.child(
-                            div()
-                                .id("titlebar_add_music")
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .px_3()
-                                .py_1()
-                                .rounded_md()
-                                .bg(theme.library_playlists_section_create_button_bg)
-                                .text_color(theme.library_playlists_section_create_button_text)
-                                .cursor_pointer()
-                                .hover(|this| {
-                                    this.bg(theme.library_playlists_section_create_button_bg_hover)
-                                })
-                                .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                                    window.prevent_default();
-                                    cx.stop_propagation();
-                                })
-                                .on_click(|_, _, cx| pick_and_scan_music_folder(cx))
-                                .child(icon(Icons::FolderPlus).size_4())
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .child("Add Music"),
-                                ),
-                        )
-                    }),
+                    ,
             )
             .when(!popout_enabled, |this| {
                 this.child(
