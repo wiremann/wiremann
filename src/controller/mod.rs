@@ -137,10 +137,11 @@ struct ScanResultAccumulator {
 }
 
 impl ScanResultAccumulator {
-    fn new(scan_id: ScanId) -> Self {
+    fn new(scan_id: ScanId, source_path: PathBuf) -> Self {
         Self {
             result: ScanResult {
                 scan_id,
+                source_path: Some(source_path),
                 ..ScanResult::default()
             },
             ..Self::default()
@@ -1459,7 +1460,7 @@ mod scan_result_tests {
     #[test]
     fn scan_result_keeps_discoveries_unique_and_classifications_disjoint() {
         let scan_id = ScanId(uuid::Uuid::new_v4());
-        let mut scan = ScanResultAccumulator::new(scan_id);
+        let mut scan = ScanResultAccumulator::new(scan_id, PathBuf::from("/music"));
 
         scan.record_track(id(1), TrackUpsertOutcome::New);
         scan.record_track(id(1), TrackUpsertOutcome::Updated);

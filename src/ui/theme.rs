@@ -288,6 +288,11 @@ pub struct Theme {
     pub toast_bg: Rgba,
     pub toast_text: Rgba,
 
+    // Scan organizer dialog
+    pub scan_organizer_backdrop: Rgba,
+    pub scan_organizer_surface: Rgba,
+    pub scan_organizer_border: Rgba,
+
     pub toast_info_accent: Rgba,
     pub toast_success_accent: Rgba,
     pub toast_error_accent: Rgba,
@@ -566,6 +571,9 @@ define_theme_color_mapping!(
     image_placeholder_icon,
     toast_bg,
     toast_text,
+    scan_organizer_backdrop,
+    scan_organizer_surface,
+    scan_organizer_border,
     toast_info_accent,
     toast_success_accent,
     toast_error_accent,
@@ -858,6 +866,10 @@ impl Default for Theme {
 
             toast_bg: rgb(0x111113),
             toast_text: rgba(0xFFFFFFE6),
+
+            scan_organizer_backdrop: rgba(0x00000033),
+            scan_organizer_surface: rgb(0x111113),
+            scan_organizer_border: rgba(0xFFFFFF14),
 
             toast_info_accent: rgb(0xFFFFFF),
             toast_success_accent: rgb(0x22C55E),

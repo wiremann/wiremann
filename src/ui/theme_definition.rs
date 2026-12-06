@@ -65,7 +65,7 @@ impl ThemeDefinition {
         Ok(ron::from_str(source)?)
     }
 
-    pub fn resolve(self) -> Result<ResolvedTheme, ThemeDefinitionError> {
+    pub fn resolve(mut self) -> Result<ResolvedTheme, ThemeDefinitionError> {
         if self.schema_version != THEME_SCHEMA_VERSION {
             return Err(ThemeDefinitionError::UnsupportedSchema {
                 found: self.schema_version,
@@ -81,6 +81,26 @@ impl ThemeDefinition {
                 return Err(ThemeDefinitionError::EmptyMetadata(field));
             }
         }
+
+        self.colors
+            .entry("scan_organizer_backdrop".to_string())
+            .or_insert_with(|| "#00000033".to_string());
+        let surface_fallback = self
+            .colors
+            .get("toast_bg")
+            .cloned()
+            .unwrap_or_else(|| "#111113".to_string());
+        self.colors
+            .entry("scan_organizer_surface".to_string())
+            .or_insert(surface_fallback);
+        let border_fallback = self
+            .colors
+            .get("settings_border")
+            .cloned()
+            .unwrap_or_else(|| "#FFFFFF14".to_string());
+        self.colors
+            .entry("scan_organizer_border".to_string())
+            .or_insert(border_fallback);
 
         let expected: std::collections::BTreeSet<_> = THEME_COLOR_FIELDS.iter().copied().collect();
         for field in &expected {

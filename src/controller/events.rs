@@ -26,6 +26,7 @@ pub struct ScanError {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScanResult {
     pub scan_id: ScanId,
+    pub source_path: Option<PathBuf>,
     pub discovered_tracks: Vec<TrackId>,
     pub new_tracks: Vec<TrackId>,
     pub updated_tracks: Vec<TrackId>,

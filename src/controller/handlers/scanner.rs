@@ -110,10 +110,10 @@ impl Controller {
                     .lock()
                     .unwrap()
                     .insert(*scan_id, path.clone());
-                self.scan_results
-                    .lock()
-                    .unwrap()
-                    .insert(*scan_id, super::super::ScanResultAccumulator::new(*scan_id));
+                self.scan_results.lock().unwrap().insert(
+                    *scan_id,
+                    super::super::ScanResultAccumulator::new(*scan_id, path.clone()),
+                );
                 let scanning_status = cx.global_mut::<ScanningStatus>().clone().0;
 
                 scanning_status.update(cx, |this, cx| {
@@ -384,6 +384,7 @@ mod tests {
         add_library_track(&mut library, also_existing);
         let scan_result = ScanResult {
             scan_id: ScanId::default(),
+            source_path: None,
             discovered_tracks: vec![existing, also_existing],
             new_tracks: Vec::new(),
             updated_tracks: Vec::new(),
@@ -406,6 +407,7 @@ mod tests {
         let playlist_id = library.create_playlist("Existing", [first, second]);
         let scan_result = ScanResult {
             scan_id: ScanId::default(),
+            source_path: None,
             discovered_tracks: vec![second, third, third],
             new_tracks: vec![third],
             updated_tracks: Vec::new(),
