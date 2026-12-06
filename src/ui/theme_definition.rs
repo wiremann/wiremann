@@ -101,6 +101,34 @@ impl ThemeDefinition {
         self.colors
             .entry("scan_organizer_border".to_string())
             .or_insert(border_fallback);
+        for (field, value) in [
+            ("scan_organizer_heading", "#FAFAFA"),
+            ("scan_organizer_text", "#FFFFFFE6"),
+            ("scan_organizer_muted", "#A1A1AA"),
+            ("scan_organizer_divider", "#FFFFFF14"),
+            ("scan_organizer_metric_surface", "#FFFFFF0A"),
+            ("scan_organizer_metric_value", "#FAFAFA"),
+            ("scan_organizer_metric_label", "#A1A1AA"),
+            ("scan_organizer_error_surface", "#FFFFFF08"),
+            ("scan_organizer_error_border", "#FFFFFF14"),
+            ("scan_organizer_playlist_surface", "#FFFFFF08"),
+            ("scan_organizer_playlist_hover", "#FFFFFF14"),
+            ("scan_organizer_playlist_border", "#FFFFFF14"),
+            ("scan_organizer_playlist_placeholder_surface", "#27272A"),
+            ("scan_organizer_playlist_placeholder_icon", "#A1A1AA"),
+            ("scan_organizer_primary_action_bg", "#FAFAFA"),
+            ("scan_organizer_primary_action_hover", "#D4D4D8"),
+            ("scan_organizer_primary_action_text", "#18181B"),
+            ("scan_organizer_secondary_action_bg", "#18181B"),
+            ("scan_organizer_secondary_action_hover", "#FFFFFF0A"),
+            ("scan_organizer_secondary_action_border", "#FFFFFF26"),
+            ("scan_organizer_secondary_action_text", "#FAFAFA"),
+            ("scan_organizer_success", "#4ADE80"),
+        ] {
+            self.colors
+                .entry(field.to_string())
+                .or_insert_with(|| value.to_string());
+        }
 
         let expected: std::collections::BTreeSet<_> = THEME_COLOR_FIELDS.iter().copied().collect();
         for field in &expected {
