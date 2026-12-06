@@ -79,11 +79,11 @@ impl SettingsCategory {
 
     const ALL: [Self; 11] = [
         Self::General,
+        Self::MusicSources,
         Self::Appearance,
         Self::Playback,
         Self::Audio,
         Self::Library,
-        Self::MusicSources,
         Self::Lyrics,
         Self::Artwork,
         Self::Privacy,
@@ -126,11 +126,11 @@ impl SettingsCategory {
     pub(super) const fn index(self) -> usize {
         match self {
             Self::General => 0,
-            Self::Appearance => 1,
-            Self::Playback => 2,
-            Self::Audio => 3,
-            Self::Library => 4,
-            Self::MusicSources => 5,
+            Self::MusicSources => 1,
+            Self::Appearance => 2,
+            Self::Playback => 3,
+            Self::Audio => 4,
+            Self::Library => 5,
             Self::Lyrics => 6,
             Self::Artwork => 7,
             Self::Privacy => 8,
@@ -1053,5 +1053,18 @@ impl Render for SettingsSection {
                     .overflow_hidden()
                     .child(incoming),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SettingsCategory;
+
+    #[test]
+    fn music_sources_is_the_second_settings_category() {
+        assert_eq!(SettingsCategory::ALL[1], SettingsCategory::MusicSources);
+        for (index, category) in SettingsCategory::ALL.into_iter().enumerate() {
+            assert_eq!(category.index(), index);
+        }
     }
 }

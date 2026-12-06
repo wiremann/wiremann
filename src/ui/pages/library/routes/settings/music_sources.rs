@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, Entity, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
-    Styled, div, prelude::FluentBuilder,
+    AnyElement, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
 };
 
 use crate::controller::{Controller, MusicSourceScanState};
@@ -31,24 +31,53 @@ pub(super) fn render(
         .w_full()
         .flex()
         .flex_col()
-        .gap_3()
+        .gap_4()
+        .font_family("Space Grotesk")
         .child(
             div()
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .gap_2()
+                .justify_between()
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_base()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.music_sources_text)
+                                .child(format!("{} registered folders", sources.len())),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.music_sources_muted)
+                                .child("Rescans update the library without changing playlists."),
+                        ),
+                )
                 .child(
                     div()
                         .id("music_sources_add")
+                        .flex()
+                        .items_center()
+                        .gap_2()
                         .px_3()
                         .py_2()
-                        .rounded_md()
-                        .bg(theme.library_playlists_section_create_button_bg)
-                        .text_color(theme.library_playlists_section_create_button_text)
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(theme.music_sources_border)
+                        .bg(theme.music_sources_primary)
+                        .text_color(theme.music_sources_primary_text)
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
                         .cursor_pointer()
                         .hover(|this| {
-                            this.bg(theme.library_playlists_section_create_button_bg_hover)
+                            this.bg(theme.music_sources_primary_hover)
+                                .text_color(theme.music_sources_primary_hover_text)
                         })
                         .on_click({
                             let entity = entity_for_add.clone();
@@ -92,6 +121,12 @@ pub(super) fn render(
                                 .detach();
                             }
                         })
+                        .child(
+                            crate::ui::components::icons::icon(
+                                crate::ui::components::icons::Icons::FolderPlus,
+                            )
+                            .size_4(),
+                        )
                         .child("Add folder"),
                 )
                 .child(
@@ -99,12 +134,15 @@ pub(super) fn render(
                         .id("music_sources_rescan_all")
                         .px_3()
                         .py_2()
-                        .rounded_md()
-                        .bg(theme.settings_control_bg)
-                        .text_color(theme.settings_text)
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(theme.music_sources_border)
+                        .bg(theme.music_sources_control)
+                        .text_color(theme.music_sources_text)
+                        .text_sm()
                         .when(!rescan_all_disabled, |this| {
                             this.cursor_pointer()
-                                .hover(|this| this.bg(theme.settings_control_bg_hover))
+                                .hover(|this| this.bg(theme.music_sources_control_hover))
                         })
                         .when(rescan_all_disabled, |this| this.opacity(0.5))
                         .on_click(move |_, _, cx| {
@@ -145,12 +183,12 @@ pub(super) fn render(
                 .w_full()
                 .px_3()
                 .py_2()
-                .rounded_md()
+                .rounded_lg()
                 .border_1()
-                .border_color(theme.toast_error_accent)
-                .bg(theme.settings_control_bg)
+                .border_color(theme.music_sources_unavailable)
+                .bg(theme.music_sources_warning_surface)
                 .text_sm()
-                .text_color(theme.toast_error_accent)
+                .text_color(theme.music_sources_warning_text)
                 .child(error.clone()),
         );
     }
@@ -162,12 +200,12 @@ pub(super) fn render(
                 .w_full()
                 .px_3()
                 .py_2()
-                .rounded_md()
+                .rounded_lg()
                 .border_1()
-                .border_color(theme.toast_error_accent)
-                .bg(theme.settings_control_bg)
+                .border_color(theme.music_sources_unavailable)
+                .bg(theme.music_sources_warning_surface)
                 .text_sm()
-                .text_color(theme.toast_error_accent)
+                .text_color(theme.music_sources_warning_text)
                 .child(format!(
                     "Source actions are paused while removal recovery is pending: {error}"
                 )),
@@ -179,13 +217,15 @@ pub(super) fn render(
             div()
                 .id("music_sources_empty")
                 .w_full()
-                .px_4()
-                .py_4()
-                .rounded_md()
-                .bg(theme.settings_control_bg)
+                .px_5()
+                .py_5()
+                .rounded_xl()
+                .border_1()
+                .border_color(theme.music_sources_border)
+                .bg(theme.music_sources_card)
                 .text_sm()
-                .text_color(theme.settings_muted)
-                .child("No music folders registered. Add a folder to scan it into your library."),
+                .text_color(theme.music_sources_muted)
+                .child("No music folders yet. Add one to start building your library."),
         );
     } else {
         for source in sources {
@@ -209,10 +249,10 @@ pub(super) fn render(
                 .flex_col()
                 .gap_2()
                 .p_3()
-                .rounded_md()
+                .rounded_xl()
                 .border_1()
-                .border_color(theme.settings_border)
-                .bg(theme.settings_control_bg)
+                .border_color(theme.music_sources_border)
+                .bg(theme.music_sources_card)
                 .child(
                     div()
                         .flex()
@@ -224,17 +264,22 @@ pub(super) fn render(
                             div()
                                 .min_w_0()
                                 .flex_1()
-                                .text_sm()
-                                .text_color(theme.settings_text)
+                                .text_base()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.music_sources_text)
                                 .child(source_label.clone()),
                         )
                         .child(
                             div()
                                 .text_xs()
+                                .px_2()
+                                .py_1()
+                                .rounded_full()
+                                .bg(theme.music_sources_control)
                                 .text_color(if available {
-                                    theme.toast_success_accent
+                                    theme.music_sources_available
                                 } else {
-                                    theme.toast_error_accent
+                                    theme.music_sources_unavailable
                                 })
                                 .child(if available {
                                     "Available"
@@ -251,13 +296,13 @@ pub(super) fn render(
                 } else {
                     "Queued · waiting for the scanner".to_string()
                 }),
-                MusicSourceScanState::RemovalPending => Some(
-                    if settings.source_recovery_error.is_some() {
+                MusicSourceScanState::RemovalPending => {
+                    Some(if settings.source_recovery_error.is_some() {
                         "Removal recovery is pending".to_string()
                     } else {
                         "Removal is being finalized".to_string()
-                    },
-                ),
+                    })
+                }
                 MusicSourceScanState::Scanning {
                     discovering,
                     discovered,
@@ -273,11 +318,11 @@ pub(super) fn render(
                 row = row.child(
                     div()
                         .text_xs()
-                        .text_color(theme.toast_info_accent)
+                        .text_color(theme.music_sources_muted)
                         .child(message),
                 );
             } else if !available {
-                row = row.child(div().text_xs().text_color(theme.settings_muted).child(
+                row = row.child(div().text_xs().text_color(theme.music_sources_muted).child(
                     "This folder remains registered. Restore it or rescan to see scan errors.",
                 ));
             }
@@ -291,13 +336,16 @@ pub(super) fn render(
                         div()
                             .id(format!("music_source_rescan_{}", source.display()))
                             .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(theme.app_bg)
+                            .py_2()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(theme.music_sources_border)
+                            .bg(theme.music_sources_control)
+                            .text_color(theme.music_sources_text)
                             .text_xs()
                             .when(!rescan_disabled, |this| {
                                 this.cursor_pointer()
-                                    .hover(|this| this.bg(theme.settings_control_bg_hover))
+                                    .hover(|this| this.bg(theme.music_sources_control_hover))
                             })
                             .when(rescan_disabled, |this| this.opacity(0.5))
                             .on_click(move |_, _, cx| {
@@ -330,13 +378,16 @@ pub(super) fn render(
                         div()
                             .id(format!("music_source_remove_{}", source.display()))
                             .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(theme.app_bg)
+                            .py_2()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(theme.music_sources_border)
+                            .bg(theme.music_sources_control)
+                            .text_color(theme.music_sources_text)
                             .text_xs()
                             .when(!source_busy, |this| {
                                 this.cursor_pointer()
-                                    .hover(|this| this.bg(theme.settings_control_bg_hover))
+                                    .hover(|this| this.bg(theme.music_sources_control_hover))
                             })
                             .when(source_busy, |this| this.opacity(0.5))
                             .on_click(move |_, _, cx| {
