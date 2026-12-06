@@ -49,6 +49,7 @@ pub struct ToastManager {
     pub toasts: Entity<Vec<Toast>>,
     next_id: u64,
     scan_organization: VecDeque<ScanResult>,
+    scan_organization_exiting: bool,
     organizer_scroll: ScrollHandle,
     playlist_scroll: ScrollHandle,
 }
@@ -214,6 +215,9 @@ impl Render for ToastManager {
                     let updated_count = result.updated_tracks.len();
                     let error_count = result.errors.len();
                     let has_discoveries = discovered_count > 0;
+                    let exiting = self.scan_organization_exiting;
+                    let scan_id = result.scan_id;
+                    let exit_manager = manager.clone();
                     let playlist_name = result
                         .source_path
                         .as_deref()
@@ -237,6 +241,19 @@ impl Render for ToastManager {
                         .bg(theme.scan_organizer_surface)
                         .text_color(theme.scan_organizer_text)
                         .font_family("Space Grotesk")
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .motion(format!("scan_organizer_dialog_{}", result.scan_id.0))
+                        .enter(|style| style.opacity(0.0).mt(px(12.0)).blur(6.0))
+                        .base(|style| style.opacity(1.0).mt(px(0.0)).blur(0.0))
+                        .transition(snappy_interaction_transition())
+                        .exit_when(exiting, |style| {
+                            style.opacity(0.0).mt(px(8.0)).blur(4.0)
+                        })
+                        .on_exit_complete(move |_, _, cx| {
+                            exit_manager.update(cx, |this, cx| {
+                                this.complete_scan_organization_exit(cx);
+                            });
+                        })
                         .child(
                             div()
                                 .flex()
@@ -259,18 +276,21 @@ impl Render for ToastManager {
                                     discovered_count,
                                     "Discovered",
                                     theme.scan_organizer_discovered_value,
+                                    format!("scan_count_{}_discovered", scan_id.0),
                                     theme,
                                 ))
                                 .child(scan_count_card(
                                     new_count,
                                     "New",
                                     theme.scan_organizer_new_value,
+                                    format!("scan_count_{}_new", scan_id.0),
                                     theme,
                                 ))
                                 .child(scan_count_card(
                                     updated_count,
                                     "Updated",
                                     theme.scan_organizer_updated_value,
+                                    format!("scan_count_{}_updated", scan_id.0),
                                     theme,
                                 )),
                         )
@@ -355,6 +375,10 @@ impl Render for ToastManager {
                                                 .truncate()
                                                 .child(error.message.clone()),
                                         )
+                                        .motion(format!("scan_error_{}_{}", scan_id.0, index))
+                                        .transition(snappy_interaction_transition())
+                                        .enter(|style| style.opacity(0.0).mt(px(4.0)))
+                                        .base(|style| style.opacity(1.0).mt(px(0.0)))
                                         .into_any_element()
                                 }))
                                 .into_any_element()
@@ -433,22 +457,33 @@ impl Render for ToastManager {
                                                     .bg(theme.scan_organizer_playlist_surface)
                                                     .cursor_pointer()
                                                     .on_click(move |_, _, cx| {
-                                                        add_controller.add_tracks_to_playlist(
-                                                            playlist_id,
-                                                            add_tracks.clone(),
-                                                            cx,
-                                                        );
-                                                        add_manager.update(cx, |this, cx| {
-                                                            this.finish_scan_organization(cx);
-                                                        });
+                                                        let should_add = add_manager
+                                                            .update(cx, |this, cx| {
+                                                                this.finish_scan_organization(cx)
+                                                            });
+                                                        if should_add {
+                                                            add_controller.add_tracks_to_playlist(
+                                                                playlist_id,
+                                                                add_tracks.clone(),
+                                                                cx,
+                                                            );
+                                                        }
                                                     })
                                                     .motion(format!(
-                                                        "scan_organizer_playlist_{}",
-                                                        playlist_id.0
+                                                        "scan_organizer_playlist_{}_{}",
+                                                        scan_id.0, playlist_id.0
                                                     ))
                                                     .transition(snappy_interaction_transition())
+                                                    .enter(|style| {
+                                                        style.opacity(0.0).mt(px(6.0))
+                                                    })
+                                                    .base(|style| {
+                                                        style.opacity(1.0).mt(px(0.0))
+                                                    })
                                                     .while_hovered(move |style| {
-                                                        style.bg(theme.scan_organizer_playlist_hover)
+                                                        style
+                                                            .bg(theme.scan_organizer_playlist_hover)
+                                                            .border_color(theme.scan_organizer_playlist_border)
                                                     })
                                                     .child(
                                                         div()
@@ -550,8 +585,14 @@ impl Render for ToastManager {
                                         this.finish_scan_organization(cx);
                                     });
                                 })
-                                .motion("scan_organizer_skip")
+                                .motion(format!("scan_organizer_skip_{}", scan_id.0))
                                 .transition(snappy_interaction_transition())
+                                .enter(|style| {
+                                    style.opacity(0.0).mt(px(6.0))
+                                })
+                                .base(|style| {
+                                    style.opacity(1.0).mt(px(0.0))
+                                })
                                 .while_hovered(move |style| {
                                     style
                                         .bg(theme.scan_organizer_secondary_action_hover)
@@ -560,7 +601,7 @@ impl Render for ToastManager {
                                 .child("Skip"),
                         );
 
-                    let create_manager = manager;
+                    let create_manager = manager.clone();
                     let create_tracks = result.discovered_tracks.clone();
                     let create_name = playlist_name;
                     let create_controller = controller;
@@ -575,20 +616,24 @@ impl Render for ToastManager {
                         .text_color(theme.scan_organizer_primary_action_text)
                         .when(has_discoveries, |this| {
                             this.cursor_pointer().on_click(move |_, _, cx| {
-                                create_controller.create_playlist(
-                                    create_name.clone(),
-                                    create_tracks.clone(),
-                                    cx,
-                                );
-                                create_manager.update(cx, |this, cx| {
-                                    this.finish_scan_organization(cx);
+                                let should_create = create_manager.update(cx, |this, cx| {
+                                    this.finish_scan_organization(cx)
                                 });
+                                if should_create {
+                                    create_controller.create_playlist(
+                                        create_name.clone(),
+                                        create_tracks.clone(),
+                                        cx,
+                                    );
+                                }
                             })
                         })
                         .when(!has_discoveries, |this| this.opacity(0.5))
                         .child("Create new playlist")
-                        .motion("scan_organizer_create")
+                        .motion(format!("scan_organizer_create_{}", scan_id.0))
                         .transition(snappy_interaction_transition())
+                        .enter(|style| style.opacity(0.0).mt(px(6.0)))
+                        .base(|style| style.opacity(1.0).mt(px(0.0)))
                         .while_hovered(move |style| {
                             style
                                 .bg(theme.scan_organizer_primary_action_hover)
@@ -610,7 +655,13 @@ impl Render for ToastManager {
                             .justify_center()
                             .bg(theme.scan_organizer_backdrop)
                             .on_click(|_, _, cx| cx.stop_propagation())
-                            .child(dialog.on_click(|_, _, cx| cx.stop_propagation()))
+                            .child(dialog)
+                            .motion(format!("scan_organizer_backdrop_{}", result.scan_id.0))
+                            .enter(|style| style.opacity(0.0))
+                            .base(|style| style.opacity(1.0))
+                            .duration(220.ms())
+                            .curve(wgpui_motion::prelude::ease_out())
+                            .exit_when(exiting, |style| style.opacity(0.0))
                             .into_any_element(),
                     );
                 }
@@ -624,9 +675,11 @@ fn scan_count_card(
     count: usize,
     label: &'static str,
     value_color: gpui::Rgba,
+    motion_id: String,
     theme: Theme,
 ) -> impl IntoElement {
     div()
+        .id(motion_id.clone())
         .flex_1()
         .flex()
         .flex_col()
@@ -635,6 +688,10 @@ fn scan_count_card(
         .py_2()
         .rounded_md()
         .bg(theme.scan_organizer_metric_surface)
+        .motion(motion_id)
+        .transition(snappy_interaction_transition())
+        .enter(|style| style.opacity(0.0).mt(px(6.0)))
+        .base(|style| style.opacity(1.0).mt(px(0.0)))
         .child(
             div()
                 .text_xl()
@@ -718,6 +775,7 @@ impl ToastManager {
             toasts,
             next_id: 0,
             scan_organization: VecDeque::new(),
+            scan_organization_exiting: false,
             organizer_scroll: ScrollHandle::new(),
             playlist_scroll: ScrollHandle::new(),
         }
@@ -776,8 +834,20 @@ impl ToastManager {
         cx.notify();
     }
 
-    fn finish_scan_organization(&mut self, cx: &mut Context<Self>) {
-        self.scan_organization.pop_front();
-        cx.notify();
+    fn finish_scan_organization(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.scan_organization_exiting && !self.scan_organization.is_empty() {
+            self.scan_organization_exiting = true;
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
+    fn complete_scan_organization_exit(&mut self, cx: &mut Context<Self>) {
+        if self.scan_organization_exiting {
+            self.scan_organization.pop_front();
+            self.scan_organization_exiting = false;
+            cx.notify();
+        }
     }
 }
