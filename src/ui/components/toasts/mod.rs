@@ -59,6 +59,16 @@ fn expire_toasts(toasts: &mut [Toast], now: Instant) -> bool {
     changed
 }
 
+fn advance_scan_organization_queue(queue: &mut VecDeque<ScanResult>, exiting: &mut bool) -> bool {
+    if !*exiting {
+        return false;
+    }
+
+    queue.pop_front();
+    *exiting = false;
+    true
+}
+
 #[derive(Clone)]
 pub struct ToastManager {
     pub toasts: Entity<Vec<Toast>>,
@@ -85,7 +95,9 @@ impl Global for ToastManagerHandle {}
 
 #[cfg(test)]
 mod tests {
-    use super::{Toast, ToastKind, ToastPhase, expire_toasts};
+    use super::{Toast, ToastKind, ToastPhase, advance_scan_organization_queue, expire_toasts};
+    use crate::controller::events::{ScanId, ScanResult};
+    use std::collections::VecDeque;
     use std::time::{Duration, Instant};
 
     #[test]
@@ -120,6 +132,28 @@ mod tests {
         assert_eq!(toasts[1].phase, ToastPhase::Idle);
         assert_eq!(toasts[2].phase, ToastPhase::Idle);
         assert!(!expire_toasts(&mut toasts, now));
+    }
+
+    #[test]
+    fn completing_popup_exit_releases_the_next_queued_scan_result() {
+        let first = ScanResult {
+            scan_id: ScanId(uuid::Uuid::from_u128(1)),
+            ..ScanResult::default()
+        };
+        let second = ScanResult {
+            scan_id: ScanId(uuid::Uuid::from_u128(2)),
+            ..ScanResult::default()
+        };
+        let mut queue = VecDeque::from([first, second]);
+        let mut exiting = true;
+
+        assert!(advance_scan_organization_queue(&mut queue, &mut exiting));
+        assert_eq!(
+            queue.front().map(|result| result.scan_id),
+            Some(ScanId(uuid::Uuid::from_u128(2)))
+        );
+        assert!(!exiting);
+        assert!(!advance_scan_organization_queue(&mut queue, &mut exiting));
     }
 }
 
@@ -299,7 +333,6 @@ impl Render for ToastManager {
                     let has_discoveries = discovered_count > 0;
                     let exiting = self.scan_organization_exiting;
                     let scan_id = result.scan_id;
-                    let exit_manager = manager.clone();
                     let playlist_name = result
                         .source_path
                         .as_deref()
@@ -330,11 +363,6 @@ impl Render for ToastManager {
                         .transition(snappy_interaction_transition())
                         .exit_when(exiting, |style| {
                             style.opacity(0.0).mt(px(8.0)).blur(4.0)
-                        })
-                        .on_exit_complete(move |_, _, cx| {
-                            exit_manager.update(cx, |this, cx| {
-                                this.complete_scan_organization_exit(cx);
-                            });
                         })
                         .child(
                             div()
@@ -732,9 +760,10 @@ impl Render for ToastManager {
                     actions = actions.child(create_button);
                     dialog = dialog.child(actions);
 
+                    let exit_manager = manager.clone();
                     elements.push(
                         div()
-                            .id("scan_organization_backdrop")
+                            .id(format!("scan_organization_backdrop_{}", scan_id.0))
                             .absolute()
                             .size_full()
                             .top_0()
@@ -752,6 +781,11 @@ impl Render for ToastManager {
                             .duration(220.ms())
                             .curve(wgpui_motion::prelude::ease_out())
                             .exit_when(exiting, |style| style.opacity(0.0))
+                            .on_exit_complete(move |_, _, cx| {
+                                exit_manager.update(cx, |this, cx| {
+                                    this.complete_scan_organization_exit(cx);
+                                });
+                            })
                             .into_any_element(),
                     );
                 }
@@ -1214,9 +1248,10 @@ impl ToastManager {
     }
 
     fn complete_scan_organization_exit(&mut self, cx: &mut Context<Self>) {
-        if self.scan_organization_exiting {
-            self.scan_organization.pop_front();
-            self.scan_organization_exiting = false;
+        if advance_scan_organization_queue(
+            &mut self.scan_organization,
+            &mut self.scan_organization_exiting,
+        ) {
             cx.notify();
         }
     }
