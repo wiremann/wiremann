@@ -422,7 +422,7 @@ fn find_audio_file_type(extension: &str) -> Option<AudioFileType> {
     AudioFileType::ALL
         .iter()
         .copied()
-        .find(|file_type| file_type.extension().eq_ignore_ascii_case(extension))
+        .find(|file_type| file_type.supports_extension(extension))
 }
 
 #[cfg(test)]
@@ -439,6 +439,22 @@ mod tests {
 
     fn audio_types() -> BTreeSet<AudioFileType> {
         BTreeSet::from([AudioFileType::Mp3])
+    }
+
+    #[test]
+    fn recognizes_opus_and_common_audio_extension_aliases() {
+        for (extension, expected) in [
+            ("opus", AudioFileType::Opus),
+            ("aiff", AudioFileType::Aiff),
+            ("aif", AudioFileType::Aiff),
+            ("mp2", AudioFileType::Mp2),
+            ("oga", AudioFileType::Ogg),
+            ("wave", AudioFileType::Wav),
+            ("m4b", AudioFileType::M4a),
+            ("OGG", AudioFileType::Ogg),
+        ] {
+            assert_eq!(find_audio_file_type(extension), Some(expected));
+        }
     }
 
     #[test]

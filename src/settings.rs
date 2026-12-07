@@ -209,6 +209,9 @@ impl Default for LibrarySettings {
                 AudioFileType::M4a,
                 AudioFileType::Ogg,
                 AudioFileType::Aac,
+                AudioFileType::Opus,
+                AudioFileType::Aiff,
+                AudioFileType::Mp2,
             ]),
         }
     }
@@ -248,16 +251,22 @@ pub enum AudioFileType {
     M4a,
     Ogg,
     Aac,
+    Opus,
+    Aiff,
+    Mp2,
 }
 
 impl AudioFileType {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Mp3,
         Self::Flac,
         Self::Wav,
         Self::M4a,
         Self::Ogg,
         Self::Aac,
+        Self::Opus,
+        Self::Aiff,
+        Self::Mp2,
     ];
 
     pub const fn extension(self) -> &'static str {
@@ -268,6 +277,27 @@ impl AudioFileType {
             Self::M4a => "m4a",
             Self::Ogg => "ogg",
             Self::Aac => "aac",
+            Self::Opus => "opus",
+            Self::Aiff => "aiff",
+            Self::Mp2 => "mp2",
+        }
+    }
+
+    pub fn supports_extension(self, extension: &str) -> bool {
+        match self {
+            Self::Wav => ["wav", "wave"]
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(extension)),
+            Self::M4a => ["m4a", "m4b"]
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(extension)),
+            Self::Ogg => ["ogg", "oga"]
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(extension)),
+            Self::Aiff => ["aiff", "aif"]
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(extension)),
+            _ => self.extension().eq_ignore_ascii_case(extension),
         }
     }
 }
@@ -673,6 +703,15 @@ mod music_source_tests {
         let path = std::env::temp_dir().join(format!("wiremann-settings-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn popular_audio_formats_are_enabled_by_default() {
+        let scan_file_types = LibrarySettings::default().scan_file_types;
+
+        assert!(scan_file_types.contains(&AudioFileType::Opus));
+        assert!(scan_file_types.contains(&AudioFileType::Aiff));
+        assert!(scan_file_types.contains(&AudioFileType::Mp2));
     }
 
     #[test]

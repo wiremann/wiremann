@@ -462,6 +462,27 @@ impl SettingsSection {
                     .scan_file_types
                     .contains(&AudioFileType::Aac),
             ),
+            (
+                "scan_opus",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::Opus),
+            ),
+            (
+                "scan_aiff",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::Aiff),
+            ),
+            (
+                "scan_mp2",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::Mp2),
+            ),
         ]);
         let output_devices = Audio::output_devices().unwrap_or_else(|error| {
             tracing::warn!(%error, "could not enumerate audio output devices");
@@ -698,6 +719,21 @@ impl SettingsSection {
             &mut self.preferences.library.scan_file_types,
             AudioFileType::Aac,
             toggle("scan_aac"),
+        );
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::Opus,
+            toggle("scan_opus"),
+        );
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::Aiff,
+            toggle("scan_aiff"),
+        );
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::Mp2,
+            toggle("scan_mp2"),
         );
         self.preferences.general.startup_destination = if dropdown("startup_location") == 0 {
             StartupDestination::Player
