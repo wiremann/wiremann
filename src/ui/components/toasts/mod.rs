@@ -155,6 +155,20 @@ mod tests {
         assert!(!exiting);
         assert!(!advance_scan_organization_queue(&mut queue, &mut exiting));
     }
+
+    #[test]
+    fn completing_last_popup_exit_leaves_the_queue_idle() {
+        let mut queue = VecDeque::from([ScanResult {
+            scan_id: ScanId(uuid::Uuid::from_u128(1)),
+            ..ScanResult::default()
+        }]);
+        let mut exiting = true;
+
+        assert!(advance_scan_organization_queue(&mut queue, &mut exiting));
+        assert!(queue.is_empty());
+        assert!(!exiting);
+        assert!(!advance_scan_organization_queue(&mut queue, &mut exiting));
+    }
 }
 
 impl Render for ToastManager {
