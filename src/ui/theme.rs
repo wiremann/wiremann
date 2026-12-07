@@ -309,6 +309,7 @@ pub struct Theme {
     // Toasts
     pub toast_bg: Rgba,
     pub toast_text: Rgba,
+    pub toast_dismiss_hover: Rgba,
 
     // Scan organizer dialog
     pub scan_organizer_backdrop: Rgba,
@@ -640,6 +641,7 @@ define_theme_color_mapping!(
     image_placeholder_icon,
     toast_bg,
     toast_text,
+    toast_dismiss_hover,
     scan_organizer_backdrop,
     scan_organizer_surface,
     scan_organizer_border,
@@ -982,6 +984,7 @@ impl Default for Theme {
 
             toast_bg: rgb(0x111113),
             toast_text: rgba(0xFFFFFFE6),
+            toast_dismiss_hover: rgba(0xFFFFFF14),
 
             scan_organizer_backdrop: rgba(0x00000033),
             scan_organizer_surface: rgb(0x111113),

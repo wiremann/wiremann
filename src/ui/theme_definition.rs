@@ -102,6 +102,7 @@ impl ThemeDefinition {
             .entry("scan_organizer_border".to_string())
             .or_insert(border_fallback);
         for (field, value) in [
+            ("toast_dismiss_hover", "#FFFFFF14"),
             ("scan_organizer_heading", "#FAFAFA"),
             ("scan_organizer_text", "#FFFFFFE6"),
             ("scan_organizer_muted", "#A1A1AA"),

@@ -20,7 +20,7 @@ use gpui::{
 };
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
-use wgpui_motion::prelude::{DurationExt, MotionExt, Transition, quint_out};
+use wgpui_motion::prelude::{DurationExt, MotionExt};
 
 #[derive(Clone)]
 pub struct Toast {
@@ -54,6 +54,7 @@ pub struct ToastManager {
     organizer_scroll: ScrollHandle,
     playlist_scroll: ScrollHandle,
     source_removal: Option<SourceRemovalDialog>,
+    expiry_task_running: bool,
 }
 
 #[derive(Clone)]
@@ -79,9 +80,9 @@ impl Render for ToastManager {
             .w_full()
             .flex()
             .flex_col()
-            .gap_4()
-            .pt_20()
-            .pr_8()
+            .gap_2()
+            .pt_16()
+            .pr_6()
             .items_end()
             .justify_start()
             .children({
@@ -91,26 +92,14 @@ impl Render for ToastManager {
                 for toast in &toasts_vec {
                     let id = toast.id;
                     let phase = toast.phase;
-                    let toasts = self.toasts.clone();
-
                     let base = match &toast.kind {
                         ToastKind::ScanProgress(el) => div()
                             .id(format!("toast_scan_{id}"))
                             .relative()
-                            .child(el.clone())
-                            .on_click(move |_, _, cx| {
-                                toasts.update(cx, |list, cx| {
-                                    for t in list.iter_mut() {
-                                        if t.id == id {
-                                            t.phase = ToastPhase::Exiting;
-                                        }
-                                    }
-                                    cx.notify();
-                                });
-                            }),
+                            .child(el.clone()),
 
                         ToastKind::Info(msg) | ToastKind::Success(msg) | ToastKind::Error(msg) => {
-                            let (accent, icon) = match &toast.kind {
+                            let (accent, toast_icon) = match &toast.kind {
                                 ToastKind::Info(_) => {
                                     (theme.toast_info_accent, icon(Icons::ToastInfo))
                                 }
@@ -128,44 +117,62 @@ impl Render for ToastManager {
                                 .relative()
                                 .flex()
                                 .items_center()
-                                .gap_4()
-                                .px_3()
+                                .gap_3()
+                                .w(px(360.0))
+                                .max_w(px(420.0))
+                                .min_h(px(64.0))
+                                .px_4()
                                 .py_3()
-                                .min_w_80()
-                                .max_w_128()
-                                .min_h_16()
-                                .max_h_32()
                                 .bg(theme.toast_bg)
                                 .border_1()
                                 .border_color(accent)
                                 .rounded_xl()
-                                .block_mouse_except_scroll()
+                                .font_family("Space Grotesk")
                                 .child(
                                     div()
-                                        .size_8()
+                                        .size_7()
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .rounded_lg()
-                                        .child(icon.size_8().text_color(accent)),
+                                        .child(toast_icon.size_6().text_color(accent)),
                                 )
                                 .child(
                                     div()
+                                        .min_w_0()
                                         .flex_1()
                                         .text_color(theme.toast_text)
                                         .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_sm()
                                         .child(msg.clone()),
                                 )
-                                .on_click(move |_, _, cx| {
-                                    toasts.update(cx, |list, cx| {
-                                        for t in list.iter_mut() {
-                                            if t.id == id {
-                                                t.phase = ToastPhase::Exiting;
+                                .child(
+                                    div()
+                                        .id(format!("toast_dismiss_{id}"))
+                                        .size_7()
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded_md()
+                                        .text_color(theme.toast_text)
+                                        .cursor_pointer()
+                                        .hover(|this| this.bg(theme.toast_dismiss_hover))
+                                        .on_click({
+                                            let toasts = self.toasts.clone();
+                                            move |_, _, cx| {
+                                                toasts.update(cx, |list, cx| {
+                                                    if let Some(toast) =
+                                                        list.iter_mut().find(|toast| toast.id == id)
+                                                    {
+                                                        toast.phase = ToastPhase::Exiting;
+                                                        cx.notify();
+                                                    }
+                                                });
                                             }
-                                        }
-                                        cx.notify();
-                                    });
-                                })
+                                        })
+                                        .child(icon(Icons::WinClose).size_3()),
+                                )
                         }
                     };
 
@@ -175,10 +182,10 @@ impl Render for ToastManager {
                             .left(px(0.0))
                             .opacity(1.0)
                             .motion(("toast", id))
-                            .transition(Transition::new(250.ms()).curve(quint_out()))
-                            .enter(|style| style.left(px(80.0)).opacity(0.0))
+                            .transition(snappy_interaction_transition())
+                            .enter(|style| style.left(px(24.0)).opacity(0.0))
                             .exit_when(phase == ToastPhase::Exiting, |style| {
-                                style.left(px(80.0)).opacity(0.0)
+                                style.left(px(16.0)).opacity(0.0)
                             })
                             .on_exit_complete(move |_, _, cx| {
                                 toasts.update(cx, |list, cx| {
@@ -1006,37 +1013,6 @@ impl ToastManager {
     pub fn new(cx: &mut App) -> Self {
         let toasts: Entity<Vec<Toast>> = cx.new(|_| Vec::new());
 
-        let toasts_clone = toasts.clone();
-
-        cx.spawn(async move |cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(128))
-                    .await;
-
-                toasts_clone.update(cx, |toasts, cx| {
-                    let mut changed = false;
-                    toasts.retain_mut(|t| {
-                        let now = Instant::now();
-
-                        if let Some(duration) = t.duration
-                            && now.duration_since(t.created_at) >= duration
-                            && t.phase != ToastPhase::Exiting
-                        {
-                            t.phase = ToastPhase::Exiting;
-                            changed = true;
-                        }
-
-                        true
-                    });
-                    if changed {
-                        cx.notify();
-                    }
-                });
-            }
-        })
-        .detach();
-
         ToastManager {
             toasts,
             next_id: 0,
@@ -1045,6 +1021,7 @@ impl ToastManager {
             organizer_scroll: ScrollHandle::new(),
             playlist_scroll: ScrollHandle::new(),
             source_removal: None,
+            expiry_task_running: false,
         }
     }
 
@@ -1062,6 +1039,47 @@ impl ToastManager {
             });
             cx.notify();
         });
+
+        if duration.is_some() && !self.expiry_task_running {
+            self.expiry_task_running = true;
+            let toasts = self.toasts.clone();
+            let manager = cx.entity();
+            cx.spawn(async move |_, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+
+                    let has_active_timed_toasts = toasts.update(cx, |toasts, cx| {
+                        let now = Instant::now();
+                        let mut changed = false;
+                        for toast in toasts.iter_mut() {
+                            if let Some(duration) = toast.duration
+                                && now.duration_since(toast.created_at) >= duration
+                                && toast.phase != ToastPhase::Exiting
+                            {
+                                toast.phase = ToastPhase::Exiting;
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            cx.notify();
+                        }
+                        toasts.iter().any(|toast| {
+                            toast.duration.is_some() && toast.phase == ToastPhase::Idle
+                        })
+                    });
+
+                    if !has_active_timed_toasts {
+                        manager.update(cx, |manager, _| {
+                            manager.expiry_task_running = false;
+                        });
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
     }
 
     pub fn info(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {

@@ -297,6 +297,7 @@
         "image_placeholder_icon": "$text_muted",
         "toast_bg": "$surface_dark",
         "toast_text": "$text_primary_e6",
+        "toast_dismiss_hover": "$surface_overlay_14",
         "scan_organizer_backdrop": "#00000033",
         "scan_organizer_surface": "$surface_dark",
         "scan_organizer_border": "$surface_overlay_14",

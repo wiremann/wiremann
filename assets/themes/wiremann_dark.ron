@@ -259,6 +259,7 @@
         "image_placeholder_icon": "#5D5867",
         "toast_bg": "$surface_dark",
         "toast_text": "$text_white_primary",
+        "toast_dismiss_hover": "$white_overlay_hover",
         "scan_organizer_backdrop": "#00000033",
         "scan_organizer_surface": "$surface_dark",
         "scan_organizer_border": "$white_overlay_hover",
