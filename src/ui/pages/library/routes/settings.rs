@@ -22,7 +22,6 @@ use gpui::{
 use wgpui_motion::prelude::MotionExt;
 
 use crate::audio::{Audio, AudioOutputDevice};
-use crate::controller::state::MusicSourceRemovalPreview;
 use crate::controller::{Controller, MusicSourceScanState, commands::SystemIntegrationCommand};
 use crate::settings::{
     AdvancedSettings, AudioFileType, IMAGE_CACHE_ITEM_CAPACITIES, KeyboardBindingsStore,
@@ -319,7 +318,6 @@ pub struct SettingsSection {
     scroll_handles: [ScrollHandle; 11],
     preference_save_generation: u64,
     output_devices: Vec<AudioOutputDevice>,
-    pub(super) removal_preview: Option<MusicSourceRemovalPreview>,
     pub(super) source_error: Option<String>,
     pub(super) source_recovery_error: Option<String>,
     pub(super) music_sources: Vec<std::path::PathBuf>,
@@ -532,7 +530,6 @@ impl SettingsSection {
             scroll_handles: std::array::from_fn(|_| ScrollHandle::new()),
             preference_save_generation: 0,
             output_devices,
-            removal_preview: None,
             source_error: None,
             source_recovery_error,
             music_sources,
@@ -989,12 +986,6 @@ impl Render for SettingsSection {
         let recording_focus = self.recording_focus.clone();
         let recording_entity = entity.clone();
 
-        let removal_dialog = if selected == SettingsCategory::MusicSources {
-            music_sources::render_removal_dialog(self, entity.clone(), &theme)
-        } else {
-            None
-        };
-
         div()
             .id("settings_page")
             .relative()
@@ -1060,7 +1051,6 @@ impl Render for SettingsSection {
                     .overflow_hidden()
                     .child(incoming),
             )
-            .children(removal_dialog)
     }
 }
 

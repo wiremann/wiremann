@@ -1,10 +1,10 @@
 use gpui::{
     AnyElement, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
 };
 
 use crate::controller::{Controller, MusicSourceScanState};
-use crate::ui::theme::Theme;
+use crate::ui::{components::toasts::ToastManagerHandle, theme::Theme};
 
 use super::SettingsSection;
 
@@ -417,11 +417,14 @@ pub(super) fn render(
                                 entity_for_remove.update(cx, |settings, cx| {
                                     match result {
                                         Ok(preview) => {
-                                            settings.removal_preview = Some(preview);
                                             settings.source_error = None;
+                                            let toast_manager =
+                                                cx.global::<ToastManagerHandle>().0.clone();
+                                            toast_manager.update(cx, |manager, cx| {
+                                                manager.present_source_removal(preview, cx);
+                                            });
                                         }
                                         Err(error) => {
-                                            settings.removal_preview = None;
                                             settings.source_error = Some(format!(
                                                 "Could not preview removal of {}: {error}",
                                                 source_for_remove.display()
@@ -439,226 +442,4 @@ pub(super) fn render(
     }
 
     vec![content.into_any_element()]
-}
-
-pub(super) fn render_removal_dialog(
-    settings: &SettingsSection,
-    entity: Entity<SettingsSection>,
-    theme: &Theme,
-) -> Option<AnyElement> {
-    let preview = settings.removal_preview.clone()?;
-    let source_label = preview.source.display().to_string();
-    let preview_for_remove = preview.clone();
-    let entity_for_remove = entity.clone();
-    let entity_for_close = entity.clone();
-
-    Some(
-        div()
-            .id("music_source_removal_overlay")
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p_4()
-            .bg(theme.music_sources_backdrop)
-            .on_click(move |_, _, cx| {
-                entity_for_close.update(cx, |settings, cx| {
-                    settings.removal_preview = None;
-                    settings.source_error = None;
-                    cx.notify();
-                });
-            })
-            .child(
-                div()
-                    .id("music_source_removal_dialog")
-                    .w_full()
-                    .min_w_0()
-                    .max_w(px(520.0))
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .p_5()
-                    .rounded_xl()
-                    .border_1()
-                    .border_color(theme.music_sources_dialog_border)
-                    .bg(theme.music_sources_dialog)
-                    .text_color(theme.music_sources_text)
-                    .font_family("Space Grotesk")
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .w_full()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::BOLD)
-                                    .child("Remove music source?"),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(theme.music_sources_muted)
-                                    .child(source_label.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .p_3()
-                            .rounded_lg()
-                            .bg(theme.music_sources_warning_surface)
-                            .text_sm()
-                            .text_color(theme.music_sources_warning_text)
-                            .child(div().w_full().min_w_0().child("Removing this source also removes its exclusively owned music from the library. Tracks covered by other registered folders are kept.")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(removal_metric(
-                                preview.file_sources_to_remove,
-                                "File sources removed",
-                                theme,
-                            ))
-                            .child(removal_metric(
-                                preview.tracks_to_delete,
-                                "Tracks deleted",
-                                theme,
-                            ))
-                            .child(removal_metric(
-                                preview.tracks_to_preserve,
-                                "Tracks retained",
-                                theme,
-                            )),
-                    )
-                    .when_some(settings.source_error.clone(), |this, error| {
-                        this.child(
-                            div()
-                                .px_3()
-                                .py_2()
-                                .rounded_lg()
-                                .bg(theme.music_sources_warning_surface)
-                                .text_sm()
-                                .text_color(theme.music_sources_warning_text)
-                                .child(error),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .gap_2()
-                            .pt_1()
-                            .child(
-                                div()
-                                    .id("music_source_remove_cancel")
-                                    .px_4()
-                                    .py_2()
-                                    .rounded_lg()
-                                    .border_1()
-                                    .border_color(theme.music_sources_border)
-                                    .bg(theme.music_sources_control)
-                                    .text_sm()
-                                    .cursor_pointer()
-                                    .hover(|this| {
-                                        this.bg(theme.music_sources_control_hover)
-                                    })
-                                    .on_click({
-                                        let entity = entity_for_remove.clone();
-                                        move |_, _, cx| {
-                                            entity.update(cx, |settings, cx| {
-                                                settings.removal_preview = None;
-                                                settings.source_error = None;
-                                                cx.notify();
-                                            });
-                                        }
-                                    })
-                                    .child("Cancel"),
-                            )
-                            .child(
-                                div()
-                                    .id("music_source_remove_confirm")
-                                    .px_4()
-                                    .py_2()
-                                    .rounded_lg()
-                                    .border_1()
-                                    .border_color(theme.music_sources_unavailable)
-                                    .bg(theme.music_sources_warning_surface)
-                                    .text_color(theme.music_sources_warning_text)
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .cursor_pointer()
-                                    .hover(|this| {
-                                        this.bg(theme.music_sources_unavailable)
-                                            .text_color(theme.music_sources_dialog)
-                                    })
-                                    .on_click(move |_, _, cx| {
-                                        let controller = cx.global::<Controller>().clone();
-                                        match controller.remove_music_source(&preview_for_remove, cx)
-                                        {
-                                            Ok(_) => {
-                                                entity_for_remove.update(cx, |settings, cx| {
-                                                    settings.removal_preview = None;
-                                                    settings.source_error = None;
-                                                    cx.notify();
-                                                });
-                                            }
-                                            Err(error) => {
-                                                let refreshed = controller
-                                                    .preview_music_source_removal(
-                                                        &preview_for_remove.source,
-                                                        cx,
-                                                    );
-                                                entity_for_remove.update(cx, |settings, cx| {
-                                                    settings.source_error = Some(format!(
-                                                        "Could not remove {}: {error}. Review the updated preview before retrying.",
-                                                        preview_for_remove.source.display()
-                                                    ));
-                                                    settings.removal_preview = refreshed.ok();
-                                                    cx.notify();
-                                                });
-                                            }
-                                        }
-                                    })
-                                    .child("Remove source"),
-                            ),
-                    ),
-            )
-            .into_any_element(),
-    )
-}
-
-fn removal_metric(value: usize, label: &'static str, theme: &Theme) -> impl IntoElement {
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .p_3()
-        .rounded_lg()
-        .bg(theme.music_sources_metric_surface)
-        .child(
-            div()
-                .text_lg()
-                .font_family("JetBrains Mono")
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.music_sources_text)
-                .child(value.to_string()),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(theme.music_sources_muted)
-                .child(label),
-        )
 }

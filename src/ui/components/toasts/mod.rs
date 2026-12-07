@@ -2,6 +2,7 @@ pub mod scanning_status;
 
 use crate::controller::Controller;
 use crate::controller::events::ScanResult;
+use crate::controller::state::MusicSourceRemovalPreview;
 use crate::ui::{
     animations::snappy_interaction_transition,
     components::{
@@ -13,9 +14,9 @@ use crate::ui::{
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, AppContext, Context, Entity, ImageSource, InteractiveElement, IntoElement, ObjectFit,
-    ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage, Window,
-    div, img, px,
+    App, AppContext, Context, Entity, Global, ImageSource, InteractiveElement, IntoElement,
+    ObjectFit, ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled,
+    StyledImage, Window, div, img, px,
 };
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -52,7 +53,20 @@ pub struct ToastManager {
     scan_organization_exiting: bool,
     organizer_scroll: ScrollHandle,
     playlist_scroll: ScrollHandle,
+    source_removal: Option<SourceRemovalDialog>,
 }
+
+#[derive(Clone)]
+struct SourceRemovalDialog {
+    preview: MusicSourceRemovalPreview,
+    error: Option<String>,
+    exiting: bool,
+}
+
+#[derive(Clone)]
+pub struct ToastManagerHandle(pub Entity<ToastManager>);
+
+impl Global for ToastManagerHandle {}
 
 impl Render for ToastManager {
     #[allow(clippy::too_many_lines)]
@@ -677,6 +691,12 @@ impl Render for ToastManager {
                     );
                 }
 
+                if let Some(removal) = self.source_removal.clone() {
+                    elements.push(
+                        render_source_removal_dialog(removal, cx.entity(), theme).into_any_element(),
+                    );
+                }
+
                 elements
             })
     }
@@ -729,6 +749,241 @@ fn organizer_count_badge(count: usize, theme: Theme) -> impl IntoElement {
         .font_family("JetBrains Mono")
         .text_color(theme.scan_organizer_metric_label)
         .child(count.to_string())
+}
+
+fn render_source_removal_dialog(
+    dialog: SourceRemovalDialog,
+    manager: Entity<ToastManager>,
+    theme: Theme,
+) -> impl IntoElement {
+    let source = dialog.preview.source.clone();
+    let preview = dialog.preview.clone();
+    let manager_for_backdrop = manager.clone();
+    let manager_for_exit = manager.clone();
+    let manager_for_cancel = manager.clone();
+    let manager_for_confirm = manager;
+    let exiting = dialog.exiting;
+    let source_label = source.display().to_string();
+    let source_for_exit = source.clone();
+    let source_for_confirm = source;
+
+    div()
+        .id("music_source_removal_overlay")
+        .absolute()
+        .size_full()
+        .top_0()
+        .left_0()
+        .p_4()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(theme.music_sources_backdrop)
+        .on_click(move |_, _, cx| {
+            manager_for_backdrop.update(cx, |manager, cx| manager.close_source_removal(cx));
+        })
+        .motion("music_source_removal_overlay")
+        .transition(snappy_interaction_transition())
+        .enter(|style| style.opacity(0.0))
+        .base(|style| style.opacity(1.0))
+        .exit_when(exiting, |style| style.opacity(0.0))
+        .on_exit_complete(move |_, _, cx| {
+            manager_for_exit.update(cx, |manager, cx| {
+                manager.complete_source_removal_exit(&source_for_exit, cx);
+            });
+        })
+        .child(
+            div()
+                .id("music_source_removal_dialog")
+                .w_full()
+                .min_w_0()
+                .max_w(px(520.0))
+                .flex()
+                .flex_col()
+                .gap_4()
+                .p_5()
+                .rounded_xl()
+                .border_1()
+                .border_color(theme.music_sources_dialog_border)
+                .bg(theme.music_sources_dialog)
+                .text_color(theme.music_sources_text)
+                .font_family("Space Grotesk")
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .motion("music_source_removal_dialog")
+                .transition(snappy_interaction_transition())
+                .enter(|style| style.opacity(0.0).mt(px(10.0)).blur(4.0))
+                .base(|style| style.opacity(1.0).mt(px(0.0)).blur(0.0))
+                .exit_when(exiting, |style| {
+                    style.opacity(0.0).mt(px(8.0)).blur(3.0)
+                })
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_lg()
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .child("Remove music source?"),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.music_sources_muted)
+                                .child(source_label),
+                        ),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .p_3()
+                        .rounded_lg()
+                        .bg(theme.music_sources_warning_surface)
+                        .text_sm()
+                        .text_color(theme.music_sources_warning_text)
+                        .child(
+                            div().w_full().min_w_0().child(
+                                "Removing this source also removes its exclusively owned music from the library. Tracks covered by other registered folders are kept.",
+                            ),
+                        ),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .gap_2()
+                        .child(removal_metric(
+                            preview.file_sources_to_remove,
+                            "File sources removed",
+                            theme,
+                        ))
+                        .child(removal_metric(
+                            preview.tracks_to_delete,
+                            "Tracks deleted",
+                            theme,
+                        ))
+                        .child(removal_metric(
+                            preview.tracks_to_preserve,
+                            "Tracks retained",
+                            theme,
+                        )),
+                )
+                .when_some(dialog.error, |this, error| {
+                    this.child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .px_3()
+                            .py_2()
+                            .rounded_lg()
+                            .bg(theme.music_sources_warning_surface)
+                            .text_sm()
+                            .text_color(theme.music_sources_warning_text)
+                            .child(error),
+                    )
+                })
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_end()
+                        .gap_2()
+                        .pt_1()
+                        .child(
+                            div()
+                                .id("music_source_remove_cancel")
+                                .px_4()
+                                .py_2()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(theme.music_sources_border)
+                                .bg(theme.music_sources_control)
+                                .text_sm()
+                                .cursor_pointer()
+                                .hover(|this| this.bg(theme.music_sources_control_hover))
+                                .on_click(move |_, _, cx| {
+                                    manager_for_cancel.update(cx, |manager, cx| {
+                                        manager.close_source_removal(cx);
+                                    });
+                                })
+                                .child("Cancel"),
+                        )
+                        .child(
+                            div()
+                                .id("music_source_remove_confirm")
+                                .px_4()
+                                .py_2()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(theme.music_sources_unavailable)
+                                .bg(theme.music_sources_warning_surface)
+                                .text_color(theme.music_sources_warning_text)
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .cursor_pointer()
+                                .hover(|this| {
+                                    this.bg(theme.music_sources_unavailable)
+                                        .text_color(theme.music_sources_dialog)
+                                })
+                                .on_click(move |_, _, cx| {
+                                    let controller = cx.global::<Controller>().clone();
+                                    match controller.remove_music_source(&preview, cx) {
+                                        Ok(_) => {
+                                            manager_for_confirm.update(cx, |manager, cx| {
+                                                manager.close_source_removal(cx);
+                                            });
+                                        }
+                                        Err(error) => {
+                                            let refreshed = controller
+                                                .preview_music_source_removal(&source_for_confirm, cx);
+                                            manager_for_confirm.update(cx, |manager, cx| {
+                                                if let Some(dialog) = &mut manager.source_removal {
+                                                    dialog.error = Some(format!(
+                                                        "Could not remove {}: {error}. Review the updated preview before retrying.",
+                                                        source_for_confirm.display()
+                                                    ));
+                                                    if let Ok(preview) = refreshed {
+                                                        dialog.preview = preview;
+                                                    }
+                                                }
+                                                cx.notify();
+                                            });
+                                        }
+                                    }
+                                })
+                                .child("Remove source"),
+                        ),
+                ),
+        )
+}
+
+fn removal_metric(value: usize, label: &'static str, theme: Theme) -> impl IntoElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .p_3()
+        .rounded_lg()
+        .bg(theme.music_sources_metric_surface)
+        .child(
+            div()
+                .text_lg()
+                .font_family("JetBrains Mono")
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme.music_sources_text)
+                .child(value.to_string()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.music_sources_muted)
+                .child(label),
+        )
 }
 
 impl ToastManager {
@@ -789,6 +1044,7 @@ impl ToastManager {
             scan_organization_exiting: false,
             organizer_scroll: ScrollHandle::new(),
             playlist_scroll: ScrollHandle::new(),
+            source_removal: None,
         }
     }
 
@@ -843,6 +1099,37 @@ impl ToastManager {
     pub fn present_scan_result(&mut self, result: ScanResult, cx: &mut Context<Self>) {
         self.scan_organization.push_back(result);
         cx.notify();
+    }
+
+    pub fn present_source_removal(
+        &mut self,
+        preview: MusicSourceRemovalPreview,
+        cx: &mut Context<Self>,
+    ) {
+        self.source_removal = Some(SourceRemovalDialog {
+            preview,
+            error: None,
+            exiting: false,
+        });
+        cx.notify();
+    }
+
+    fn close_source_removal(&mut self, cx: &mut Context<Self>) {
+        if let Some(dialog) = &mut self.source_removal {
+            dialog.exiting = true;
+            cx.notify();
+        }
+    }
+
+    fn complete_source_removal_exit(&mut self, source: &std::path::Path, cx: &mut Context<Self>) {
+        if self
+            .source_removal
+            .as_ref()
+            .is_some_and(|dialog| dialog.exiting && dialog.preview.source == source)
+        {
+            self.source_removal = None;
+            cx.notify();
+        }
     }
 
     fn finish_scan_organization(&mut self, cx: &mut Context<Self>) -> bool {
