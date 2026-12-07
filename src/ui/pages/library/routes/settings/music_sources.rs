@@ -2,9 +2,12 @@ use gpui::{
     AnyElement, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
 };
+use wgpui_motion::prelude::MotionExt;
 
 use crate::controller::{Controller, MusicSourceScanState};
-use crate::ui::{components::toasts::ToastManagerHandle, theme::Theme};
+use crate::ui::{
+    animations::snappy_interaction_transition, components::toasts::ToastManagerHandle, theme::Theme,
+};
 
 use super::SettingsSection;
 
@@ -31,6 +34,8 @@ pub(super) fn render(
     });
     let entity_for_add = entity.clone();
     let entity_for_rescan_all = entity.clone();
+    let add_hover_bg = theme.music_sources_primary_hover;
+    let add_hover_text = theme.music_sources_primary_hover_text;
 
     let mut content = div()
         .id("music_sources_settings")
@@ -40,146 +45,130 @@ pub(super) fn render(
         .gap_4()
         .font_family("Space Grotesk")
         .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_base()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.music_sources_text)
-                                .child(format!("{} registered folders", sources.len())),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.music_sources_muted)
-                                .child("Rescans update the library without changing playlists."),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("music_sources_add")
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py_2()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(theme.music_sources_border)
-                        .bg(theme.music_sources_primary)
-                        .text_color(theme.music_sources_primary_text)
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .cursor_pointer()
-                        .hover(|this| {
-                            this.bg(theme.music_sources_primary_hover)
-                                .text_color(theme.music_sources_primary_hover_text)
-                        })
-                        .on_click({
-                            let entity = entity_for_add.clone();
-                            move |_, _, cx| {
-                                let entity = entity.clone();
-                                let controller = cx.global::<Controller>().clone();
-                                cx.spawn(async move |cx| {
-                                    if let Some(folder) =
-                                        rfd::AsyncFileDialog::new().pick_folder().await
-                                    {
-                                        let path = folder.path().to_path_buf();
-                                        let (result, sources, scan_states) = cx.update(|cx| {
-                                            let result =
-                                                controller.register_music_source(&path, cx);
-                                            let sources = controller.registered_music_sources(cx);
-                                            let scan_states = sources
-                                                .iter()
-                                                .map(|source| {
-                                                    (
-                                                        source.clone(),
-                                                        controller
-                                                            .music_source_scan_state(source, cx),
-                                                    )
-                                                })
-                                                .collect::<std::collections::HashMap<_, _>>();
-                                            (result, sources, scan_states)
-                                        });
-                                        let _ = entity.update(cx, |settings, cx| {
-                                            settings.source_error = result.err().map(|error| {
-                                                format!(
-                                                    "Could not register {}: {error}",
-                                                    path.display()
-                                                )
+            div().flex().items_center().justify_between().gap_2().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("music_sources_add")
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_3()
+                            .py_2()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(theme.music_sources_border)
+                            .bg(theme.music_sources_primary)
+                            .text_color(theme.music_sources_primary_text)
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .cursor_pointer()
+                            .on_click({
+                                let entity = entity_for_add.clone();
+                                move |_, _, cx| {
+                                    let entity = entity.clone();
+                                    let controller = cx.global::<Controller>().clone();
+                                    cx.spawn(async move |cx| {
+                                        if let Some(folder) =
+                                            rfd::AsyncFileDialog::new().pick_folder().await
+                                        {
+                                            let path = folder.path().to_path_buf();
+                                            let (result, sources, scan_states) = cx.update(|cx| {
+                                                let result =
+                                                    controller.register_music_source(&path, cx);
+                                                let sources =
+                                                    controller.registered_music_sources(cx);
+                                                let scan_states = sources
+                                                    .iter()
+                                                    .map(|source| {
+                                                        (
+                                                            source.clone(),
+                                                            controller.music_source_scan_state(
+                                                                source, cx,
+                                                            ),
+                                                        )
+                                                    })
+                                                    .collect::<std::collections::HashMap<_, _>>();
+                                                (result, sources, scan_states)
                                             });
-                                            settings.music_sources = sources;
-                                            settings.music_source_scan_states = scan_states;
-                                            cx.notify();
-                                        });
-                                    }
-                                })
-                                .detach();
-                            }
-                        })
-                        .child(
-                            crate::ui::components::icons::icon(
-                                crate::ui::components::icons::Icons::FolderPlus,
+                                            let _ = entity.update(cx, |settings, cx| {
+                                                settings.source_error = result.err().map(|error| {
+                                                    format!(
+                                                        "Could not register {}: {error}",
+                                                        path.display()
+                                                    )
+                                                });
+                                                settings.music_sources = sources;
+                                                settings.music_source_scan_states = scan_states;
+                                                cx.notify();
+                                            });
+                                        }
+                                    })
+                                    .detach();
+                                }
+                            })
+                            .child(
+                                crate::ui::components::icons::icon(
+                                    crate::ui::components::icons::Icons::FolderPlus,
+                                )
+                                .size_4(),
                             )
-                            .size_4(),
-                        )
-                        .child("Add folder"),
-                )
-                .child(
-                    div()
-                        .id("music_sources_rescan_all")
-                        .px_3()
-                        .py_2()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(theme.music_sources_border)
-                        .bg(theme.music_sources_control)
-                        .text_color(theme.music_sources_text)
-                        .text_sm()
-                        .when(!rescan_all_disabled, |this| {
-                            this.cursor_pointer()
-                                .hover(|this| this.bg(theme.music_sources_control_hover))
-                        })
-                        .when(rescan_all_disabled, |this| this.opacity(0.5))
-                        .on_click(move |_, _, cx| {
-                            if rescan_all_disabled {
-                                return;
-                            }
-                            let result = cx
-                                .global::<Controller>()
-                                .clone()
-                                .rescan_all_music_sources(cx);
-                            let sources = entity_for_rescan_all.read(cx).music_sources.clone();
-                            let scan_states = sources
-                                .iter()
-                                .map(|source| {
-                                    (
-                                        source.clone(),
-                                        cx.global::<Controller>()
-                                            .music_source_scan_state(source, cx),
-                                    )
-                                })
-                                .collect();
-                            entity_for_rescan_all.update(cx, |settings, cx| {
-                                settings.source_error = result.err().map(|error| {
-                                    format!("Could not rescan registered folders: {error}")
+                            .child("Add folder")
+                            .motion("music_sources_add")
+                            .transition(snappy_interaction_transition())
+                            .while_hovered(move |this| {
+                                this.bg(add_hover_bg).text_color(add_hover_text)
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id("music_sources_rescan_all")
+                            .px_3()
+                            .py_2()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(theme.music_sources_border)
+                            .bg(theme.music_sources_control)
+                            .text_color(theme.music_sources_text)
+                            .text_sm()
+                            .when(!rescan_all_disabled, |this| {
+                                this.cursor_pointer()
+                                    .hover(|this| this.bg(theme.music_sources_control_hover))
+                            })
+                            .when(rescan_all_disabled, |this| this.opacity(0.5))
+                            .on_click(move |_, _, cx| {
+                                if rescan_all_disabled {
+                                    return;
+                                }
+                                let result = cx
+                                    .global::<Controller>()
+                                    .clone()
+                                    .rescan_all_music_sources(cx);
+                                let sources = entity_for_rescan_all.read(cx).music_sources.clone();
+                                let scan_states = sources
+                                    .iter()
+                                    .map(|source| {
+                                        (
+                                            source.clone(),
+                                            cx.global::<Controller>()
+                                                .music_source_scan_state(source, cx),
+                                        )
+                                    })
+                                    .collect();
+                                entity_for_rescan_all.update(cx, |settings, cx| {
+                                    settings.source_error = result.err().map(|error| {
+                                        format!("Could not rescan registered folders: {error}")
+                                    });
+                                    settings.music_source_scan_states = scan_states;
+                                    cx.notify();
                                 });
-                                settings.music_source_scan_states = scan_states;
-                                cx.notify();
-                            });
-                        })
-                        .child("Rescan all"),
-                ),
+                            })
+                            .child("Rescan all"),
+                    ),
+            ),
         );
 
     if let Some(error) = &settings.source_error {

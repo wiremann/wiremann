@@ -138,7 +138,7 @@ impl ThemeDefinition {
             ("music_sources_border", "#FFFFFF14"),
             ("music_sources_control", "#FFFFFF0A"),
             ("music_sources_control_hover", "#FFFFFF14"),
-            ("music_sources_primary", "#FAFAFA"),
+            ("music_sources_primary", "#FFFFFF00"),
             ("music_sources_primary_hover", "#FFFFFF"),
             ("music_sources_primary_text", "#09090B"),
             ("music_sources_primary_hover_text", "#09090B"),
