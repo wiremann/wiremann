@@ -1,7 +1,13 @@
+mod opus;
+
 use crossbeam_channel::{Receiver, Sender};
 use std::time::Duration;
-use std::{fs::File, path::PathBuf};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 
+use self::opus::OpusSource;
 use crate::controller::state::PlaybackStatus;
 use crate::controller::state::TrackId;
 use crate::{
@@ -12,6 +18,7 @@ use rodio::{
     DeviceSinkBuilder, MixerDeviceSink, Player, cpal,
     cpal::traits::{DeviceTrait, HostTrait},
     decoder::DecoderBuilder,
+    source::Source,
 };
 use std::str::FromStr;
 
@@ -123,13 +130,7 @@ impl Audio {
 
         self.player = Player::connect_new(self.stream_handle.mixer());
 
-        let file = File::open(path.clone())?;
-        let len = file.metadata()?.len();
-        let source = DecoderBuilder::new()
-            .with_data(file)
-            .with_byte_len(len)
-            .with_seekable(true)
-            .build()?;
+        let source = Self::build_audio_source(&path)?;
 
         if !autoplay {
             self.player.pause();
@@ -250,15 +251,11 @@ impl Audio {
     }
 
     fn append_track(player: &Player, path: &PathBuf, position: Duration) -> Result<(), AudioError> {
-        let file = File::open(path)?;
-        let len = file.metadata()?.len();
-        let source = DecoderBuilder::new()
-            .with_data(file)
-            .with_byte_len(len)
-            .with_seekable(true)
-            .build()?;
+        let source = Self::build_audio_source(path)?;
         player.append(source);
-        player.try_seek(position)?;
+        if !position.is_zero() {
+            player.try_seek(position)?;
+        }
         Ok(())
     }
 
@@ -274,6 +271,66 @@ impl Audio {
                     .map_err(|error| error.to_string())
             }
             None => DeviceSinkBuilder::open_default_sink().map_err(|error| error.to_string()),
+        }
+    }
+
+    fn build_audio_source(
+        path: &Path,
+    ) -> Result<Box<dyn Source<Item = rodio::Sample> + Send>, AudioError> {
+        let extension = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or_default();
+        if extension.eq_ignore_ascii_case("opus") {
+            return OpusSource::open(path)
+                .map(|source| Box::new(source) as Box<dyn Source<Item = rodio::Sample> + Send>)
+                .map_err(AudioError::LoadFile);
+        }
+
+        let file = File::open(path)?;
+        let len = file.metadata()?.len();
+        match DecoderBuilder::new()
+            .with_data(file)
+            .with_byte_len(len)
+            .with_seekable(true)
+            .build()
+        {
+            Ok(source) => Ok(Box::new(source)),
+            Err(decoder_error)
+                if ["ogg", "oga"]
+                    .iter()
+                    .any(|candidate| candidate.eq_ignore_ascii_case(extension)) =>
+            {
+                match OpusSource::open(path) {
+                    Ok(source) => Ok(Box::new(source)),
+                    Err(_) => Err(AudioError::RodioDecoderError(decoder_error)),
+                }
+            }
+            Err(error) => Err(AudioError::RodioDecoderError(error)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Audio;
+    use std::{fs, path::PathBuf};
+    use uuid::Uuid;
+
+    #[test]
+    fn audio_source_dispatch_plays_opus_and_ogg_opus_files() {
+        for extension in ["opus", "ogg", "oga"] {
+            let path =
+                std::env::temp_dir().join(format!("wiremann-{}.{}", Uuid::new_v4(), extension));
+            fs::write(&path, include_bytes!("fixtures/opus-tone.opus")).unwrap();
+
+            let mut source = Audio::build_audio_source(&PathBuf::from(&path)).unwrap();
+            assert!(
+                source.next().is_some(),
+                "no samples decoded for {extension}"
+            );
+
+            fs::remove_file(path).unwrap();
         }
     }
 }
