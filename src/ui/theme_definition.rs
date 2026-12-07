@@ -254,9 +254,10 @@ mod tests {
     }
 
     #[test]
-    fn older_themes_get_scan_organizer_colors_from_existing_theme_colors() {
+    fn older_themes_get_popup_and_toast_colors_from_existing_theme_colors() {
         let mut definition = ThemeDefinition::parse(BUILTIN_THEME).unwrap();
         for field in [
+            "toast_dismiss_hover",
             "scan_organizer_backdrop",
             "scan_organizer_surface",
             "scan_organizer_border",
@@ -293,6 +294,7 @@ mod tests {
 
         let theme = definition.resolve().unwrap().theme;
         assert_eq!(theme.scan_organizer_surface, theme.toast_bg);
+        assert_ne!(theme.toast_dismiss_hover, gpui::rgba(0x00000000));
         assert_eq!(theme.scan_organizer_border, theme.settings_border);
         assert_eq!(theme.scan_organizer_backdrop.a, 0x33_u8 as f32 / 255.0);
         assert_eq!(theme.scan_organizer_heading, gpui::rgb(0xFAFAFA));

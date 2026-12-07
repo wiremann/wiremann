@@ -39,10 +39,24 @@ pub enum ToastKind {
     ScanProgress(Entity<ScanningStatusToast>),
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ToastPhase {
     Idle,
     Exiting,
+}
+
+fn expire_toasts(toasts: &mut [Toast], now: Instant) -> bool {
+    let mut changed = false;
+    for toast in toasts {
+        if let Some(duration) = toast.duration
+            && now.duration_since(toast.created_at) >= duration
+            && toast.phase != ToastPhase::Exiting
+        {
+            toast.phase = ToastPhase::Exiting;
+            changed = true;
+        }
+    }
+    changed
 }
 
 #[derive(Clone)]
@@ -68,6 +82,46 @@ struct SourceRemovalDialog {
 pub struct ToastManagerHandle(pub Entity<ToastManager>);
 
 impl Global for ToastManagerHandle {}
+
+#[cfg(test)]
+mod tests {
+    use super::{Toast, ToastKind, ToastPhase, expire_toasts};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn expiry_only_marks_elapsed_timed_toasts_for_exit() {
+        let now = Instant::now();
+        let mut toasts = vec![
+            Toast {
+                id: 1,
+                kind: ToastKind::Info("expired".to_string()),
+                created_at: now - Duration::from_secs(5),
+                duration: Some(Duration::from_secs(4)),
+                phase: ToastPhase::Idle,
+            },
+            Toast {
+                id: 2,
+                kind: ToastKind::Success("fresh".to_string()),
+                created_at: now,
+                duration: Some(Duration::from_secs(4)),
+                phase: ToastPhase::Idle,
+            },
+            Toast {
+                id: 3,
+                kind: ToastKind::Error("persistent".to_string()),
+                created_at: now - Duration::from_secs(30),
+                duration: None,
+                phase: ToastPhase::Idle,
+            },
+        ];
+
+        assert!(expire_toasts(&mut toasts, now));
+        assert_eq!(toasts[0].phase, ToastPhase::Exiting);
+        assert_eq!(toasts[1].phase, ToastPhase::Idle);
+        assert_eq!(toasts[2].phase, ToastPhase::Idle);
+        assert!(!expire_toasts(&mut toasts, now));
+    }
+}
 
 impl Render for ToastManager {
     #[allow(clippy::too_many_lines)]
@@ -157,7 +211,7 @@ impl Render for ToastManager {
                                         .rounded_md()
                                         .text_color(theme.toast_text)
                                         .cursor_pointer()
-                                        .hover(|this| this.bg(theme.toast_dismiss_hover))
+                                        .child(icon(Icons::WinClose).size_3())
                                         .on_click({
                                             let toasts = self.toasts.clone();
                                             move |_, _, cx| {
@@ -171,7 +225,11 @@ impl Render for ToastManager {
                                                 });
                                             }
                                         })
-                                        .child(icon(Icons::WinClose).size_3()),
+                                        .motion(("toast_dismiss", id))
+                                        .transition(snappy_interaction_transition())
+                                        .while_hovered(move |this| {
+                                            this.bg(theme.toast_dismiss_hover)
+                                        }),
                                 )
                         }
                     };
@@ -910,13 +968,17 @@ fn render_source_removal_dialog(
                                 .bg(theme.music_sources_control)
                                 .text_sm()
                                 .cursor_pointer()
-                                .hover(|this| this.bg(theme.music_sources_control_hover))
+                                .child("Cancel")
                                 .on_click(move |_, _, cx| {
                                     manager_for_cancel.update(cx, |manager, cx| {
                                         manager.close_source_removal(cx);
                                     });
                                 })
-                                .child("Cancel"),
+                                .motion("source_removal_cancel")
+                                .transition(snappy_interaction_transition())
+                                .while_hovered(move |this| {
+                                    this.bg(theme.music_sources_control_hover)
+                                }),
                         )
                         .child(
                             div()
@@ -931,10 +993,7 @@ fn render_source_removal_dialog(
                                 .text_sm()
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .cursor_pointer()
-                                .hover(|this| {
-                                    this.bg(theme.music_sources_unavailable)
-                                        .text_color(theme.music_sources_dialog)
-                                })
+                                .child("Remove source")
                                 .on_click(move |_, _, cx| {
                                     let controller = cx.global::<Controller>().clone();
                                     match controller.remove_music_source(&preview, cx) {
@@ -961,7 +1020,12 @@ fn render_source_removal_dialog(
                                         }
                                     }
                                 })
-                                .child("Remove source"),
+                                .motion("source_removal_confirm")
+                                .transition(snappy_interaction_transition())
+                                .while_hovered(move |this| {
+                                    this.bg(theme.music_sources_unavailable)
+                                        .text_color(theme.music_sources_dialog)
+                                }),
                         ),
                 ),
         )
@@ -1052,17 +1116,7 @@ impl ToastManager {
 
                     let has_active_timed_toasts = toasts.update(cx, |toasts, cx| {
                         let now = Instant::now();
-                        let mut changed = false;
-                        for toast in toasts.iter_mut() {
-                            if let Some(duration) = toast.duration
-                                && now.duration_since(toast.created_at) >= duration
-                                && toast.phase != ToastPhase::Exiting
-                            {
-                                toast.phase = ToastPhase::Exiting;
-                                changed = true;
-                            }
-                        }
-                        if changed {
+                        if expire_toasts(toasts, now) {
                             cx.notify();
                         }
                         toasts.iter().any(|toast| {
