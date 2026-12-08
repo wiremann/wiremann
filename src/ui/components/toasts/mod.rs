@@ -500,8 +500,6 @@ impl Render for ToastManager {
                                                 .min_w_0()
                                                 .flex_1()
                                                 .flex()
-                                                .justify_end()
-                                                .text_right()
                                                 .text_xs()
                                                 .text_color(theme.scan_organizer_muted)
                                                 .truncate()
