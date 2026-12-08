@@ -60,7 +60,7 @@ pub(super) fn render(
                             .py_2()
                             .rounded_lg()
                             .border_1()
-                            .border_color(theme.music_sources_border)
+                            .border_color(theme.music_sources_primary_text)
                             .bg(theme.music_sources_primary)
                             .text_color(theme.music_sources_primary_text)
                             .text_sm()
@@ -120,7 +120,7 @@ pub(super) fn render(
                             .motion("music_sources_add")
                             .transition(snappy_interaction_transition())
                             .while_hovered(move |this| {
-                                this.bg(add_hover_bg).text_color(add_hover_text)
+                                this.bg(add_hover_bg).text_color(add_hover_text).text_sm()
                             }),
                     )
                     .child(
