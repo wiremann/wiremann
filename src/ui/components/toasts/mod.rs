@@ -444,7 +444,7 @@ impl Render for ToastManager {
                                         .child(
                                             div()
                                                 .text_sm()
-                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .font_weight(gpui::FontWeight::MEDIUM)
                                                 .text_color(theme.scan_organizer_heading)
                                                 .child("Files not added or scanned"),
                                         )
@@ -532,7 +532,7 @@ impl Render for ToastManager {
                                         .child(
                                             div()
                                                 .text_sm()
-                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .font_weight(gpui::FontWeight::MEDIUM)
                                                 .text_color(theme.scan_organizer_heading)
                                                 .child("Add to a playlist"),
                                         )
@@ -839,7 +839,7 @@ fn scan_count_card(
         .child(
             div()
                 .text_xl()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .font_weight(gpui::FontWeight::MEDIUM)
                 .font_family("JetBrains Mono")
                 .text_color(value_color)
                 .child(count.to_string()),
@@ -1039,9 +1039,16 @@ fn render_source_removal_dialog(
                                 .bg(theme.music_sources_warning_surface)
                                 .text_color(theme.music_sources_warning_text)
                                 .text_sm()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .font_family("Space Grotesk")
+                                .font_weight(gpui::FontWeight::MEDIUM)
                                 .cursor_pointer()
-                                .child("Remove source")
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_family("Space Grotesk")
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .child("Remove source"),
+                                )
                                 .on_click(move |_, _, cx| {
                                     let controller = cx.global::<Controller>().clone();
                                     match controller.remove_music_source(&preview, cx) {
@@ -1073,6 +1080,9 @@ fn render_source_removal_dialog(
                                 .while_hovered(move |this| {
                                     this.bg(theme.music_sources_unavailable)
                                         .text_color(theme.music_sources_dialog)
+                                        .text_sm()
+                                        .font_family("Space Grotesk")
+                                        .font_weight(gpui::FontWeight::MEDIUM)
                                 }),
                         ),
                 ),
