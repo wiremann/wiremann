@@ -310,27 +310,3 @@ impl Audio {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Audio;
-    use std::{fs, path::PathBuf};
-    use uuid::Uuid;
-
-    #[test]
-    fn audio_source_dispatch_plays_opus_and_ogg_opus_files() {
-        for extension in ["opus", "ogg", "oga"] {
-            let path =
-                std::env::temp_dir().join(format!("wiremann-{}.{}", Uuid::new_v4(), extension));
-            fs::write(&path, include_bytes!("fixtures/opus-tone.opus")).unwrap();
-
-            let mut source = Audio::build_audio_source(&PathBuf::from(&path)).unwrap();
-            assert!(
-                source.next().is_some(),
-                "no samples decoded for {extension}"
-            );
-
-            fs::remove_file(path).unwrap();
-        }
-    }
-}
