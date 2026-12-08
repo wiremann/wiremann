@@ -335,13 +335,14 @@ impl Controller {
         });
 
         let status = cx.global::<ScanningStatus>().0.clone();
-        status.update(cx, |status, _| {
+        status.update(cx, |status, cx| {
             status.is_scanning = false;
             status.is_discovering = false;
             status.is_processing = false;
             status.discovered = 0;
             status.total = 0;
             status.processed = 0;
+            cx.notify();
         });
 
         let library = cx.global::<Controller>().state.read(cx).library.clone();
