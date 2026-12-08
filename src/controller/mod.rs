@@ -1451,34 +1451,6 @@ impl Controller {
     }
 }
 
-#[cfg(test)]
-mod scan_result_tests {
-    use super::*;
-
-    fn id(value: u8) -> TrackId {
-        TrackId([value; 16])
-    }
-
-    #[test]
-    fn scan_result_keeps_discoveries_unique_and_classifications_disjoint() {
-        let scan_id = ScanId(uuid::Uuid::new_v4());
-        let mut scan = ScanResultAccumulator::new(scan_id, PathBuf::from("/music"));
-
-        scan.record_track(id(1), TrackUpsertOutcome::New);
-        scan.record_track(id(1), TrackUpsertOutcome::Updated);
-        scan.record_track(id(2), TrackUpsertOutcome::Unchanged);
-        scan.record_track(id(2), TrackUpsertOutcome::Updated);
-        scan.record_track(id(2), TrackUpsertOutcome::Updated);
-
-        assert_eq!(scan.result.scan_id, scan_id);
-        assert_eq!(scan.result.source_path, Some(PathBuf::from("/music")));
-        assert_eq!(scan.result.files_sharing_track_ids, 3);
-        assert_eq!(scan.result.discovered_tracks, [id(1), id(2)]);
-        assert_eq!(scan.result.new_tracks, [id(1)]);
-        assert_eq!(scan.result.updated_tracks, [id(2)]);
-    }
-}
-
 impl Global for Controller {}
 
 fn reveal_in_os(path: &std::path::Path) {

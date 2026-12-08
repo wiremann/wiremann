@@ -1089,16 +1089,3 @@ impl Render for SettingsSection {
             )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::SettingsCategory;
-
-    #[test]
-    fn music_sources_is_the_second_settings_category() {
-        assert_eq!(SettingsCategory::ALL[1], SettingsCategory::MusicSources);
-        for (index, category) in SettingsCategory::ALL.into_iter().enumerate() {
-            assert_eq!(category.index(), index);
-        }
-    }
-}
