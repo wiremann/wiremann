@@ -8,6 +8,7 @@ use crate::ui::{
     components::{
         icons::{Icons, icon},
         image_cache::ImageCache,
+        scrollbar::{RightPad, floating_scrollbar},
         toasts::scanning_status::ScanningStatusToast,
     },
     theme::Theme,
@@ -359,7 +360,7 @@ impl Render for ToastManager {
                         .id("scan_organization_dialog")
                         .w(relative(0.82))
                         .max_w(px(720.0))
-                        .max_h(px(640.0))
+                        .max_h(relative(0.9))
                         .flex()
                         .flex_col()
                         .gap_3()
@@ -382,6 +383,7 @@ impl Render for ToastManager {
                             div()
                                 .flex()
                                 .flex_col()
+                                .flex_shrink_0()
                                 .gap_1()
                                 .child(
                                     div()
@@ -395,6 +397,7 @@ impl Render for ToastManager {
                             div()
                                 .w_full()
                                 .flex()
+                                .flex_shrink_0()
                                 .gap_2()
                                 .child(scan_count_card(
                                     discovered_count,
@@ -420,6 +423,7 @@ impl Render for ToastManager {
                         )
                         .child(
                             div()
+                                .flex_shrink_0()
                                 .text_xs()
                                 .text_color(theme.scan_organizer_muted)
                                 .child(format!(
@@ -436,6 +440,9 @@ impl Render for ToastManager {
                                 .border_1()
                                 .border_color(theme.scan_organizer_error_border)
                                 .bg(theme.scan_organizer_error_surface)
+                                .when(error_count > 0, |this| {
+                                    this.flex_1().min_h_0()
+                                })
                                 .child(
                                     div()
                                         .flex()
@@ -461,57 +468,80 @@ impl Render for ToastManager {
                                 .into_any_element()
                         } else {
                             div()
-                                .id("scan_organization_errors")
-                                .max_h(px(112.0))
-                                .w_full()
-                                .overflow_y_scroll()
-                                .track_scroll(&self.organizer_scroll)
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .children(result.errors.iter().enumerate().map(|(index, error)| {
-                                    let file_name = error
-                                        .path
-                                        .as_deref()
-                                        .and_then(|path| path.file_name())
-                                        .map_or_else(
-                                            || "Scan".to_string(),
-                                            |name| name.to_string_lossy().into_owned(),
-                                        );
-                                    div()
-                                        .id(format!("scan_error_{index}"))
-                                        .w_full()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap_4()
-                                        .py_1()
+                                        .relative()
+                                        .flex_1()
+                                        .min_h_0()
                                         .child(
                                             div()
-                                                .min_w_0()
-                                                .flex_1()
-                                                .text_sm()
-                                                .text_color(theme.scan_organizer_text)
-                                                .truncate()
-                                                .child(file_name),
-                                        )
-                                        .child(
-                                            div()
-                                                .min_w_0()
-                                                .flex_1()
+                                                .id("scan_organization_errors")
+                                                .w_full()
+                                                .h_full()
+                                                .min_h_0()
+                                                .overflow_y_scroll()
+                                                .track_scroll(&self.organizer_scroll)
                                                 .flex()
-                                                .text_xs()
-                                                .text_color(theme.scan_organizer_muted)
-                                                .truncate()
-                                                .child(error.message.clone()),
+                                                .flex_col()
+                                                .gap_1()
+                                                .children(result.errors.iter().enumerate().map(
+                                                    |(index, error)| {
+                                                        let file_name = error
+                                                            .path
+                                                            .as_deref()
+                                                            .and_then(|path| path.file_name())
+                                                            .map_or_else(
+                                                                || "Scan".to_string(),
+                                                                |name| {
+                                                                    name.to_string_lossy().into_owned()
+                                                                },
+                                                            );
+                                                        div()
+                                                            .id(format!("scan_error_{index}"))
+                                                            .w_full()
+                                                            .flex()
+                                                            .items_center()
+                                                            .justify_between()
+                                                            .gap_4()
+                                                            .py_1()
+                                                            .child(
+                                                                div()
+                                                                    .min_w_0()
+                                                                    .flex_1()
+                                                                    .text_sm()
+                                                                    .text_color(theme.scan_organizer_text)
+                                                                    .truncate()
+                                                                    .child(file_name),
+                                                            )
+                                                            .child(
+                                                                div()
+                                                                    .min_w_0()
+                                                                    .flex_1()
+                                                                    .flex()
+                                                                    .text_xs()
+                                                                    .text_color(theme.scan_organizer_muted)
+                                                                    .truncate()
+                                                                    .child(error.message.clone()),
+                                                            )
+                                                            .motion(format!(
+                                                                "scan_error_{}_{}",
+                                                                scan_id.0, index
+                                                            ))
+                                                            .transition(snappy_interaction_transition())
+                                                            .enter(|style| {
+                                                                style.opacity(0.0).mt(px(4.0))
+                                                            })
+                                                            .base(|style| {
+                                                                style.opacity(1.0).mt(px(0.0))
+                                                            })
+                                                            .into_any_element()
+                                                    },
+                                                )),
                                         )
-                                        .motion(format!("scan_error_{}_{}", scan_id.0, index))
-                                        .transition(snappy_interaction_transition())
-                                        .enter(|style| style.opacity(0.0).mt(px(4.0)))
-                                        .base(|style| style.opacity(1.0).mt(px(0.0)))
+                                        .child(floating_scrollbar(
+                                            format!("scan_organization_errors_scrollbar_{}", scan_id.0),
+                                            self.organizer_scroll.clone(),
+                                            RightPad::Pad,
+                                        ))
                                         .into_any_element()
-                                }))
-                                .into_any_element()
                                 }),
                         );
 
@@ -520,6 +550,7 @@ impl Render for ToastManager {
                             div()
                                 .flex()
                                 .flex_col()
+                                .flex_shrink_0()
                                 .gap_2()
                                 .w_full()
                                 .child(
@@ -544,6 +575,7 @@ impl Render for ToastManager {
                                 .child(if playlists.is_empty() {
                                     div()
                                         .h(px(52.0))
+                                        .flex_shrink_0()
                                         .flex()
                                         .items_center()
                                         .px_3()
@@ -696,6 +728,7 @@ impl Render for ToastManager {
                     let mut actions = div()
                         .w_full()
                         .flex()
+                        .flex_shrink_0()
                         .justify_between()
                         .gap_3()
                         .pt_1()
