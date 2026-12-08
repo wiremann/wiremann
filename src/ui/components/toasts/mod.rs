@@ -16,7 +16,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Context, Entity, Global, ImageSource, InteractiveElement, IntoElement,
     ObjectFit, ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled,
-    StyledImage, Window, div, img, px,
+    StyledImage, Window, div, img, px, relative,
 };
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -357,8 +357,8 @@ impl Render for ToastManager {
 
                     let mut dialog = div()
                         .id("scan_organization_dialog")
-                        .w_full()
-                        .max_w(px(560.0))
+                        .w(relative(0.82))
+                        .max_w(px(720.0))
                         .max_h(px(640.0))
                         .flex()
                         .flex_col()
