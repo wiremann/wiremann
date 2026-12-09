@@ -9,6 +9,7 @@ use crate::{
     controller::{Controller, state::PlaylistId},
     ui::{
         components::{
+            icons::{Icons, icon},
             image_cache::{ImageCache, image_with_loader},
             scrollbar::{RightPad, floating_scrollbar},
             virtual_grid::{VirtualGridScrollController, vgrid},
@@ -249,13 +250,16 @@ impl Render for PlaylistsSection {
                                             // )
                                             .child(
                                                 div()
-                                                    .ml_2()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_2()
                                                     .text_sm()
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .text_color(
                                                         theme
                                                             .library_playlists_section_create_button_text,
                                                     )
+                                                    .child(icon(Icons::FolderPlus).size_4())
                                                     .child("Create Playlist"),
                                             ),
                                     ),

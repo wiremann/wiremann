@@ -3,6 +3,7 @@ use crate::controller::Controller;
 use crate::controller::state::PlaybackStatus;
 use crate::settings::SettingsStore;
 use crate::ui::components::icons::{Icons, icon};
+use crate::ui::popout::PopOutHandle;
 use crate::ui::popout::{PopOutState, toggle_pop_out};
 use crate::ui::theme::Theme;
 use gpui::prelude::FluentBuilder;
@@ -50,7 +51,8 @@ impl Render for Titlebar {
                     .flex_1()
                     .flex()
                     .items_center()
-                    .justify_start(),
+                    .justify_start()
+                    ,
             )
             .when(!popout_enabled, |this| {
                 this.child(
@@ -202,6 +204,32 @@ impl Render for Titlebar {
                     }),
             )
     }
+}
+
+pub(crate) fn pick_and_scan_music_folder(cx: &mut App) {
+    let controller = cx.global::<Controller>().clone();
+    let root = cx.global::<PopOutHandle>().0.clone();
+    cx.spawn(async move |cx| {
+        if let Some(folder) = rfd::AsyncFileDialog::new().pick_folder().await {
+            let path = folder.path().to_path_buf();
+            let result = cx.update(|cx| match controller.register_music_source(&path, cx) {
+                Ok(true) => Ok(()),
+                Ok(false) => controller.rescan_music_source(&path, cx),
+                Err(error) => Err(error),
+            });
+            if let Err(error) = result {
+                root.update(cx, |wiremann, cx| {
+                    wiremann.toast_manager.update(cx, |toasts, cx| {
+                        toasts.error(
+                            format!("Could not add music from {}: {error}", path.display()),
+                            cx,
+                        );
+                    });
+                });
+            }
+        }
+    })
+    .detach();
 }
 
 #[allow(dead_code)]

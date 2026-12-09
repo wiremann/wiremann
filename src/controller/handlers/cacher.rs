@@ -27,6 +27,135 @@ impl Controller {
         view: &Entity<Wiremann>,
     ) -> Result<(), ControllerError> {
         match event {
+            CacherEvent::ScanLibraryPersisted { scan_id, error } => {
+                self.handle_scan_persisted(cx, *scan_id, error.clone(), view)?;
+            }
+            CacherEvent::MusicSourceRecoveryCompleted { operations } => {
+                let mut settings = cx.global::<SettingsStore>().clone();
+                let mut recovery_error = None;
+                let mut failed_sources = Vec::new();
+                for operation in operations {
+                    match settings.complete_music_source_removal(&operation.operation_id) {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            recovery_error = Some(format!(
+                                "recovered source removal {} has no matching journal entry",
+                                operation.operation_id
+                            ));
+                            failed_sources.push(operation.source.clone());
+                            break;
+                        }
+                        Err(error) => {
+                            recovery_error = Some(format!(
+                                "could not finalize recovered source removal: {error}"
+                            ));
+                            failed_sources.push(operation.source.clone());
+                            break;
+                        }
+                    }
+                }
+                settings.recovery_error = recovery_error.clone();
+                let mut pending_sources = settings
+                    .pending_music_source_removals()
+                    .iter()
+                    .map(|operation| operation.source.clone())
+                    .collect::<Vec<_>>();
+                for source in failed_sources {
+                    if !pending_sources.contains(&source) {
+                        pending_sources.push(source);
+                    }
+                }
+                *self.pending_music_source_paths.lock().unwrap() = pending_sources;
+                cx.set_global(settings);
+                self.state.update(cx, |_, cx| cx.notify());
+                if let Some(error) = recovery_error {
+                    view.update(cx, |this, cx| {
+                        this.toast_manager.update(cx, |this, cx| {
+                            this.error(
+                                format!("Music source removal recovery remains pending: {error}"),
+                                cx,
+                            );
+                        });
+                    });
+                }
+            }
+            CacherEvent::MusicSourceRecoveryFailed { error } => {
+                let mut settings = cx.global::<SettingsStore>().clone();
+                settings.recovery_error = Some(error.clone());
+                cx.set_global(settings);
+                self.state.update(cx, |_, cx| cx.notify());
+                view.update(cx, |this, cx| {
+                    this.toast_manager.update(cx, |this, cx| {
+                        this.error(
+                            format!("Music source removal recovery is still pending: {error}"),
+                            cx,
+                        );
+                    });
+                });
+            }
+            CacherEvent::LibraryMutationPersisted { mutation_id, error } => {
+                let pending = self
+                    .pending_music_source_removals
+                    .lock()
+                    .unwrap()
+                    .remove(mutation_id);
+                if let Some(error) = error {
+                    let message = format!(
+                        "Could not persist music source removal: {error}. The operation remains journaled and will be retried on restart."
+                    );
+                    let mut settings = cx.global::<SettingsStore>().clone();
+                    settings.recovery_error = Some(message.clone());
+                    cx.set_global(settings);
+                    self.state.update(cx, |_, cx| cx.notify());
+                    if pending.is_none() {
+                        tracing::error!(
+                            %error,
+                            "source removal persistence failed without an in-memory operation"
+                        );
+                    }
+                    view.update(cx, |this, cx| {
+                        this.toast_manager.update(cx, |this, cx| {
+                            this.error(message, cx);
+                        });
+                    });
+                } else if let Some(pending) = pending {
+                    let mut settings = cx.global::<SettingsStore>().clone();
+                    match settings.complete_music_source_removal(&pending.operation_id) {
+                        Ok(true) => {
+                            self.pending_music_source_paths
+                                .lock()
+                                .unwrap()
+                                .retain(|path| path != &pending.source);
+                            cx.set_global(settings);
+                            self.state.update(cx, |_, cx| cx.notify());
+                        }
+                        Ok(false) => {
+                            let message =
+                                "source removal completed in SQLite but its journal entry is missing"
+                                    .to_string();
+                            settings.recovery_error = Some(message.clone());
+                            cx.set_global(settings);
+                            self.state.update(cx, |_, cx| cx.notify());
+                            view.update(cx, |this, cx| {
+                                this.toast_manager
+                                    .update(cx, |this, cx| this.error(message, cx));
+                            });
+                        }
+                        Err(error) => {
+                            let message = format!(
+                                "Music was removed from the library, but settings could not finalize source removal: {error}. Recovery remains pending."
+                            );
+                            settings.recovery_error = Some(message.clone());
+                            cx.set_global(settings);
+                            self.state.update(cx, |_, cx| cx.notify());
+                            view.update(cx, |this, cx| {
+                                this.toast_manager
+                                    .update(cx, |this, cx| this.error(message, cx));
+                            });
+                        }
+                    }
+                }
+            }
             CacherEvent::AppState(state) => {
                 let mut playback_state = state.playback.clone();
                 let resume_playback = cx
@@ -55,8 +184,6 @@ impl Controller {
                     this.pending_queue_write = None;
                     this.pending_playback_write = None;
                 });
-                self.flush_pending_initial_state(cx);
-
                 // Acknowledge to cacher that the AppState has been applied so
                 // the app-state worker can safely process any queued writes.
                 tracing::info!(
@@ -67,6 +194,7 @@ impl Controller {
                     .global::<Controller>()
                     .cacher_tx
                     .send(crate::controller::commands::CacherCommand::AckAppStateLoaded);
+                self.flush_pending_initial_state(cx);
 
                 if should_resume {
                     self.load_queue_current(cx);

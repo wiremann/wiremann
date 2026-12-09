@@ -39,6 +39,30 @@ fn write_atomic(path: &Path, data: &str) -> Result<(), SettingsError> {
     Ok(())
 }
 
+pub fn normalize_music_source_path(path: &Path) -> Result<PathBuf, std::io::Error> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+
+    let mut normalized = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            std::path::Component::Prefix(_) | std::path::Component::RootDir => {
+                normalized.push(component.as_os_str());
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                normalized.pop();
+            }
+            std::path::Component::Normal(_) => normalized.push(component.as_os_str()),
+        }
+    }
+
+    Ok(normalized)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -48,6 +72,7 @@ pub struct Settings {
     pub playback: PlaybackSettings,
     pub audio: AudioSettings,
     pub library: LibrarySettings,
+    pub pending_music_source_removals: Vec<MusicSourceRemovalJournalEntry>,
     pub lyrics: LyricsSettings,
     pub artwork: ArtworkSettings,
     pub privacy: PrivacySettings,
@@ -65,6 +90,7 @@ impl Default for Settings {
             playback: PlaybackSettings::default(),
             audio: AudioSettings::default(),
             library: LibrarySettings::default(),
+            pending_music_source_removals: Vec::new(),
             lyrics: LyricsSettings::default(),
             artwork: ArtworkSettings::default(),
             privacy: PrivacySettings::default(),
@@ -72,6 +98,14 @@ impl Default for Settings {
             advanced: AdvancedSettings::default(),
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MusicSourceRemovalJournalEntry {
+    pub operation_id: String,
+    pub source: PathBuf,
+    pub registered_roots: Vec<PathBuf>,
+    pub removed_track_ids: Vec<[u8; 16]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -175,6 +209,9 @@ impl Default for LibrarySettings {
                 AudioFileType::M4a,
                 AudioFileType::Ogg,
                 AudioFileType::Aac,
+                AudioFileType::Opus,
+                AudioFileType::Aiff,
+                AudioFileType::Mp2,
             ]),
         }
     }
@@ -214,9 +251,24 @@ pub enum AudioFileType {
     M4a,
     Ogg,
     Aac,
+    Opus,
+    Aiff,
+    Mp2,
 }
 
 impl AudioFileType {
+    pub const ALL: [Self; 9] = [
+        Self::Mp3,
+        Self::Flac,
+        Self::Wav,
+        Self::M4a,
+        Self::Ogg,
+        Self::Aac,
+        Self::Opus,
+        Self::Aiff,
+        Self::Mp2,
+    ];
+
     pub const fn extension(self) -> &'static str {
         match self {
             Self::Mp3 => "mp3",
@@ -225,6 +277,27 @@ impl AudioFileType {
             Self::M4a => "m4a",
             Self::Ogg => "ogg",
             Self::Aac => "aac",
+            Self::Opus => "opus",
+            Self::Aiff => "aiff",
+            Self::Mp2 => "mp2",
+        }
+    }
+
+    pub fn supports_extension(self, extension: &str) -> bool {
+        match self {
+            Self::Wav => ["wav", "wave"]
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(extension)),
+            Self::M4a => ["m4a", "m4b"]
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(extension)),
+            Self::Ogg => ["ogg", "oga"]
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(extension)),
+            Self::Aiff => ["aiff", "aif"]
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(extension)),
+            _ => self.extension().eq_ignore_ascii_case(extension),
         }
     }
 }
@@ -428,6 +501,7 @@ impl AdvancedSettings {
 #[derive(Clone, Debug)]
 pub struct SettingsStore {
     pub settings: Settings,
+    pub recovery_error: Option<String>,
     path: PathBuf,
 }
 
@@ -437,6 +511,7 @@ impl SettingsStore {
         if !path.exists() {
             return Ok(Self {
                 settings: Settings::default(),
+                recovery_error: None,
                 path,
             });
         }
@@ -453,8 +528,31 @@ impl SettingsStore {
             settings.schema_version = SETTINGS_SCHEMA_VERSION;
         }
         settings.validate();
+        let mut normalized_folders = Vec::with_capacity(settings.library.folders.len());
+        for folder in &settings.library.folders {
+            let folder = normalize_music_source_path(folder)?;
+            if !normalized_folders.contains(&folder) {
+                normalized_folders.push(folder);
+            }
+        }
+        settings.library.folders = normalized_folders;
+        for operation in &mut settings.pending_music_source_removals {
+            operation.source = normalize_music_source_path(&operation.source)?;
+            let mut roots = Vec::with_capacity(operation.registered_roots.len());
+            for root in &operation.registered_roots {
+                let root = normalize_music_source_path(root)?;
+                if !roots.contains(&root) {
+                    roots.push(root);
+                }
+            }
+            operation.registered_roots = roots;
+        }
 
-        Ok(Self { settings, path })
+        Ok(Self {
+            settings,
+            recovery_error: None,
+            path,
+        })
     }
 
     pub fn save(&mut self) -> Result<(), SettingsError> {
@@ -467,6 +565,116 @@ impl SettingsStore {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub fn registered_music_sources(&self) -> &[PathBuf] {
+        &self.settings.library.folders
+    }
+
+    pub fn pending_music_source_removals(&self) -> &[MusicSourceRemovalJournalEntry] {
+        &self.settings.pending_music_source_removals
+    }
+
+    pub fn has_pending_music_source_removal(&self) -> bool {
+        !self.settings.pending_music_source_removals.is_empty()
+    }
+
+    pub(crate) fn begin_music_source_removal(
+        &mut self,
+        operation: MusicSourceRemovalJournalEntry,
+    ) -> Result<bool, SettingsError> {
+        if self.has_pending_music_source_removal() {
+            return Ok(false);
+        }
+
+        let source = normalize_music_source_path(&operation.source)?;
+        if !self.settings.library.folders.contains(&source) {
+            return Ok(false);
+        }
+        let mut operation = operation;
+        operation.source = source;
+        operation.registered_roots = operation
+            .registered_roots
+            .iter()
+            .map(|root| normalize_music_source_path(root))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let previous_settings = self.settings.clone();
+        self.settings.pending_music_source_removals.push(operation);
+        if let Err(error) = self.save() {
+            self.settings = previous_settings;
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn complete_music_source_removal(
+        &mut self,
+        operation_id: &str,
+    ) -> Result<bool, SettingsError> {
+        let Some(operation_index) = self
+            .settings
+            .pending_music_source_removals
+            .iter()
+            .position(|operation| operation.operation_id == operation_id)
+        else {
+            return Ok(false);
+        };
+
+        let previous_settings = self.settings.clone();
+        let operation = self
+            .settings
+            .pending_music_source_removals
+            .remove(operation_index);
+        if let Some(source_index) = self
+            .settings
+            .library
+            .folders
+            .iter()
+            .position(|source| source == &operation.source)
+        {
+            self.settings.library.folders.remove(source_index);
+        }
+        if let Err(error) = self.save() {
+            self.settings = previous_settings;
+            return Err(error);
+        }
+        self.recovery_error = None;
+        Ok(true)
+    }
+
+    pub fn register_music_source(&mut self, path: &Path) -> Result<bool, SettingsError> {
+        let path = normalize_music_source_path(path)?;
+        if self.settings.library.folders.contains(&path) {
+            return Ok(false);
+        }
+
+        self.settings.library.folders.push(path);
+        if let Err(error) = self.save() {
+            self.settings.library.folders.pop();
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    pub fn remove_music_source(&mut self, path: &Path) -> Result<bool, SettingsError> {
+        let path = normalize_music_source_path(path)?;
+        let Some(index) = self
+            .settings
+            .library
+            .folders
+            .iter()
+            .position(|folder| folder == &path)
+        else {
+            return Ok(false);
+        };
+
+        let removed = self.settings.library.folders.remove(index);
+        if let Err(error) = self.save() {
+            self.settings.library.folders.insert(index, removed);
+            return Err(error);
+        }
+        Ok(true)
     }
 }
 

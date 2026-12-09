@@ -8,6 +8,8 @@ use twox_hash::{XxHash3_64, XxHash3_128};
 use uuid::Uuid;
 
 use crate::scanner::metadata::ScannedTrack;
+use crate::settings::normalize_music_source_path;
+use thiserror::Error;
 
 const AUDIO_HASH_SEED: u64 = 0x3141_5926_5358_9793;
 const IMAGE_HASH_SEED: u64 = 0x2718_2818_2845_9045;
@@ -79,6 +81,33 @@ pub struct TrackSource {
     pub modified: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MusicSourceRemovalPreview {
+    pub source: PathBuf,
+    pub file_sources_to_remove: usize,
+    pub tracks_to_delete: usize,
+    pub tracks_to_preserve: usize,
+    source_entries: Vec<(TrackId, TrackSource)>,
+    registered_roots: Vec<PathBuf>,
+}
+
+#[derive(Debug, Error)]
+pub enum MusicSourceRemovalError {
+    #[error("music source is not registered: {0}")]
+    NotRegistered(PathBuf),
+    #[error("music source removal preview is stale; preview it again before confirming")]
+    StalePreview,
+    #[error("failed to normalize music source path: {0}")]
+    Io(#[from] io::Error),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TrackUpsertOutcome {
+    New,
+    Updated,
+    Unchanged,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub enum PlaybackStatus {
     #[default]
@@ -130,20 +159,9 @@ pub struct MetricsSession {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub enum PlaylistSource {
-    User,
-    Folder,
-    Generated,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Playlist {
     pub id: PlaylistId,
     pub name: Arc<str>,
-    pub source: PlaylistSource,
-
-    pub folder_path: Option<PathBuf>,
-
     pub duration: Duration,
 
     pub tracks: Vec<TrackId>,
@@ -302,6 +320,30 @@ impl QueueState {
         let track_idx = self.tracks.iter().position(|&t| t == id)?;
         self.order.iter().position(|&o| o == track_idx)
     }
+
+    pub fn remove_tracks(&mut self, removed: &std::collections::HashSet<TrackId>) -> bool {
+        let mut old_to_new = vec![None; self.tracks.len()];
+        let mut tracks = Vec::with_capacity(self.tracks.len());
+        for (old_index, track_id) in self.tracks.iter().copied().enumerate() {
+            if !removed.contains(&track_id) {
+                old_to_new[old_index] = Some(tracks.len());
+                tracks.push(track_id);
+            }
+        }
+
+        if tracks.len() == self.tracks.len() {
+            return false;
+        }
+
+        let order = self
+            .order
+            .iter()
+            .filter_map(|old_index| old_to_new.get(*old_index).copied().flatten())
+            .collect();
+        self.tracks = tracks;
+        self.order = order;
+        true
+    }
 }
 
 impl AppState {
@@ -320,6 +362,40 @@ impl AppState {
             true
         }
     }
+
+    pub fn remove_deleted_tracks(
+        &mut self,
+        removed: &std::collections::HashSet<TrackId>,
+    ) -> (bool, bool, bool, bool) {
+        let queue_changed = self.queue.remove_tracks(removed);
+        let previous_favorites_len = self.favorites.len();
+        self.favorites.retain(|id| !removed.contains(id));
+        let favorites_changed = self.favorites.len() != previous_favorites_len;
+
+        let stop_playback = self
+            .playback
+            .current
+            .is_some_and(|id| removed.contains(&id));
+        let previous_playback = self.playback.clone();
+        if stop_playback {
+            self.playback.current = None;
+            self.playback.current_index = 0;
+            self.playback.position = Duration::ZERO;
+            self.playback.status = PlaybackStatus::Stopped;
+        } else if let Some(current) = self.playback.current
+            && let Some(index) = self.queue.get_index(current)
+        {
+            self.playback.current_index = index;
+        }
+        let playback_changed = self.playback != previous_playback;
+
+        (
+            queue_changed,
+            favorites_changed,
+            playback_changed,
+            stop_playback,
+        )
+    }
 }
 
 impl LibraryState {
@@ -336,6 +412,264 @@ impl LibraryState {
     #[must_use]
     pub fn album(&self, id: AlbumId) -> Option<&Arc<Album>> {
         self.albums.get(&id)
+    }
+
+    pub fn create_playlist(
+        &mut self,
+        name: impl Into<Arc<str>>,
+        tracks: impl IntoIterator<Item = TrackId>,
+    ) -> PlaylistId {
+        let playlist = Playlist::from_tracks(name, tracks);
+        let id = playlist.id;
+        self.playlists.insert(id, playlist);
+        id
+    }
+
+    pub fn add_tracks_to_playlist(
+        &mut self,
+        id: PlaylistId,
+        tracks: impl IntoIterator<Item = TrackId>,
+    ) -> Option<usize> {
+        self.playlists
+            .get_mut(&id)
+            .map(|playlist| playlist.add_tracks(tracks))
+    }
+
+    pub fn delete_playlist(&mut self, id: PlaylistId) -> bool {
+        self.playlists.remove(&id).is_some()
+    }
+
+    pub fn preview_music_source_removal(
+        &self,
+        source: &Path,
+        registered_sources: &[PathBuf],
+    ) -> Result<MusicSourceRemovalPreview, MusicSourceRemovalError> {
+        let source = normalize_music_source_path(source)?;
+        let mut roots = registered_sources
+            .iter()
+            .map(|path| normalize_music_source_path(path))
+            .collect::<Result<Vec<_>, _>>()?;
+        roots.sort();
+        roots.dedup();
+        if !roots.contains(&source) {
+            return Err(MusicSourceRemovalError::NotRegistered(source));
+        }
+
+        let mut source_entries = Vec::new();
+        for (id, track) in &self.tracks {
+            for track_source in &track.sources {
+                let path = normalize_music_source_path(&track_source.path)?;
+                if path.starts_with(&source)
+                    && !roots
+                        .iter()
+                        .any(|root| root != &source && path.starts_with(root))
+                {
+                    source_entries.push((*id, track_source.clone()));
+                }
+            }
+        }
+        let mut tracks_to_delete = 0;
+        let mut tracks_to_preserve = 0;
+        for (id, track) in &self.tracks {
+            let covered_by_source =
+                track
+                    .sources
+                    .iter()
+                    .try_fold(false, |covered, source_entry| {
+                        if covered {
+                            return Ok(true);
+                        }
+                        Ok::<_, io::Error>(
+                            normalize_music_source_path(&source_entry.path)?.starts_with(&source),
+                        )
+                    })?;
+            if !covered_by_source {
+                continue;
+            }
+            let removed_count = source_entries
+                .iter()
+                .filter(|(source_id, _)| source_id == id)
+                .count();
+            if track.sources.len() == removed_count {
+                tracks_to_delete += 1;
+            } else {
+                tracks_to_preserve += 1;
+            }
+        }
+
+        source_entries.sort_by(|(left_id, left), (right_id, right)| {
+            left_id
+                .0
+                .cmp(&right_id.0)
+                .then_with(|| left.path.cmp(&right.path))
+                .then_with(|| left.size.cmp(&right.size))
+                .then_with(|| left.modified.cmp(&right.modified))
+        });
+
+        Ok(MusicSourceRemovalPreview {
+            source,
+            file_sources_to_remove: source_entries.len(),
+            tracks_to_delete,
+            tracks_to_preserve,
+            source_entries,
+            registered_roots: roots,
+        })
+    }
+
+    pub fn remove_music_source(
+        &mut self,
+        preview: &MusicSourceRemovalPreview,
+        registered_sources: &[PathBuf],
+    ) -> Result<MusicSourceRemovalPreview, MusicSourceRemovalError> {
+        let current = self.preview_music_source_removal(&preview.source, registered_sources)?;
+        if &current != preview {
+            return Err(MusicSourceRemovalError::StalePreview);
+        }
+
+        let entries = preview
+            .source_entries
+            .iter()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>();
+        let affected_tracks = preview
+            .source_entries
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<std::collections::HashSet<_>>();
+        let mut deleted_tracks = std::collections::HashSet::new();
+        for id in &affected_tracks {
+            if let Some(track) = self.tracks.get_mut(id) {
+                let track = Arc::make_mut(track);
+                track
+                    .sources
+                    .retain(|source| !entries.contains(&(*id, source.clone())));
+                if track.sources.is_empty() {
+                    deleted_tracks.insert(*id);
+                }
+            }
+        }
+
+        let removed_track_records = deleted_tracks
+            .iter()
+            .filter_map(|id| self.tracks.remove(id))
+            .collect::<Vec<_>>();
+        let affected_albums = removed_track_records
+            .iter()
+            .map(|track| track.album)
+            .collect::<std::collections::HashSet<_>>();
+        let mut affected_artists = removed_track_records
+            .iter()
+            .flat_map(|track| track.artists.iter().copied())
+            .collect::<std::collections::HashSet<_>>();
+        for track in &removed_track_records {
+            for artist_id in &track.artists {
+                if let Some(artist) = self.artists.get_mut(artist_id) {
+                    Arc::make_mut(artist)
+                        .tracks
+                        .retain(|track_id| track_id != &track.id);
+                }
+            }
+            if let Some(album) = self.albums.get_mut(&track.album) {
+                Arc::make_mut(album)
+                    .tracks
+                    .retain(|track_id| track_id != &track.id);
+            }
+        }
+
+        let empty_albums = self
+            .albums
+            .iter()
+            .filter_map(|(id, album)| {
+                (affected_albums.contains(id) && album.tracks.is_empty()).then_some(*id)
+            })
+            .collect::<Vec<_>>();
+        for album_id in empty_albums {
+            if let Some(album) = self.albums.remove(&album_id) {
+                for artist_id in &album.artists {
+                    affected_artists.insert(*artist_id);
+                    if let Some(artist) = self.artists.get_mut(artist_id) {
+                        Arc::make_mut(artist).albums.retain(|id| id != &album_id);
+                    }
+                }
+            }
+        }
+        for artist_id in affected_artists {
+            if self
+                .artists
+                .get(&artist_id)
+                .is_some_and(|artist| artist.tracks.is_empty() && artist.albums.is_empty())
+            {
+                self.artists.remove(&artist_id);
+            }
+        }
+
+        for playlist in self.playlists.values_mut() {
+            let previous_len = playlist.tracks.len();
+            playlist
+                .tracks
+                .retain(|track_id| !deleted_tracks.contains(track_id));
+            if playlist.tracks.len() != previous_len {
+                playlist.duration = playlist
+                    .tracks
+                    .iter()
+                    .filter_map(|track_id| self.tracks.get(track_id))
+                    .map(|track| track.duration)
+                    .sum();
+            }
+        }
+
+        Ok(current)
+    }
+
+    pub fn upsert_scanned_track_classified(
+        &mut self,
+        scanned: &ScannedTrack,
+    ) -> Result<(TrackId, TrackUpsertOutcome), io::Error> {
+        let expected_id =
+            TrackId::generate(&scanned.title, &scanned.artists.join(", "), &scanned.album)?;
+        let before = self.tracks.get(&expected_id).cloned();
+        let id = self.upsert_scanned_track(scanned)?;
+        let outcome = match before {
+            None => TrackUpsertOutcome::New,
+            Some(before) if Some(&*before) != self.tracks.get(&id).map(Arc::as_ref) => {
+                TrackUpsertOutcome::Updated
+            }
+            Some(_) => TrackUpsertOutcome::Unchanged,
+        };
+        Ok((id, outcome))
+    }
+}
+
+impl Playlist {
+    #[must_use]
+    pub fn new(name: impl Into<Arc<str>>) -> Self {
+        Self {
+            id: PlaylistId(Uuid::new_v4()),
+            name: name.into(),
+            duration: Duration::ZERO,
+            tracks: Vec::new(),
+            image_id: None,
+        }
+    }
+
+    #[must_use]
+    pub fn from_tracks(
+        name: impl Into<Arc<str>>,
+        tracks: impl IntoIterator<Item = TrackId>,
+    ) -> Self {
+        let mut playlist = Self::new(name);
+        playlist.add_tracks(tracks);
+        playlist
+    }
+
+    pub fn add_tracks(&mut self, tracks: impl IntoIterator<Item = TrackId>) -> usize {
+        let mut seen: std::collections::HashSet<TrackId> = self.tracks.iter().copied().collect();
+        let previous_len = self.tracks.len();
+
+        self.tracks
+            .extend(tracks.into_iter().filter(|track| seen.insert(*track)));
+
+        self.tracks.len() - previous_len
     }
 }
 
@@ -391,11 +725,15 @@ impl LibraryState {
         if let Some(existing) = self.tracks.get_mut(&track_id) {
             let existing = Arc::make_mut(existing);
 
-            if !existing
+            if let Some(source) = existing
                 .sources
-                .iter()
-                .any(|s| s.path == scanned.source.path)
+                .iter_mut()
+                .find(|source| source.path == scanned.source.path)
             {
+                if *source != scanned.source {
+                    *source = scanned.source.clone();
+                }
+            } else {
                 existing.sources.push(scanned.source.clone());
             }
 

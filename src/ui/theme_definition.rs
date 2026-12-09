@@ -65,7 +65,7 @@ impl ThemeDefinition {
         Ok(ron::from_str(source)?)
     }
 
-    pub fn resolve(self) -> Result<ResolvedTheme, ThemeDefinitionError> {
+    pub fn resolve(mut self) -> Result<ResolvedTheme, ThemeDefinitionError> {
         if self.schema_version != THEME_SCHEMA_VERSION {
             return Err(ThemeDefinitionError::UnsupportedSchema {
                 found: self.schema_version,
@@ -80,6 +80,80 @@ impl ThemeDefinition {
             if value.trim().is_empty() {
                 return Err(ThemeDefinitionError::EmptyMetadata(field));
             }
+        }
+
+        self.colors
+            .entry("scan_organizer_backdrop".to_string())
+            .or_insert_with(|| "#00000033".to_string());
+        let surface_fallback = self
+            .colors
+            .get("toast_bg")
+            .cloned()
+            .unwrap_or_else(|| "#111113".to_string());
+        self.colors
+            .entry("scan_organizer_surface".to_string())
+            .or_insert(surface_fallback);
+        let border_fallback = self
+            .colors
+            .get("settings_border")
+            .cloned()
+            .unwrap_or_else(|| "#FFFFFF14".to_string());
+        self.colors
+            .entry("scan_organizer_border".to_string())
+            .or_insert(border_fallback);
+        for (field, value) in [
+            ("toast_dismiss_hover", "#FFFFFF14"),
+            ("scan_organizer_heading", "#FAFAFA"),
+            ("scan_organizer_text", "#FFFFFFE6"),
+            ("scan_organizer_muted", "#A1A1AA"),
+            ("scan_organizer_divider", "#FFFFFF14"),
+            ("scan_organizer_metric_surface", "#FFFFFF0A"),
+            ("scan_organizer_discovered_value", "#4ADE80"),
+            ("scan_organizer_new_value", "#8AB4F8"),
+            ("scan_organizer_updated_value", "#FDBA74"),
+            ("scan_organizer_metric_label", "#A1A1AA"),
+            ("scan_organizer_error_surface", "#FFFFFF08"),
+            ("scan_organizer_error_border", "#FFFFFF14"),
+            ("scan_organizer_playlist_surface", "#FFFFFF08"),
+            ("scan_organizer_playlist_hover", "#FFFFFF14"),
+            ("scan_organizer_playlist_border", "#FFFFFF14"),
+            ("scan_organizer_playlist_placeholder_surface", "#27272A"),
+            ("scan_organizer_playlist_placeholder_icon", "#A1A1AA"),
+            ("scan_organizer_primary_action_bg", "#FFFFFF00"),
+            ("scan_organizer_primary_action_hover", "#FAFAFA"),
+            ("scan_organizer_primary_action_border", "#FFFFFFA3"),
+            ("scan_organizer_primary_action_text", "#FAFAFA"),
+            ("scan_organizer_primary_action_hover_text", "#18181B"),
+            ("scan_organizer_secondary_action_bg", "#FFFFFF00"),
+            ("scan_organizer_secondary_action_hover", "#FFFFFF0A"),
+            ("scan_organizer_secondary_action_border", "#FFFFFFA3"),
+            ("scan_organizer_secondary_action_text", "#FAFAFA"),
+            ("scan_organizer_secondary_action_hover_text", "#FAFAFA"),
+            ("scan_organizer_success", "#4ADE80"),
+            ("music_sources_text", "#FAFAFA"),
+            ("music_sources_muted", "#A1A1AA"),
+            ("music_sources_surface", "#09090B"),
+            ("music_sources_card", "#FFFFFF0A"),
+            ("music_sources_card_hover", "#FFFFFF14"),
+            ("music_sources_border", "#FFFFFF14"),
+            ("music_sources_control", "#FFFFFF0A"),
+            ("music_sources_control_hover", "#FFFFFF14"),
+            ("music_sources_primary", "#FFFFFF00"),
+            ("music_sources_primary_hover", "#FFFFFF"),
+            ("music_sources_primary_text", "#09090B"),
+            ("music_sources_primary_hover_text", "#09090B"),
+            ("music_sources_available", "#4ADE80"),
+            ("music_sources_unavailable", "#F87171"),
+            ("music_sources_backdrop", "#00000033"),
+            ("music_sources_dialog", "#111113"),
+            ("music_sources_dialog_border", "#FFFFFF14"),
+            ("music_sources_warning_surface", "#EF444410"),
+            ("music_sources_warning_text", "#F87171"),
+            ("music_sources_metric_surface", "#FFFFFF0A"),
+        ] {
+            self.colors
+                .entry(field.to_string())
+                .or_insert_with(|| value.to_string());
         }
 
         let expected: std::collections::BTreeSet<_> = THEME_COLOR_FIELDS.iter().copied().collect();

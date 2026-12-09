@@ -10,6 +10,7 @@ use crate::app::AppPaths;
 use crate::controller::commands::CacherCommand;
 use crate::controller::events::CacherEvent;
 use crate::errors::CacherError;
+use crate::settings::SettingsStore;
 use crossbeam_channel::{Receiver, Sender};
 use std::path::Path;
 
@@ -17,6 +18,30 @@ pub use db::Db;
 pub use io::CacheJob;
 pub use schema::{CachedImage, CachedTrackSource, ImageKind};
 use tracing::{error, info};
+
+#[derive(Default)]
+struct LibraryWriteRevisions {
+    highest_seen: u64,
+    highest_persisted: u64,
+}
+
+impl LibraryWriteRevisions {
+    fn should_write(&mut self, revision: u64) -> bool {
+        if revision < self.highest_seen {
+            return false;
+        }
+        self.highest_seen = revision;
+        true
+    }
+
+    fn record_persisted(&mut self, revision: u64) {
+        self.highest_persisted = self.highest_persisted.max(revision);
+    }
+
+    fn is_persisted(&self, revision: u64) -> bool {
+        self.highest_persisted >= revision
+    }
+}
 
 #[derive(Clone)]
 pub struct Cacher {
@@ -53,14 +78,62 @@ impl Cacher {
 
         loop {
             match self.rx.recv()? {
-                CacherCommand::WriteLibraryState(state) => {
+                CacherCommand::WriteLibraryState { revision, state } => {
                     info!(
                         action = "CacherCommand::WriteLibraryState",
+                        revision,
                         tracks = state.tracks.len(),
                         "received command, forwarding to app_state_worker"
                     );
-                    let _ = app_state_tx.send(CacheJob::WriteLibraryState(state));
+                    let _ = app_state_tx.send(CacheJob::WriteLibraryState { revision, state });
                 }
+                CacherCommand::PersistScanLibrary {
+                    scan_id,
+                    revision,
+                    state,
+                } => {
+                    if let Err(error) = app_state_tx.send(CacheJob::PersistScanLibrary {
+                        scan_id,
+                        revision,
+                        state,
+                    }) {
+                        let scan_id = match error.0 {
+                            CacheJob::PersistScanLibrary { scan_id, .. } => scan_id,
+                            _ => unreachable!(),
+                        };
+                        let _ = self.tx.send(CacherEvent::ScanLibraryPersisted {
+                            scan_id,
+                            error: Some("database worker is unavailable".to_string()),
+                        });
+                    }
+                }
+                CacherCommand::PersistLibraryMutation {
+                    mutation_id,
+                    revision,
+                    state,
+                    queue,
+                    favorites,
+                    playback,
+                } => {
+                    if let Err(error) = app_state_tx.send(CacheJob::PersistLibraryMutation {
+                        mutation_id,
+                        revision,
+                        state,
+                        queue,
+                        favorites,
+                        playback,
+                    }) {
+                        let mutation_id = match error.0 {
+                            CacheJob::PersistLibraryMutation { mutation_id, .. } => mutation_id,
+                            _ => unreachable!(),
+                        };
+                        let _ = self.tx.send(CacherEvent::LibraryMutationPersisted {
+                            mutation_id,
+                            error: Some("database worker is unavailable".to_string()),
+                        });
+                    }
+                }
+
                 CacherCommand::WritePlaybackState(state) => {
                     info!(action = "CacherCommand::WritePlaybackState", current = ?state.current, index = state.current_index, "received command, forwarding to app_state_worker");
                     let _ = app_state_tx.send(CacheJob::WritePlaybackState(state));
@@ -193,15 +266,39 @@ impl Cacher {
                 Ok(rt) => rt,
                 Err(e) => {
                     error!(error = ?e, "failed to start SQLite runtime");
+                    send_recovery_failure_if_pending(&cacher, &e.to_string());
+                    fail_pending_scan_jobs(&cacher, &rx, &e.to_string());
                     return;
                 }
             };
+
+            let settings = match SettingsStore::load(cacher.app_paths.config.join("settings.ron")) {
+                Ok(settings) => settings,
+                Err(error) => {
+                    let message =
+                        format!("could not load settings for source-removal recovery: {error}");
+                    let _ = cacher
+                        .tx
+                        .send(CacherEvent::MusicSourceRecoveryFailed { error: message });
+                    fail_pending_scan_jobs(&cacher, &rx, &error.to_string());
+                    return;
+                }
+            };
+            let has_pending_removals = settings.has_pending_music_source_removal();
 
             let db = match rt.block_on(Db::connect(&cacher.app_paths.data, &cacher.app_paths.cache))
             {
                 Ok(db) => db,
                 Err(e) => {
                     error!(error = ?e, "failed to open database");
+                    if has_pending_removals {
+                        let _ = cacher.tx.send(CacherEvent::MusicSourceRecoveryFailed {
+                            error: format!(
+                                "could not open the database to recover source removal: {e}"
+                            ),
+                        });
+                    }
+                    fail_pending_scan_jobs(&cacher, &rx, &e.to_string());
                     return;
                 }
             };
@@ -210,17 +307,60 @@ impl Cacher {
                 io::migrate_playback_state(&cacher.app_paths.cache, &cacher.app_paths.data)
             {
                 error!(error = ?e, "failed to migrate playback state from cache");
+                if has_pending_removals {
+                    let _ = cacher.tx.send(CacherEvent::MusicSourceRecoveryFailed {
+                        error: format!(
+                            "could not prepare storage for source-removal recovery: {e}"
+                        ),
+                    });
+                }
+                fail_pending_scan_jobs(&cacher, &rx, &e.to_string());
                 return;
+            }
+
+            let mut recovered_operations = None;
+            if settings.has_pending_music_source_removal() {
+                let operations = settings.pending_music_source_removals().to_vec();
+                match rt.block_on(recover_pending_music_source_removals(
+                    &db,
+                    &cacher.app_paths.data,
+                    &operations,
+                )) {
+                    Ok(()) => {
+                        recovered_operations = Some(operations);
+                    }
+                    Err(error) => {
+                        error!(%error, "source-removal recovery failed");
+                        let _ = cacher
+                            .tx
+                            .send(CacherEvent::MusicSourceRecoveryFailed { error });
+                    }
+                }
             }
 
             // Initial load: send AppState to controller immediately so it can
             // apply persisted state before we process any queued writes.
             match rt.block_on(db.load_app_state(&cacher.app_paths.data)) {
-                Ok(state) => {
+                Ok(mut state) => {
+                    sanitize_pending_source_removal_state(&mut state, &settings);
                     let _ = cacher.tx.send(CacherEvent::AppState(Box::new(state)));
+                    if let Some(operations) = recovered_operations {
+                        let _ = cacher
+                            .tx
+                            .send(CacherEvent::MusicSourceRecoveryCompleted { operations });
+                    }
                 }
                 Err(e) => {
                     error!(error = ?e, "failed to load app state on startup");
+                    if recovered_operations.is_some() {
+                        let _ = cacher.tx.send(CacherEvent::MusicSourceRecoveryFailed {
+                            error: format!(
+                                "source removal was applied but application state could not be loaded: {e}; recovery remains journaled"
+                            ),
+                        });
+                    }
+                    fail_pending_scan_jobs(&cacher, &rx, &e.to_string());
+                    return;
                 }
             }
 
@@ -228,39 +368,105 @@ impl Cacher {
             // applying the AppState. Keep only the newest write for each category
             // so a stale empty startup queue cannot overwrite a valid restored queue.
             let mut backlog: Vec<CacheJob> = Vec::new();
-            let mut latest_queue: Option<crate::controller::state::QueueState> = None;
-            let mut latest_playback: Option<crate::controller::state::PlaybackState> = None;
-            let mut latest_library: Option<crate::controller::state::LibraryState> = None;
-            let mut latest_favorites: Option<Vec<crate::controller::state::TrackId>> = None;
             loop {
                 match rx.recv() {
                     Ok(CacheJob::AckAppState) => break,
-                    Ok(CacheJob::WriteQueueState(state)) => latest_queue = Some(state),
-                    Ok(CacheJob::WritePlaybackState(state)) => latest_playback = Some(state),
-                    Ok(CacheJob::WriteLibraryState(state)) => latest_library = Some(state),
-                    Ok(CacheJob::WriteFavorites(ids)) => latest_favorites = Some(ids),
-                    Ok(job @ (CacheJob::WriteMetrics(_) | CacheJob::ClearMetrics)) => {
-                        backlog.push(job);
-                    }
                     Ok(job) => backlog.push(job),
                     Err(_) => break,
                 }
             }
 
-            // Helper closure to process jobs (reused for backlog and main loop)
-            let process_job = |job: CacheJob| {
+            // Process snapshots serially in channel order. Coalescing by
+            // draining the receiver can discard a non-library job and can let
+            // a stale snapshot replace a newer persisted state.
+            let mut library_revisions = LibraryWriteRevisions::default();
+            let mut process_job = |job: CacheJob| {
                 let result: Result<(), CacherError> = match job {
-                    CacheJob::WriteLibraryState(state) => {
+                    CacheJob::WriteLibraryState { revision, state } => {
                         info!(
                             action = "app_state_worker::WriteLibraryState",
+                            revision,
                             tracks = state.tracks.len(),
                             "processing WriteLibraryState"
                         );
-                        let mut state = state;
-                        while let Ok(CacheJob::WriteLibraryState(later)) = rx.try_recv() {
-                            state = later;
+                        if !library_revisions.should_write(revision) {
+                            info!(
+                                revision,
+                                highest_seen = library_revisions.highest_seen,
+                                "skipping stale library snapshot"
+                            );
+                            Ok(())
+                        } else {
+                            let result = rt.block_on(db.write_library(&state));
+                            if result.is_ok() {
+                                library_revisions.record_persisted(revision);
+                            }
+                            result.map_err(Into::into)
                         }
-                        rt.block_on(db.write_library(&state)).map_err(Into::into)
+                    }
+                    CacheJob::PersistScanLibrary {
+                        scan_id,
+                        revision,
+                        state,
+                    } => {
+                        let result = if !library_revisions.should_write(revision) {
+                            info!(
+                                revision,
+                                highest_seen = library_revisions.highest_seen,
+                                "scan snapshot already superseded"
+                            );
+                            if library_revisions.is_persisted(revision) {
+                                Ok(())
+                            } else {
+                                Err(CacherError::IoError(std::io::Error::other(
+                                    "scan snapshot superseded by a library write that was not persisted",
+                                )))
+                            }
+                        } else {
+                            rt.block_on(db.write_library(&state))
+                        };
+                        if result.is_ok() {
+                            library_revisions.record_persisted(revision);
+                        }
+                        let error = result.as_ref().err().map(ToString::to_string);
+                        let _ = cacher
+                            .tx
+                            .send(CacherEvent::ScanLibraryPersisted { scan_id, error });
+                        result.map_err(Into::into)
+                    }
+                    CacheJob::PersistLibraryMutation {
+                        mutation_id,
+                        revision,
+                        state,
+                        queue,
+                        favorites,
+                        playback,
+                    } => {
+                        let library_result = if !library_revisions.should_write(revision) {
+                            if library_revisions.is_persisted(revision) {
+                                Ok(())
+                            } else {
+                                Err(CacherError::IoError(std::io::Error::other(
+                                    "library mutation superseded by a write that was not persisted",
+                                )))
+                            }
+                        } else {
+                            rt.block_on(db.write_library(&state))
+                        };
+                        if library_result.is_ok() {
+                            library_revisions.record_persisted(revision);
+                        }
+                        let result = library_result
+                            .and_then(|()| rt.block_on(db.write_queue(&queue)))
+                            .and_then(|()| rt.block_on(db.write_favorites(&favorites)))
+                            .and_then(|()| {
+                                io::write_playback_state_to_disk(&cacher.app_paths.data, &playback)
+                            });
+                        let error = result.as_ref().err().map(ToString::to_string);
+                        let _ = cacher
+                            .tx
+                            .send(CacherEvent::LibraryMutationPersisted { mutation_id, error });
+                        result.map_err(Into::into)
                     }
                     CacheJob::WriteQueueState(state) => {
                         info!(
@@ -313,22 +519,40 @@ impl Cacher {
                 }
             };
 
-            // Process the latest valid startup backlog now that the controller
-            // has applied the restored state.
-            if let Some(state) = latest_queue {
-                process_job(CacheJob::WriteQueueState(state));
-            }
-            if let Some(state) = latest_playback {
-                process_job(CacheJob::WritePlaybackState(state));
-            }
-            if let Some(state) = latest_library {
-                process_job(CacheJob::WriteLibraryState(state));
-            }
-            if let Some(ids) = latest_favorites {
-                process_job(CacheJob::WriteFavorites(ids));
-            }
             for job in backlog {
-                process_job(job);
+                if has_pending_removals {
+                    match job {
+                        CacheJob::WriteLibraryState { .. }
+                        | CacheJob::WriteQueueState(_)
+                        | CacheJob::WriteFavorites(_)
+                        | CacheJob::WritePlaybackState(_) => {
+                            tracing::warn!(
+                                "discarding pre-startup snapshot while source removal recovery is pending"
+                            );
+                        }
+                        CacheJob::PersistScanLibrary { scan_id, .. } => {
+                            let _ = cacher.tx.send(CacherEvent::ScanLibraryPersisted {
+                                scan_id,
+                                error: Some(
+                                    "scan persistence was deferred during source-removal recovery"
+                                        .to_string(),
+                                ),
+                            });
+                        }
+                        CacheJob::PersistLibraryMutation { mutation_id, .. } => {
+                            let _ = cacher.tx.send(CacherEvent::LibraryMutationPersisted {
+                                mutation_id,
+                                error: Some(
+                                    "library mutation was deferred during source-removal recovery"
+                                        .to_string(),
+                                ),
+                            });
+                        }
+                        other => process_job(other),
+                    }
+                } else {
+                    process_job(job);
+                }
             }
 
             // Main processing loop
@@ -364,5 +588,73 @@ impl Cacher {
         }
 
         remove_artwork_files(&self.app_paths.cache.join("images"))
+    }
+}
+
+fn sanitize_pending_source_removal_state(
+    state: &mut crate::controller::state::AppState,
+    settings: &SettingsStore,
+) {
+    let removed_ids = settings
+        .pending_music_source_removals()
+        .iter()
+        .flat_map(|operation| operation.removed_track_ids.iter().copied())
+        .map(crate::controller::state::TrackId)
+        .filter(|id| !state.library.tracks.contains_key(id))
+        .collect();
+    state.remove_deleted_tracks(&removed_ids);
+}
+
+async fn recover_pending_music_source_removals(
+    db: &Db,
+    data_dir: &Path,
+    operations: &[crate::settings::MusicSourceRemovalJournalEntry],
+) -> Result<(), String> {
+    for operation in operations {
+        let removed_ids = db
+            .recover_music_source_removal(&operation)
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut state = db
+            .load_app_state(data_dir)
+            .await
+            .map_err(|error| error.to_string())?;
+        let previous_playback = state.playback.clone();
+        state.remove_deleted_tracks(&removed_ids);
+        if state.playback != previous_playback {
+            io::write_playback_state_to_disk(data_dir, &state.playback)
+                .map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn send_recovery_failure_if_pending(cacher: &Cacher, error: &str) {
+    if SettingsStore::load(cacher.app_paths.config.join("settings.ron"))
+        .is_ok_and(|settings| settings.has_pending_music_source_removal())
+    {
+        let _ = cacher.tx.send(CacherEvent::MusicSourceRecoveryFailed {
+            error: format!("could not start source-removal recovery: {error}"),
+        });
+    }
+}
+
+fn fail_pending_scan_jobs(cacher: &Cacher, rx: &Receiver<CacheJob>, message: &str) {
+    for job in rx.try_iter() {
+        match job {
+            CacheJob::PersistScanLibrary { scan_id, .. } => {
+                let _ = cacher.tx.send(CacherEvent::ScanLibraryPersisted {
+                    scan_id,
+                    error: Some(message.to_string()),
+                });
+            }
+            CacheJob::PersistLibraryMutation { mutation_id, .. } => {
+                let _ = cacher.tx.send(CacherEvent::LibraryMutationPersisted {
+                    mutation_id,
+                    error: Some(message.to_string()),
+                });
+            }
+            _ => {}
+        }
     }
 }

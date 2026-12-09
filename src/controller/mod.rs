@@ -9,11 +9,16 @@ use crate::controller::commands::{
 use crate::controller::events::{
     CacherEvent, ImageProcessorEvent, LyricsEvent, SystemIntegrationEvent,
 };
-use crate::controller::state::PlaybackStatus;
+use crate::controller::events::{LibraryMutationId, ScanId, ScanResult};
 use crate::controller::state::{AlbumId, ArtistId, PlaylistId};
 use crate::controller::state::{MetricsSession, TrackListenMetrics};
+use crate::controller::state::{
+    MusicSourceRemovalError, MusicSourceRemovalPreview, PlaybackStatus, TrackUpsertOutcome,
+};
 use crate::controller::state::{Track, TrackId};
-use crate::settings::SettingsStore;
+use crate::settings::{
+    MusicSourceRemovalJournalEntry, SettingsError, SettingsStore, normalize_music_source_path,
+};
 use crate::ui::components::toasts::scanning_status::ScanningStatus;
 use crate::ui::components::toasts::{ToastKind, ToastPhase};
 use crate::ui::helpers::{drop_images_from_app, duration_to_slider};
@@ -29,10 +34,14 @@ use gpui::{App, Entity, Global, Rgba, rgb};
 use okmain::rgb::Rgb;
 use rand::rng;
 use rand::seq::{IteratorRandom, SliceRandom};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-use std::{path::PathBuf, sync::Arc};
+use std::{path::Path, path::PathBuf, sync::Arc};
+use thiserror::Error;
 use tracing::info;
+use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct Controller {
@@ -61,6 +70,98 @@ pub struct Controller {
     // Lyrics manager channel
     pub lyrics_manager_tx: Sender<LyricsCommand>,
     pub lyrics_manager_rx: Receiver<LyricsEvent>,
+
+    scan_results: Arc<Mutex<HashMap<ScanId, ScanResultAccumulator>>>,
+    active_scan: Arc<Mutex<Option<ScanId>>>,
+    pending_scan_paths: Arc<Mutex<VecDeque<PathBuf>>>,
+    active_scan_paths: Arc<Mutex<HashMap<ScanId, PathBuf>>>,
+    active_track_imports: Arc<Mutex<HashMap<PathBuf, usize>>>,
+    pending_music_source_removals:
+        Arc<Mutex<HashMap<LibraryMutationId, PendingMusicSourceRemoval>>>,
+    pending_music_source_paths: Arc<Mutex<Vec<PathBuf>>>,
+    library_revision: Arc<AtomicU64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MusicSourceRemovalReceipt {
+    pub mutation_id: LibraryMutationId,
+    pub preview: MusicSourceRemovalPreview,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MusicSourceScanState {
+    Idle,
+    Queued,
+    RemovalPending,
+    Scanning {
+        discovering: bool,
+        discovered: usize,
+        processed: usize,
+        total: usize,
+    },
+}
+
+#[derive(Debug, Error)]
+pub enum MusicSourceError {
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
+    #[error(transparent)]
+    Path(#[from] std::io::Error),
+    #[error(transparent)]
+    Removal(#[from] MusicSourceRemovalError),
+    #[error("music source is not registered: {0}")]
+    NotRegistered(PathBuf),
+    #[error("scanner is unavailable")]
+    ScannerUnavailable,
+    #[error("a scan is in progress for a folder that overlaps {0}; retry after it completes")]
+    ScanInProgress(PathBuf),
+    #[error("a source removal is pending recovery for {0}")]
+    RemovalInProgress(PathBuf),
+    #[error("database worker is unavailable")]
+    CacherUnavailable,
+}
+
+#[derive(Clone)]
+struct PendingMusicSourceRemoval {
+    operation_id: String,
+    source: PathBuf,
+}
+
+#[derive(Default)]
+struct ScanResultAccumulator {
+    result: ScanResult,
+    discovered: HashSet<TrackId>,
+    new: HashSet<TrackId>,
+    updated: HashSet<TrackId>,
+    complete: bool,
+}
+
+impl ScanResultAccumulator {
+    fn new(scan_id: ScanId, source_path: PathBuf) -> Self {
+        Self {
+            result: ScanResult {
+                scan_id,
+                source_path: Some(source_path),
+                ..ScanResult::default()
+            },
+            ..Self::default()
+        }
+    }
+
+    fn record_track(&mut self, id: TrackId, outcome: TrackUpsertOutcome) {
+        if self.discovered.insert(id) {
+            self.result.discovered_tracks.push(id);
+        } else {
+            self.result.files_sharing_track_ids += 1;
+        }
+        match outcome {
+            TrackUpsertOutcome::New if self.new.insert(id) => self.result.new_tracks.push(id),
+            TrackUpsertOutcome::Updated if !self.new.contains(&id) && self.updated.insert(id) => {
+                self.result.updated_tracks.push(id);
+            }
+            _ => {}
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -93,6 +194,7 @@ impl Controller {
         system_integration_rx: Receiver<SystemIntegrationEvent>,
         lyrics_manager_tx: Sender<LyricsCommand>,
         lyrics_manager_rx: Receiver<LyricsEvent>,
+        pending_music_source_paths: Vec<PathBuf>,
     ) -> Self {
         Controller {
             state,
@@ -108,7 +210,47 @@ impl Controller {
             system_integration_rx,
             lyrics_manager_tx,
             lyrics_manager_rx,
+            scan_results: Arc::new(Mutex::new(HashMap::new())),
+            active_scan: Arc::new(Mutex::new(None)),
+            pending_scan_paths: Arc::new(Mutex::new(VecDeque::new())),
+            active_scan_paths: Arc::new(Mutex::new(HashMap::new())),
+            active_track_imports: Arc::new(Mutex::new(HashMap::new())),
+            pending_music_source_removals: Arc::new(Mutex::new(HashMap::new())),
+            pending_music_source_paths: Arc::new(Mutex::new(pending_music_source_paths)),
+            library_revision: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    fn next_library_revision(&self) -> u64 {
+        self.library_revision.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn persist_library_state(&self, cx: &App) {
+        let revision = self.next_library_revision();
+        let state = self.state.read(cx).library.clone();
+        let _ = self
+            .cacher_tx
+            .send(CacherCommand::WriteLibraryState { revision, state });
+    }
+
+    fn persist_scan_library_state(&self, scan_id: ScanId, cx: &App) -> bool {
+        let revision = self.next_library_revision();
+        let state = self.state.read(cx).library.clone();
+        self.cacher_tx
+            .send(CacherCommand::PersistScanLibrary {
+                scan_id,
+                revision,
+                state,
+            })
+            .is_ok()
+    }
+
+    pub fn take_scan_result(&self, scan_id: ScanId) -> Option<ScanResult> {
+        let mut results = self.scan_results.lock().unwrap();
+        if !results.get(&scan_id)?.complete {
+            return None;
+        }
+        results.remove(&scan_id).map(|scan| scan.result)
     }
 
     fn persist_queue_state(&self, cx: &mut App, state: crate::controller::state::QueueState) {
@@ -234,12 +376,295 @@ impl Controller {
     }
 
     pub fn scan_dir(&self, path: PathBuf) {
-        let _ = self.scanner_tx.send(ScannerCommand::ScanDir(path));
+        let _ = self.queue_directory_scan(path);
+    }
+
+    fn queue_directory_scan(&self, path: PathBuf) -> Result<(), MusicSourceError> {
+        let path = normalize_music_source_path(&path)?;
+        if let Some(source) = self.pending_source_removal() {
+            return Err(MusicSourceError::RemovalInProgress(source));
+        }
+        self.pending_scan_paths
+            .lock()
+            .unwrap()
+            .push_back(path.clone());
+        if self
+            .scanner_tx
+            .send(ScannerCommand::ScanDir(path.clone()))
+            .is_err()
+        {
+            let mut pending = self.pending_scan_paths.lock().unwrap();
+            if let Some(index) = pending.iter().rposition(|queued| queued == &path) {
+                pending.remove(index);
+            }
+            return Err(MusicSourceError::ScannerUnavailable);
+        }
+        Ok(())
+    }
+
+    pub fn registered_music_sources(&self, cx: &App) -> Vec<PathBuf> {
+        cx.global::<SettingsStore>()
+            .registered_music_sources()
+            .to_vec()
+    }
+
+    pub fn music_source_scan_state(&self, path: &Path, cx: &App) -> MusicSourceScanState {
+        if self.pending_source_removal().is_some() {
+            return MusicSourceScanState::RemovalPending;
+        }
+        if self
+            .active_scan_paths
+            .lock()
+            .unwrap()
+            .values()
+            .any(|active_path| active_path == path)
+        {
+            let status = cx.global::<ScanningStatus>().0.read(cx);
+            return MusicSourceScanState::Scanning {
+                discovering: status.is_discovering,
+                discovered: status.discovered,
+                processed: status.processed,
+                total: status.total,
+            };
+        }
+        if self
+            .pending_scan_paths
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|queued_path| queued_path == path)
+        {
+            MusicSourceScanState::Queued
+        } else {
+            MusicSourceScanState::Idle
+        }
+    }
+
+    pub fn register_music_source(
+        &self,
+        path: &Path,
+        cx: &mut App,
+    ) -> Result<bool, MusicSourceError> {
+        if let Some(source) = self.first_pending_source_removal() {
+            return Err(MusicSourceError::RemovalInProgress(source));
+        }
+        let path = normalize_music_source_path(path)?;
+        let inserted = cx
+            .global_mut::<SettingsStore>()
+            .register_music_source(&path)?;
+        if !inserted {
+            return Ok(false);
+        }
+        if let Err(error) = self.queue_directory_scan(path.clone()) {
+            cx.global_mut::<SettingsStore>()
+                .remove_music_source(&path)?;
+            return Err(error);
+        }
+        Ok(inserted)
+    }
+
+    pub fn rescan_music_source(&self, path: &Path, cx: &App) -> Result<(), MusicSourceError> {
+        let path = normalize_music_source_path(path)?;
+        if !self.registered_music_sources(cx).contains(&path) {
+            return Err(MusicSourceError::NotRegistered(path));
+        }
+        self.queue_directory_scan(path)
+    }
+
+    pub fn rescan_all_music_sources(&self, cx: &App) -> Result<usize, MusicSourceError> {
+        if let Some(source) = self.first_pending_source_removal() {
+            return Err(MusicSourceError::RemovalInProgress(source));
+        }
+        let sources = self.registered_music_sources(cx);
+        for source in &sources {
+            self.queue_directory_scan(source.clone())?;
+        }
+        Ok(sources.len())
+    }
+
+    pub fn preview_music_source_removal(
+        &self,
+        path: &Path,
+        cx: &App,
+    ) -> Result<MusicSourceRemovalPreview, MusicSourceError> {
+        if let Some(source) = self.first_pending_source_removal() {
+            return Err(MusicSourceError::RemovalInProgress(source));
+        }
+        let path = normalize_music_source_path(path)?;
+        let sources = self.registered_music_sources(cx);
+        self.state
+            .read(cx)
+            .library
+            .preview_music_source_removal(&path, &sources)
+            .map_err(Into::into)
+    }
+
+    pub fn remove_music_source(
+        &self,
+        preview: &MusicSourceRemovalPreview,
+        cx: &mut App,
+    ) -> Result<MusicSourceRemovalReceipt, MusicSourceError> {
+        if let Some(source) = self.first_pending_source_removal() {
+            return Err(MusicSourceError::RemovalInProgress(source));
+        }
+        let sources = self.registered_music_sources(cx);
+        let previous_state = self.state.read(cx).clone();
+        let mut removed_library = previous_state.library.clone();
+        let current_preview = removed_library.remove_music_source(preview, &sources)?;
+        if self.source_has_pending_scan(&current_preview.source) {
+            return Err(MusicSourceError::ScanInProgress(
+                current_preview.source.clone(),
+            ));
+        }
+        let mutation_id = LibraryMutationId(Uuid::new_v4());
+        let operation_id = mutation_id.0.to_string();
+        let removed_tracks = previous_state
+            .library
+            .tracks
+            .keys()
+            .filter(|id| !removed_library.tracks.contains_key(id))
+            .copied()
+            .collect::<HashSet<_>>();
+        let mut removed_state = previous_state.clone();
+        removed_state.library = removed_library;
+        removed_state.remove_deleted_tracks(&removed_tracks);
+        let journal_entry = MusicSourceRemovalJournalEntry {
+            operation_id: operation_id.clone(),
+            source: current_preview.source.clone(),
+            registered_roots: sources.clone(),
+            removed_track_ids: removed_tracks.iter().map(|id| id.0).collect(),
+        };
+        if !cx
+            .global_mut::<SettingsStore>()
+            .begin_music_source_removal(journal_entry)?
+        {
+            return Err(MusicSourceError::RemovalInProgress(
+                current_preview.source.clone(),
+            ));
+        }
+        self.pending_music_source_paths
+            .lock()
+            .unwrap()
+            .push(current_preview.source.clone());
+
+        let revision = self.next_library_revision();
+        let command = CacherCommand::PersistLibraryMutation {
+            mutation_id,
+            revision,
+            state: removed_state.library.clone(),
+            queue: removed_state.queue.clone(),
+            favorites: removed_state.favorites.clone(),
+            playback: removed_state.playback.clone(),
+        };
+        if self.cacher_tx.send(command).is_err() {
+            let message = "database worker is unavailable; removal remains pending until recovery"
+                .to_string();
+            let mut settings = cx.global::<SettingsStore>().clone();
+            settings.recovery_error = Some(message);
+            cx.set_global(settings);
+            self.state.update(cx, |_, cx| cx.notify());
+            return Err(MusicSourceError::CacherUnavailable);
+        }
+
+        let stop_playback = removed_state.playback.current != previous_state.playback.current;
+        self.state.update(cx, |state, cx| {
+            *state = removed_state.clone();
+            cx.notify();
+        });
+        if stop_playback {
+            let _ = self.audio_tx.send(AudioCommand::Stop);
+        }
+        self.pending_music_source_removals.lock().unwrap().insert(
+            mutation_id,
+            PendingMusicSourceRemoval {
+                operation_id,
+                source: current_preview.source.clone(),
+            },
+        );
+
+        Ok(MusicSourceRemovalReceipt {
+            mutation_id,
+            preview: current_preview,
+        })
+    }
+
+    fn pending_source_removal(&self) -> Option<PathBuf> {
+        self.first_pending_source_removal()
+    }
+
+    fn first_pending_source_removal(&self) -> Option<PathBuf> {
+        self.pending_music_source_paths
+            .lock()
+            .unwrap()
+            .first()
+            .cloned()
+    }
+
+    fn source_has_pending_scan(&self, source: &Path) -> bool {
+        let overlaps = |scan_path: &Path| match normalize_music_source_path(scan_path) {
+            Ok(scan_path) => scan_path.starts_with(source) || source.starts_with(&scan_path),
+            Err(_) => true,
+        };
+        self.active_scan_paths
+            .lock()
+            .unwrap()
+            .values()
+            .any(|path| overlaps(path))
+            || self
+                .pending_scan_paths
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|path| overlaps(path))
+            || self
+                .active_track_imports
+                .lock()
+                .unwrap()
+                .keys()
+                .any(|path| overlaps(path))
+    }
+
+    pub fn create_playlist(
+        &self,
+        name: impl Into<Arc<str>>,
+        tracks: impl IntoIterator<Item = TrackId>,
+        cx: &mut App,
+    ) -> PlaylistId {
+        let id = self.state.update(cx, |this, cx| {
+            let id = this.library.create_playlist(name, tracks);
+            cx.notify();
+            id
+        });
+
+        self.persist_library_state(cx);
+
+        id
+    }
+
+    pub fn add_tracks_to_playlist(
+        &self,
+        id: PlaylistId,
+        tracks: impl IntoIterator<Item = TrackId>,
+        cx: &mut App,
+    ) -> Option<usize> {
+        let added = self.state.update(cx, |this, cx| {
+            let added = this.library.add_tracks_to_playlist(id, tracks);
+            if added.is_some_and(|count| count > 0) {
+                cx.notify();
+            }
+            added
+        });
+
+        if added.is_some_and(|count| count > 0) {
+            self.persist_library_state(cx);
+        }
+
+        added
     }
 
     pub fn delete_playlist(&self, id: PlaylistId, cx: &mut App) {
         self.state.update(cx, |this, cx| {
-            this.library.playlists.remove(&id);
+            this.library.delete_playlist(id);
 
             if this.playback.current_playlist == Some(id) {
                 this.playback.current_playlist = None;
@@ -255,15 +680,12 @@ impl Controller {
 
         let _ = self.audio_tx.send(AudioCommand::Stop);
 
-        let library = self.state.read(cx).library.clone();
         tracing::info!(
             action = "WriteLibraryState",
-            tracks = library.tracks.len(),
+            tracks = self.state.read(cx).library.tracks.len(),
             "enqueuing WriteLibraryState"
         );
-        let _ = self
-            .cacher_tx
-            .send(CacherCommand::WriteLibraryState(library));
+        self.persist_library_state(cx);
         let playback = self.state.read(cx).playback.clone();
         tracing::info!(action = "WritePlaybackState", current = ?playback.current, index = playback.current_index, "enqueuing WritePlaybackState");
         self.persist_playback_state(cx, playback);
@@ -274,22 +696,6 @@ impl Controller {
             "enqueuing WriteQueueState"
         );
         self.persist_queue_state(cx, queue);
-    }
-
-    pub fn rescan_playlist(&self, id: PlaylistId, cx: &mut App) {
-        let path = self
-            .state
-            .read(cx)
-            .library
-            .playlists
-            .get(&id)
-            .and_then(|p| p.folder_path.clone());
-
-        if let Some(path) = path {
-            let _ = self
-                .scanner_tx
-                .send(ScannerCommand::ScanDirRescan { path, playlist: id });
-        }
     }
 
     pub fn load_playlist(&self, id: PlaylistId, cx: &mut App) {
@@ -402,7 +808,38 @@ impl Controller {
     }
 
     pub fn scan_track(&self, path: PathBuf) {
-        let _ = self.scanner_tx.send(ScannerCommand::ScanTrack(path));
+        if let Some(source) = self.pending_source_removal() {
+            tracing::warn!(
+                path = %path.display(),
+                source = %source.display(),
+                "skipping single-track import while source removal is pending"
+            );
+            return;
+        }
+        *self
+            .active_track_imports
+            .lock()
+            .unwrap()
+            .entry(path.clone())
+            .or_default() += 1;
+        if self
+            .scanner_tx
+            .send(ScannerCommand::ScanTrack(path.clone()))
+            .is_err()
+        {
+            self.finish_track_import(&path);
+            tracing::warn!(path = %path.display(), "scanner unavailable for single-track import");
+        }
+    }
+
+    fn finish_track_import(&self, path: &Path) {
+        let mut imports = self.active_track_imports.lock().unwrap();
+        if let Some(count) = imports.get_mut(path) {
+            *count -= 1;
+            if *count == 0 {
+                imports.remove(path);
+            }
+        }
     }
 
     pub fn play(&self) {

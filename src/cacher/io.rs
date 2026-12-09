@@ -1,3 +1,4 @@
+use crate::controller::events::{LibraryMutationId, ScanId};
 use crate::controller::state::{ImageId, PlaybackState, QueueState};
 use crate::controller::state::{LibraryState, ListenMetrics, TrackId};
 use crate::errors::CacherError;
@@ -12,7 +13,23 @@ use tracing::info;
 
 #[derive(Clone)]
 pub enum CacheJob {
-    WriteLibraryState(LibraryState),
+    WriteLibraryState {
+        revision: u64,
+        state: LibraryState,
+    },
+    PersistScanLibrary {
+        scan_id: ScanId,
+        revision: u64,
+        state: LibraryState,
+    },
+    PersistLibraryMutation {
+        mutation_id: LibraryMutationId,
+        revision: u64,
+        state: LibraryState,
+        queue: QueueState,
+        favorites: Vec<TrackId>,
+        playback: PlaybackState,
+    },
     WritePlaybackState(PlaybackState),
     WriteQueueState(QueueState),
     WriteFavorites(Vec<TrackId>),

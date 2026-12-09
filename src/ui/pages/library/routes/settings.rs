@@ -7,6 +7,7 @@ mod general;
 mod keyboard;
 mod library;
 mod lyrics;
+mod music_sources;
 mod playback;
 mod privacy;
 mod sidebar;
@@ -21,7 +22,7 @@ use gpui::{
 use wgpui_motion::prelude::MotionExt;
 
 use crate::audio::{Audio, AudioOutputDevice};
-use crate::controller::{Controller, commands::SystemIntegrationCommand};
+use crate::controller::{Controller, MusicSourceScanState, commands::SystemIntegrationCommand};
 use crate::settings::{
     AdvancedSettings, AudioFileType, IMAGE_CACHE_ITEM_CAPACITIES, KeyboardBindingsStore,
     LyricsProvider, Settings, SettingsStore, StartupDestination,
@@ -49,6 +50,7 @@ pub(super) enum SettingsCategory {
     Playback,
     Audio,
     Library,
+    MusicSources,
     Lyrics,
     Artwork,
     Privacy,
@@ -65,6 +67,7 @@ impl SettingsCategory {
             Self::Playback => Icons::SettingsPlayback,
             Self::Audio => Icons::SettingsAudio,
             Self::Library => Icons::SettingsLibrary,
+            Self::MusicSources => Icons::SettingsMusicSources,
             Self::Lyrics => Icons::SettingsLyrics,
             Self::Artwork => Icons::SettingsArtwork,
             Self::Privacy => Icons::SettingsPrivacy,
@@ -73,8 +76,9 @@ impl SettingsCategory {
         }
     }
 
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::General,
+        Self::MusicSources,
         Self::Appearance,
         Self::Playback,
         Self::Audio,
@@ -93,6 +97,7 @@ impl SettingsCategory {
             Self::Playback => "Playback",
             Self::Audio => "Audio",
             Self::Library => "Library",
+            Self::MusicSources => "Music Sources",
             Self::Lyrics => "Lyrics",
             Self::Artwork => "Artwork",
             Self::Privacy => "Privacy",
@@ -108,6 +113,7 @@ impl SettingsCategory {
             Self::Playback => "playback",
             Self::Audio => "audio",
             Self::Library => "library",
+            Self::MusicSources => "music_sources",
             Self::Lyrics => "lyrics",
             Self::Artwork => "artwork",
             Self::Privacy => "privacy",
@@ -119,15 +125,16 @@ impl SettingsCategory {
     pub(super) const fn index(self) -> usize {
         match self {
             Self::General => 0,
-            Self::Appearance => 1,
-            Self::Playback => 2,
-            Self::Audio => 3,
-            Self::Library => 4,
-            Self::Lyrics => 5,
-            Self::Artwork => 6,
-            Self::Privacy => 7,
-            Self::Keyboard => 8,
-            Self::Advanced => 9,
+            Self::MusicSources => 1,
+            Self::Appearance => 2,
+            Self::Playback => 3,
+            Self::Audio => 4,
+            Self::Library => 5,
+            Self::Lyrics => 6,
+            Self::Artwork => 7,
+            Self::Privacy => 8,
+            Self::Keyboard => 9,
+            Self::Advanced => 10,
         }
     }
 
@@ -154,6 +161,7 @@ impl SettingsCategory {
             Self::Playback => playback::render(settings, entity.clone(), theme),
             Self::Audio => audio::render(settings, entity.clone(), theme),
             Self::Library => library::render(settings, entity.clone(), theme),
+            Self::MusicSources => music_sources::render(settings, entity.clone(), theme),
             Self::Lyrics => lyrics::render(settings, entity.clone(), lyrics_sync, theme),
             Self::Artwork => artwork::render(settings, entity.clone(), theme),
             Self::Privacy => privacy::render(settings, entity.clone(), theme),
@@ -279,6 +287,7 @@ impl SettingsCategory {
             Self::Playback => "Adjust playback controls.",
             Self::Audio => "Choose where audio is sent.",
             Self::Library => "Manage library display and supported files.",
+            Self::MusicSources => "Register folders to scan into your global library.",
             Self::Lyrics => "Configure lyrics sources and synchronization.",
             Self::Artwork => "Configure online artwork lookup.",
             Self::Privacy => "Control online services and optional listening data.",
@@ -299,16 +308,20 @@ pub struct SettingsSection {
     open_dropdown: Option<&'static str>,
     dropdown_bounds: Option<Bounds<Pixels>>,
     page_bounds: Option<Bounds<Pixels>>,
-    smooth_scroll: [SmoothScrollState; 10],
+    smooth_scroll: [SmoothScrollState; 11],
     preferences: Settings,
     pub(super) text_size: Entity<SliderState>,
     pub(super) lyrics_sync: Entity<SliderState>,
     pub(super) search: String,
     recording_shortcut: Option<&'static str>,
     recording_focus: FocusHandle,
-    scroll_handles: [ScrollHandle; 10],
+    scroll_handles: [ScrollHandle; 11],
     preference_save_generation: u64,
     output_devices: Vec<AudioOutputDevice>,
+    pub(super) source_error: Option<String>,
+    pub(super) source_recovery_error: Option<String>,
+    pub(super) music_sources: Vec<std::path::PathBuf>,
+    pub(super) music_source_scan_states: HashMap<std::path::PathBuf, MusicSourceScanState>,
 }
 
 impl SettingsSection {
@@ -324,6 +337,28 @@ impl SettingsSection {
     }
 
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let scan_status = cx
+            .global::<crate::ui::components::toasts::scanning_status::ScanningStatus>()
+            .0
+            .clone();
+        let controller = cx.global::<Controller>().clone();
+        cx.observe(&scan_status, |settings, _, cx| {
+            settings.refresh_music_sources(cx);
+            cx.notify();
+        })
+        .detach();
+        let controller_state = controller.state.clone();
+        cx.observe(&controller_state, |settings, _, cx| {
+            settings.refresh_music_sources(cx);
+            cx.notify();
+        })
+        .detach();
+        cx.observe_global::<SettingsStore>(|settings, cx| {
+            settings.refresh_music_sources(cx);
+            cx.notify();
+        })
+        .detach();
+
         let preferences = cx.global::<SettingsStore>().settings.clone();
         let text_size = cx.new(|_| {
             SliderState::new()
@@ -427,6 +462,27 @@ impl SettingsSection {
                     .scan_file_types
                     .contains(&AudioFileType::Aac),
             ),
+            (
+                "scan_opus",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::Opus),
+            ),
+            (
+                "scan_aiff",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::Aiff),
+            ),
+            (
+                "scan_mp2",
+                preferences
+                    .library
+                    .scan_file_types
+                    .contains(&AudioFileType::Mp2),
+            ),
         ]);
         let output_devices = Audio::output_devices().unwrap_or_else(|error| {
             tracing::warn!(%error, "could not enumerate audio output devices");
@@ -464,6 +520,16 @@ impl SettingsSection {
             ),
             ("image_cache", preferences.advanced.cache_capacity_index()),
         ]);
+        let music_sources = cx
+            .global::<SettingsStore>()
+            .registered_music_sources()
+            .to_vec();
+        let source_recovery_error = cx.global::<SettingsStore>().recovery_error.clone();
+        let music_source_scan_states = music_sources
+            .iter()
+            .map(|path| (path.clone(), controller.music_source_scan_state(path, cx)))
+            .collect();
+
         Self {
             selected: SettingsCategory::General,
             settled_category: SettingsCategory::General,
@@ -485,7 +551,23 @@ impl SettingsSection {
             scroll_handles: std::array::from_fn(|_| ScrollHandle::new()),
             preference_save_generation: 0,
             output_devices,
+            source_error: None,
+            source_recovery_error,
+            music_sources,
+            music_source_scan_states,
         }
+    }
+
+    fn refresh_music_sources(&mut self, cx: &mut Context<Self>) {
+        let store = cx.global::<SettingsStore>();
+        self.music_sources = store.registered_music_sources().to_vec();
+        self.source_recovery_error = store.recovery_error.clone();
+        let controller = cx.global::<Controller>().clone();
+        self.music_source_scan_states = self
+            .music_sources
+            .iter()
+            .map(|path| (path.clone(), controller.music_source_scan_state(path, cx)))
+            .collect();
     }
 
     fn dropdown_options(&self, id: &'static str) -> Option<Vec<String>> {
@@ -637,6 +719,21 @@ impl SettingsSection {
             &mut self.preferences.library.scan_file_types,
             AudioFileType::Aac,
             toggle("scan_aac"),
+        );
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::Opus,
+            toggle("scan_opus"),
+        );
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::Aiff,
+            toggle("scan_aiff"),
+        );
+        set_file_type(
+            &mut self.preferences.library.scan_file_types,
+            AudioFileType::Mp2,
+            toggle("scan_mp2"),
         );
         self.preferences.general.startup_destination = if dropdown("startup_location") == 0 {
             StartupDestination::Player
@@ -927,6 +1024,7 @@ impl Render for SettingsSection {
 
         div()
             .id("settings_page")
+            .relative()
             .track_focus(&recording_focus)
             .on_key_down(move |event, _, cx| {
                 if event.is_held {

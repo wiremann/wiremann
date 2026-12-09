@@ -1,6 +1,6 @@
 use crate::controller::state::{
     Album, AlbumId, Artist, ArtistId, ImageId, LibraryState, ListenMetrics, Playlist, PlaylistId,
-    PlaylistSource, QueueState, Track, TrackId, TrackListenMetrics, TrackSource,
+    QueueState, Track, TrackId, TrackListenMetrics, TrackSource,
 };
 use crate::errors::CacherError;
 use bitcode::{Decode, Encode};
@@ -78,6 +78,9 @@ enum CachedPlaylistSource {
     Generated,
 }
 
+// Keep the legacy source and folder fields in their original bitcode order so
+// existing library.bin files can still be decoded. They are intentionally
+// discarded when constructing the source-independent runtime Playlist.
 #[derive(Debug, Clone, PartialEq, Default, Encode, Decode)]
 struct CachedPlaylist {
     pub id: String,
@@ -169,15 +172,11 @@ pub fn read_legacy_library(cache_dir: &Path) -> Option<LibraryState> {
         .playlists
         .into_iter()
         .map(|(id, p)| {
+            let _legacy_source = p.source;
+            let _legacy_folder_path = p.folder_path;
             let playlist = Playlist {
                 id: PlaylistId(Uuid::parse_str(&id).unwrap_or_default()),
                 name: p.name.into(),
-                source: match p.source {
-                    CachedPlaylistSource::User => PlaylistSource::User,
-                    CachedPlaylistSource::Folder => PlaylistSource::Folder,
-                    CachedPlaylistSource::Generated => PlaylistSource::Generated,
-                },
-                folder_path: p.folder_path.map(Into::into),
                 duration: Duration::from_secs(p.duration),
                 tracks: p.tracks.iter().map(|t| TrackId(*t)).collect(),
                 image_id: p.image_id.map(ImageId),

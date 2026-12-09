@@ -1,4 +1,5 @@
 use crate::cacher::ImageKind;
+use crate::controller::events::ScanId;
 use crate::controller::state::PlaylistId;
 use crate::controller::state::{ImageId, TrackId};
 use crate::controller::state::{
@@ -27,7 +28,6 @@ pub enum AudioCommand {
 pub enum ScannerCommand {
     SetFileTypes(BTreeSet<AudioFileType>),
     ScanDir(PathBuf),
-    ScanDirRescan { path: PathBuf, playlist: PlaylistId },
     ScanTrack(PathBuf),
     StartNextScan,
 }
@@ -53,7 +53,23 @@ pub enum ImageProcessorCommand {
 pub enum CacherCommand {
     GetAppState,
 
-    WriteLibraryState(LibraryState),
+    WriteLibraryState {
+        revision: u64,
+        state: LibraryState,
+    },
+    PersistScanLibrary {
+        scan_id: ScanId,
+        revision: u64,
+        state: LibraryState,
+    },
+    PersistLibraryMutation {
+        mutation_id: crate::controller::events::LibraryMutationId,
+        revision: u64,
+        state: LibraryState,
+        queue: QueueState,
+        favorites: Vec<TrackId>,
+        playback: PlaybackState,
+    },
     WritePlaybackState(PlaybackState),
     WriteQueueState(QueueState),
     WriteFavorites(Vec<TrackId>),

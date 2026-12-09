@@ -88,8 +88,35 @@ pub(super) fn render(
                     "scan_aac",
                     "AAC",
                     "Advanced Audio Coding",
-                    entity,
+                    entity.clone(),
                     settings.toggle("scan_aac"),
+                    theme,
+                )
+                .into_any_element(),
+                checkbox_row(
+                    "scan_opus",
+                    "Opus",
+                    "Opus audio",
+                    entity.clone(),
+                    settings.toggle("scan_opus"),
+                    theme,
+                )
+                .into_any_element(),
+                checkbox_row(
+                    "scan_aiff",
+                    "AIFF",
+                    "Audio Interchange File Format",
+                    entity.clone(),
+                    settings.toggle("scan_aiff"),
+                    theme,
+                )
+                .into_any_element(),
+                checkbox_row(
+                    "scan_mp2",
+                    "MP2",
+                    "MPEG-1 Layer II audio",
+                    entity,
+                    settings.toggle("scan_mp2"),
                     theme,
                 )
                 .into_any_element(),

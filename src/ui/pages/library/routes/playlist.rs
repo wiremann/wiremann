@@ -242,7 +242,6 @@ impl Render for PlaylistViewSection {
 
         let menu_open = *self.menu_open.read(cx);
         let menu_open_handle = self.menu_open.clone();
-        let has_folder = playlist.folder_path.is_some();
         let playlist_id = playlist.id;
 
         let dropdown_position = match (self.menu_button_bounds, self.root_bounds) {
@@ -329,18 +328,6 @@ impl Render for PlaylistViewSection {
                                     .text_color(theme.library_playlist_section_header_title)
                                     .child(playlist_name),
                             )
-                            .when_some(playlist.folder_path.clone(), |this, path| {
-                                this.child(
-                                    div()
-                                        .text_base()
-                                        .text_color(theme.library_playlist_section_header_meta)
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
-                                        .max_w_96()
-                                        .child(path.to_string_lossy().to_string()),
-                                )
-                            })
                             .child(
                                 div()
                                     .text_base()
@@ -576,50 +563,6 @@ impl Render for PlaylistViewSection {
                             .rounded_md()
                             .py_1()
                             .overflow_hidden()
-                            .when(has_folder, {
-                                let menu_open_handle = menu_open_handle.clone();
-                                move |this| {
-                                    this.child(
-                                        div()
-                                            .id("playlist_rescan")
-                                            .flex()
-                                            .items_center()
-                                            .gap_x_2()
-                                            .px_3()
-                                            .py_2()
-                                            .text_sm()
-                                            .text_color(
-                                                theme
-                                                    .library_playlist_section_button_secondary_text,
-                                            )
-                                            .bg(theme.library_playlist_section_menu_item_bg)
-                                            .hover(|this| {
-                                                this.bg(
-                                                    theme.library_playlist_section_menu_item_bg_hover,
-                                                )
-                                            })
-                                            .cursor_pointer()
-                                            .child(icon(Icons::Scan).size_4())
-                                            .child("Refresh / Rescan")
-                                            .on_click({
-                                                let menu_open_handle = menu_open_handle.clone();
-                                                let id = playlist_id;
-                                                move |_, _, cx| {
-                                                    let controller =
-                                                        cx.global::<Controller>().clone();
-                                                    controller.rescan_playlist(id, cx);
-                                                    menu_open_handle.update(cx, |open, cx| {
-                                                        *open = false;
-                                                        cx.notify();
-                                                    });
-                                                }
-                                            }),
-                                    )
-                                }
-                            })
-                            .when(has_folder, |this| {
-                                this.child(div().w_full().h(px(1.0)).my_1().bg(theme.border))
-                            })
                             .child(
                                 div()
                                     .id("playlist_delete")

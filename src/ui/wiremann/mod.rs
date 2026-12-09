@@ -1,12 +1,13 @@
 mod navbar;
 mod titlebar;
+pub(crate) use titlebar::pick_and_scan_music_folder;
 
 use crate::controller::Controller;
 use crate::ui::animations::page_transition;
 use crate::ui::components::keybinds_overlay::{KeybindsOverlay, KeybindsOverlayHandle};
 use crate::ui::components::slider::{SliderEvent, SliderState};
-use crate::ui::components::toasts::ToastManager;
 use crate::ui::components::toasts::scanning_status::ScanningStatus;
+use crate::ui::components::toasts::{ToastManager, ToastManagerHandle};
 use crate::ui::helpers::slider_to_duration;
 use crate::ui::pages::library::LibraryRoutes;
 use crate::ui::pages::library::dock::Dock;
@@ -174,6 +175,7 @@ impl Wiremann {
         let library_page = cx.new(|cx| LibraryPage::new(cx));
         let dock = cx.new(|_| Dock::new(playback_slider_state, vol_slider_state));
         let toast_manager = cx.new(|cx| ToastManager::new(cx));
+        cx.set_global(ToastManagerHandle(toast_manager.clone()));
 
         let popout_player = cx.new(|_| PopOutPlayer::new(controlbar));
 
@@ -379,12 +381,6 @@ impl Render for Wiremann {
                 .bg(theme.app_bg)
                 .child(self.titlebar.clone())
                 .child(content)
-                .when(!popout_enabled, |this| {
-                    this.child(self.toast_manager.clone())
-                })
-                .when(!popout_enabled, |this| {
-                    this.child(self.keybinds_overlay.clone())
-                })
                 .when(!popout_enabled && page == Page::Library, |this| {
                     this.child(
                         div()
@@ -398,6 +394,12 @@ impl Render for Wiremann {
                             .px_2()
                             .child(self.dock.clone()),
                     )
+                })
+                .when(!popout_enabled, |this| {
+                    this.child(self.toast_manager.clone())
+                })
+                .when(!popout_enabled, |this| {
+                    this.child(self.keybinds_overlay.clone())
                 })
                 .into_any_element(),
         )

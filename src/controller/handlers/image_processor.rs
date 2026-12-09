@@ -156,8 +156,7 @@ impl Controller {
 
                     cx.notify();
                 });
-                let state = self.state.read(cx).library.clone();
-                let _ = self.cacher_tx.send(CacherCommand::WriteLibraryState(state));
+                self.persist_library_state(cx);
             }
             ImageProcessorEvent::PlaylistThumbnailUnavailable(id) => {
                 cx.global_mut::<ImageCache>().pending_playlists.remove(id);
@@ -188,8 +187,7 @@ impl Controller {
                     }
                     cx.notify();
                 });
-                let state = self.state.read(cx).library.clone();
-                let _ = self.cacher_tx.send(CacherCommand::WriteLibraryState(state));
+                self.persist_library_state(cx);
             }
         }
 
