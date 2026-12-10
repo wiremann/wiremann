@@ -42,6 +42,8 @@ It's got library management, playback, lyrics, listening stats and a bunch of ot
 
 Prebuilt versions are available on the [Releases page](https://github.com/wiremann/wiremann/releases/latest). Grab the one for your platform and you're good to go.
 
+Every release includes a `SHA256SUMS` file with checksums for all downloadable Wiremann packages. GitHub's automatically generated source archives are not included.
+
 ### Windows
 
 Both x86-64 and ARM64 builds are available.
