@@ -83,6 +83,29 @@ jobs:
       - name: Build release (x86_64)
         run: cargo build --release --locked --target ${{ matrix.target }}
 
+      - name: Validate Linux binary and linked dependencies
+        env:
+          BINARY: target/${{ matrix.target }}/release/wiremann
+        run: |
+          set -euo pipefail
+          test -x "$BINARY"
+          file "$BINARY" | grep -q 'x86-64'
+          ldd "$BINARY" | tee /tmp/wiremann-ldd.txt
+          if grep -q 'not found' /tmp/wiremann-ldd.txt; then
+            echo "Linux binary has unresolved shared-library dependencies" >&2
+            exit 1
+          fi
+          required_glibc="$(readelf --version-info "$BINARY" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -Vu | tail -n1)"
+          if [[ -z "$required_glibc" ]]; then
+            echo "Could not determine the binary's required glibc version" >&2
+            exit 1
+          fi
+          echo "Maximum required glibc symbol version: $required_glibc"
+          if [[ "$(printf '%s\n' 2.39 "$required_glibc" | sort -V | tail -n1)" != "2.39" ]]; then
+            echo "Binary requires glibc $required_glibc, newer than Ubuntu 24.04's 2.39 baseline" >&2
+            exit 1
+          fi
+
       - name: Prepare portable directory
         run: |
           mkdir -p dist/wiremann-${{ matrix.arch }}
@@ -102,14 +125,24 @@ jobs:
           EOF
 
       - name: Create archive
+        env:
+          APP_VERSION: ${{ inputs.version }}
         run: |
+          test -x dist/wiremann-${{ matrix.arch }}/wiremann
+          test -s dist/wiremann-${{ matrix.arch }}/icon.png
+          test -s dist/wiremann-${{ matrix.arch }}/wiremann.desktop
           cd dist
-          tar -czf wiremann-linux-${{ matrix.arch }}.tar.gz wiremann-${{ matrix.arch }}/
+          archive="Wiremann-${APP_VERSION}-Linux-${{ matrix.arch }}.tar.gz"
+          tar -czf "$archive" wiremann-${{ matrix.arch }}/
+          tar -tzf "$archive" | grep -Fxq "wiremann-${{ matrix.arch }}/wiremann"
+          tar -tzf "$archive" | grep -Fxq "wiremann-${{ matrix.arch }}/icon.png"
+          tar -tzf "$archive" | grep -Fxq "wiremann-${{ matrix.arch }}/wiremann.desktop"
+          test -s "$archive"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: linux-${{ matrix.arch }}
-          path: dist/wiremann-linux-${{ matrix.arch }}.tar.gz
+          name: linux-${{ inputs.version }}-${{ matrix.arch }}
+          path: dist/Wiremann-${{ inputs.version }}-Linux-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
           retention-days: 7

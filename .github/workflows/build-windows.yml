@@ -19,8 +19,10 @@ jobs:
         include:
           - target: x86_64-pc-windows-msvc
             arch: x86_64
+            package_arch: x64
           - target: aarch64-pc-windows-msvc
             arch: aarch64
+            package_arch: arm64
 
     steps:
       - name: Checkout code
@@ -56,10 +58,34 @@ jobs:
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Create portable directory
+        shell: pwsh
         run: |
-          mkdir -p dist
-          copy target\${{ matrix.target }}\release\wiremann.exe dist\wiremann-${{ matrix.arch }}.exe
-          copy assets\icon.ico dist\icon.ico
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\wiremann.exe" "dist\Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Portable.exe"
+          Copy-Item "assets\icon.ico" "dist\icon.ico"
+
+      - name: Validate portable executable architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        shell: pwsh
+        run: |
+          $binary = "dist\Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Portable.exe"
+          if (-not (Test-Path -Path $binary -PathType Leaf)) { throw "Missing executable: $binary" }
+          if ((Get-Item $binary).Length -eq 0) { throw "Executable is empty: $binary" }
+          $stream = [System.IO.File]::OpenRead((Resolve-Path $binary))
+          try {
+            $reader = [System.IO.BinaryReader]::new($stream)
+            $stream.Position = 0x3c
+            $peOffset = $reader.ReadInt32()
+            $stream.Position = $peOffset + 4
+            $machine = $reader.ReadUInt16()
+          } finally {
+            $stream.Dispose()
+          }
+          $expectedMachine = if ($env:EXPECTED_ARCH -eq 'x86_64') { 0x8664 } else { 0xAA64 }
+          if ($machine -ne $expectedMachine) {
+            throw ("Expected {0} PE machine 0x{1:X4}; got 0x{2:X4}" -f $env:EXPECTED_ARCH, $expectedMachine, $machine)
+          }
 
       - name: Install Inno Setup (only for version tags)
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -91,14 +117,21 @@ jobs:
 
       - name: Rename installer
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
         run: |
-          copy package\inno\Output\WiremannSetup_${{ matrix.arch }}.exe dist\WiremannSetup-${{ matrix.arch }}.exe
+          $source = "package\inno\Output\Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Setup.exe"
+          $destination = "dist\Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Setup.exe"
+          if (-not (Test-Path -Path $source -PathType Leaf)) { throw "Inno Setup did not create $source" }
+          if ((Get-Item $source).Length -eq 0) { throw "Installer is empty: $source" }
+          Copy-Item $source $destination
+          if (-not (Test-Path -Path $destination -PathType Leaf)) { throw "Installer copy failed: $destination" }
+          if ((Get-Item $destination).Length -eq 0) { throw "Copied installer is empty: $destination" }
 
       - name: Upload portable executable
         uses: actions/upload-artifact@v4
         with:
-          name: windows-${{ matrix.arch }}-portable
-          path: dist/wiremann-${{ matrix.arch }}.exe
+          name: windows-${{ inputs.version }}-${{ matrix.package_arch }}-portable
+          path: dist/Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Portable.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -106,7 +139,7 @@ jobs:
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
-          name: windows-${{ matrix.arch }}-installer
-          path: dist/WiremannSetup-${{ matrix.arch }}.exe
+          name: windows-${{ inputs.version }}-${{ matrix.package_arch }}-installer
+          path: dist/Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Setup.exe
           if-no-files-found: error
           retention-days: 7
