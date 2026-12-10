@@ -72,12 +72,58 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      APP_VERSION: ${{ needs.version.outputs.version }}
+      RELEASE_TAG: ${{ github.ref == 'refs/heads/main' && 'latest-unstable' || github.ref_name }}
     steps:
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: Validate release assets and generate checksums
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+
+          expected_assets=(
+            "Wiremann-${APP_VERSION}-Linux-x86_64.tar.gz"
+            "Wiremann-${APP_VERSION}-macOS-Apple-Portable.app.zip"
+            "Wiremann-${APP_VERSION}-macOS-Intel-Portable.app.zip"
+            "Wiremann-${APP_VERSION}-Windows-x64-Portable.exe"
+            "Wiremann-${APP_VERSION}-Windows-arm64-Portable.exe"
+          )
+
+          if [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/v* ]]; then
+            expected_assets+=(
+              "Wiremann-${APP_VERSION}-macOS-Apple.dmg"
+              "Wiremann-${APP_VERSION}-macOS-Intel.dmg"
+              "Wiremann-${APP_VERSION}-Windows-x64-Setup.exe"
+              "Wiremann-${APP_VERSION}-Windows-arm64-Setup.exe"
+            )
+          fi
+
+          for asset in "${expected_assets[@]}"; do
+            if [[ ! -s "dist/$asset" ]]; then
+              echo "Missing or empty required release asset: $asset" >&2
+              exit 1
+            fi
+          done
+
+          printf '%s\n' "${expected_assets[@]}" | LC_ALL=C sort > "$RUNNER_TEMP/release-expected-assets.txt"
+          find dist -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort > "$RUNNER_TEMP/release-found-assets.txt"
+          if ! diff -u "$RUNNER_TEMP/release-expected-assets.txt" "$RUNNER_TEMP/release-found-assets.txt"; then
+            echo "Downloaded build artifacts do not exactly match the expected release assets" >&2
+            exit 1
+          fi
+
+          (
+            cd dist
+            sha256sum "${expected_assets[@]}" > SHA256SUMS
+            sha256sum --check SHA256SUMS
+          )
 
       - name: Publish latest unstable release
         if: github.ref == 'refs/heads/main'
@@ -86,17 +132,48 @@ jobs:
           tag_name: latest-unstable
           name: Latest Unstable Build
           prerelease: true
+          make_latest: false
+          generate_release_notes: true
           overwrite_files: true
-          files: |
-            dist/Wiremann-*-Linux-*.tar.gz
-            dist/Wiremann-*-macOS-*-Portable.app.zip
-            dist/Wiremann-*-Windows-*-Portable.exe
+          fail_on_unmatched_files: true
+          files: dist/*
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish stable release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          generate_release_notes: true
           overwrite_files: true
+          fail_on_unmatched_files: true
           files: dist/*
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Remove stale release assets and verify published assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" --jq '.id')"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets" \
+            --jq '.[] | [.id, .name] | @tsv' > "$RUNNER_TEMP/release-assets.tsv"
+
+          while IFS=$'\t' read -r asset_id asset_name; do
+            if ! grep -Fxq "$asset_name" "$RUNNER_TEMP/release-expected-assets.txt" && [[ "$asset_name" != "SHA256SUMS" ]]; then
+              echo "Removing stale release asset: $asset_name"
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}"
+            fi
+          done < "$RUNNER_TEMP/release-assets.tsv"
+
+          {
+            cat "$RUNNER_TEMP/release-expected-assets.txt"
+            echo SHA256SUMS
+          } | LC_ALL=C sort > "$RUNNER_TEMP/release-expected-published-assets.txt"
+
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets" \
+            --jq '.[].name' | LC_ALL=C sort > "$RUNNER_TEMP/release-published-assets.txt"
+          if ! diff -u "$RUNNER_TEMP/release-expected-published-assets.txt" "$RUNNER_TEMP/release-published-assets.txt"; then
+            echo "Published release assets do not match the validated package set and SHA256SUMS" >&2
+            exit 1
+          fi
