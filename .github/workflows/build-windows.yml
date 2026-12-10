@@ -1,11 +1,10 @@
 name: Build Windows
 
 on:
-  push:
-    branches: [ main ]
-    tags: [ 'v*' ]
-  pull_request:
-    branches: [ main ]
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   build-windows:
@@ -17,9 +16,6 @@ jobs:
             arch: x86_64
           - target: aarch64-pc-windows-msvc
             arch: aarch64
-
-    permissions:
-      contents: write
 
     steps:
       - name: Checkout code
@@ -35,21 +31,24 @@ jobs:
         with:
           path: ~/.cargo/registry
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-registry-
 
-      - name: Cache cargo index
+      - name: Cache cargo git dependencies
         uses: actions/cache@v4
         with:
           path: ~/.cargo/git
           key: ${{ runner.os }}-cargo-git-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-git-
 
       - name: Cache cargo build
         uses: actions/cache@v4
         with:
           path: target
-          key: ${{ runner.os }}-cargo-build-target-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-build-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-build-${{ matrix.target }}-
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Create portable directory
         run: |
@@ -57,54 +56,44 @@ jobs:
           copy target\${{ matrix.target }}\release\wiremann.exe dist\wiremann-${{ matrix.arch }}.exe
           copy assets\icon.ico dist\icon.ico
 
-      - name: Upload portable to Latest Unstable (main and PRs)
-        if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v1
-        with:
-          tag_name: latest-unstable
-          name: Latest Unstable Build
-          prerelease: true
-          files: dist/wiremann-${{ matrix.arch }}.exe
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install Inno Setup (only for semantic version tags)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Install Inno Setup (only for version tags)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: choco install innosetup -y --no-progress
 
       - name: Wait for Inno Setup
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: Start-Sleep -Seconds 5
 
       - name: Build installer (x86_64)
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.arch == 'x86_64'
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && matrix.arch == 'x86_64'
         shell: cmd
         run: |
           "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "package\inno\Wiremann_x86_64.iss"
 
       - name: Build installer (aarch64)
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.arch == 'aarch64'
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && matrix.arch == 'aarch64'
         shell: cmd
         run: |
           "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "package\inno\Wiremann_aarch64.iss"
 
       - name: Rename installer
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: |
           copy package\inno\Output\WiremannSetup_${{ matrix.arch }}.exe dist\WiremannSetup-${{ matrix.arch }}.exe
 
-      - name: Upload to semantic version release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v1
+      - name: Upload portable executable
+        uses: actions/upload-artifact@v4
         with:
-          files: |
-            dist/wiremann-${{ matrix.arch }}.exe
-            dist/WiremannSetup-${{ matrix.arch }}.exe
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: windows-${{ matrix.arch }}-portable
+          path: dist/wiremann-${{ matrix.arch }}.exe
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Cleanup
-        if: always()
-        run: |
-          Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
-          Remove-Item -Recurse -Force target -ErrorAction SilentlyContinue
+      - name: Upload installer
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}-installer
+          path: dist/WiremannSetup-${{ matrix.arch }}.exe
+          if-no-files-found: error
+          retention-days: 7

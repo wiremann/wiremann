@@ -1,0 +1,66 @@
+name: CI and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: wiremann-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    uses: ./.github/workflows/build-linux.yml
+    permissions:
+      contents: read
+
+  build-macos:
+    uses: ./.github/workflows/build-macos.yml
+    permissions:
+      contents: read
+
+  build-windows:
+    uses: ./.github/workflows/build-windows.yml
+    permissions:
+      contents: read
+
+  publish-release:
+    needs: [build-linux, build-macos, build-windows]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish latest unstable release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-unstable
+          name: Latest Unstable Build
+          prerelease: true
+          overwrite_files: true
+          files: |
+            dist/wiremann-linux-*.tar.gz
+            dist/Wiremann-*.app.zip
+            dist/wiremann-*.exe
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish stable release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          overwrite_files: true
+          files: dist/*
+          token: ${{ secrets.GITHUB_TOKEN }}

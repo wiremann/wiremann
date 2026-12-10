@@ -1,11 +1,10 @@
 name: Build Linux
 
 on:
-  push:
-    branches: [ main ]
-    tags: [ 'v*' ]
-  pull_request:
-    branches: [ main ]
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   build-linux:
@@ -15,9 +14,6 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             arch: x86_64
-
-    permissions:
-      contents: write
 
     steps:
       - name: Checkout code
@@ -33,18 +29,21 @@ jobs:
         with:
           path: ~/.cargo/registry
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-registry-
 
-      - name: Cache cargo index
+      - name: Cache cargo git dependencies
         uses: actions/cache@v4
         with:
           path: ~/.cargo/git
           key: ${{ runner.os }}-cargo-git-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-git-
 
       - name: Cache cargo build
         uses: actions/cache@v4
         with:
           path: target
-          key: ${{ runner.os }}-cargo-build-target-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-build-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-build-${{ matrix.target }}-
 
       - name: Install build dependencies
         run: |
@@ -64,8 +63,20 @@ jobs:
             libssl-dev \
             libdbus-1-dev
 
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check
+        run: cargo check --locked
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Run Clippy (warnings currently non-fatal)
+        run: cargo clippy --locked
+
       - name: Build release (x86_64)
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Prepare portable directory
         run: |
@@ -89,29 +100,11 @@ jobs:
         run: |
           cd dist
           tar -czf wiremann-linux-${{ matrix.arch }}.tar.gz wiremann-${{ matrix.arch }}/
-          cd ..
 
-      - name: Upload portable to Latest Unstable (main and PRs)
-        if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v1
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: latest-unstable
-          name: Latest Unstable Build
-          prerelease: true
-          files: dist/wiremann-linux-${{ matrix.arch }}.tar.gz
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload to semantic version release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v1
-        with:
-          files: dist/wiremann-linux-${{ matrix.arch }}.tar.gz
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cleanup
-        if: always()
-        run: |
-          rm -rf dist
-          rm -rf target
+          name: linux-${{ matrix.arch }}
+          path: dist/wiremann-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
