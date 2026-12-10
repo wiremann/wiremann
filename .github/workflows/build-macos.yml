@@ -137,7 +137,7 @@ jobs:
           name: macos-${{ inputs.version }}-${{ matrix.arch }}-app
           path: dist/Wiremann-${{ inputs.version }}-macOS-${{ matrix.arch }}-Portable.app.zip
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
       - name: Upload DMG
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -146,4 +146,4 @@ jobs:
           name: macos-${{ inputs.version }}-${{ matrix.arch }}-dmg
           path: dist/Wiremann-${{ inputs.version }}-macOS-${{ matrix.arch }}.dmg
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30

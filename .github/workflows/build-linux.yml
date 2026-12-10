@@ -145,4 +145,4 @@ jobs:
           name: linux-${{ inputs.version }}-${{ matrix.arch }}
           path: dist/Wiremann-${{ inputs.version }}-Linux-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
