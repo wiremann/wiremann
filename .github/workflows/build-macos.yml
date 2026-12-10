@@ -2,6 +2,11 @@ name: Build macOS
 
 on:
   workflow_call:
+    inputs:
+      version:
+        description: Application version extracted from Cargo.toml
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -72,9 +77,9 @@ jobs:
               <key>CFBundleIdentifier</key>
               <string>com.wiremann.app</string>
               <key>CFBundleVersion</key>
-              <string>0.1.0</string>
+              <string>${{ inputs.version }}</string>
               <key>CFBundleShortVersionString</key>
-              <string>0.1.0</string>
+              <string>${{ inputs.version }}</string>
               <key>CFBundlePackageType</key>
               <string>APPL</string>
               <key>CFBundleIconFile</key>

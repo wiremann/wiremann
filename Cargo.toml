@@ -75,7 +75,6 @@ lto = "thin"
 name = "Wiremann"
 identifier = "com.anantnrg.wiremann"
 icon = ["assets/logos/logo.png"]
-version = "0.3.0"
 resources = []
 copyright = "Copyright (c) Anant Narayan"
 category = "Music"

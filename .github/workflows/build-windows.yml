@@ -2,6 +2,11 @@ name: Build Windows
 
 on:
   workflow_call:
+    inputs:
+      version:
+        description: Application version extracted from Cargo.toml
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -66,15 +71,23 @@ jobs:
 
       - name: Build installer (x86_64)
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && matrix.arch == 'x86_64'
-        shell: cmd
+        env:
+          WIREMANN_APP_VERSION: ${{ inputs.version }}
+          WIREMANN_OUTPUT_BASE_FILENAME: Wiremann-${{ inputs.version }}-Windows-x64-Setup
+        shell: pwsh
         run: |
-          "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "package\inno\Wiremann_x86_64.iss"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "package\inno\Wiremann_x86_64.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build installer (aarch64)
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && matrix.arch == 'aarch64'
-        shell: cmd
+        env:
+          WIREMANN_APP_VERSION: ${{ inputs.version }}
+          WIREMANN_OUTPUT_BASE_FILENAME: Wiremann-${{ inputs.version }}-Windows-arm64-Setup
+        shell: pwsh
         run: |
-          "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "package\inno\Wiremann_aarch64.iss"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "package\inno\Wiremann_aarch64.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Rename installer
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

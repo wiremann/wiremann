@@ -2,6 +2,11 @@ name: Build Linux
 
 on:
   workflow_call:
+    inputs:
+      version:
+        description: Application version extracted from Cargo.toml
+        required: true
+        type: string
 
 permissions:
   contents: read
