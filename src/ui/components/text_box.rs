@@ -1,0 +1,662 @@
+use std::{ops::Range, rc::Rc};
+
+use gpui::{
+    App, Bounds, Context, Element, ElementId, Entity, GlobalElementId, InspectorElementId,
+    InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Rgba, SharedString, Style, Styled,
+    TextColor, TextRun, Window, div, fill, point, prelude::FluentBuilder, px, relative,
+};
+use wgpui_motion::prelude::MotionExt;
+
+use crate::ui::{animations::snappy_interaction_transition, components::icons::Icons};
+
+#[derive(Clone, Copy)]
+pub struct TextBoxColors {
+    pub surface: Rgba,
+    pub border: Rgba,
+    pub focused_border: Rgba,
+    pub text: Rgba,
+    pub placeholder: Rgba,
+    pub caret: Rgba,
+    pub selection: Rgba,
+}
+
+type ChangeHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
+
+pub struct TextBoxState {
+    content: SharedString,
+    selected_range: Range<usize>,
+    selection_reversed: bool,
+    is_selecting: bool,
+    focus_handle: gpui::FocusHandle,
+    last_layout: Option<gpui::ShapedLine>,
+    last_bounds: Option<Bounds<Pixels>>,
+}
+
+impl TextBoxState {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            content: "".into(),
+            selected_range: 0..0,
+            selection_reversed: false,
+            is_selecting: false,
+            focus_handle: cx.focus_handle(),
+            last_layout: None,
+            last_bounds: None,
+        }
+    }
+
+    #[must_use]
+    pub fn value(&self) -> &str {
+        &self.content
+    }
+
+    pub fn set_value(&mut self, value: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.content = value.into();
+        let end = self.content.len();
+        self.selected_range = end..end;
+        self.selection_reversed = false;
+        cx.notify();
+    }
+
+    fn cursor_offset(&self) -> usize {
+        if self.selection_reversed {
+            self.selected_range.start
+        } else {
+            self.selected_range.end
+        }
+    }
+
+    fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        self.selected_range = offset..offset;
+        self.selection_reversed = false;
+        cx.notify();
+    }
+
+    fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        if self.selection_reversed {
+            self.selected_range.start = offset;
+        } else {
+            self.selected_range.end = offset;
+        }
+        if self.selected_range.end < self.selected_range.start {
+            self.selection_reversed = !self.selection_reversed;
+            self.selected_range = self.selected_range.end..self.selected_range.start;
+        }
+        cx.notify();
+    }
+
+    fn previous_boundary(&self, offset: usize) -> usize {
+        self.content[..offset]
+            .char_indices()
+            .next_back()
+            .map_or(0, |(index, _)| index)
+    }
+
+    fn next_boundary(&self, offset: usize) -> usize {
+        self.content[offset..]
+            .chars()
+            .next()
+            .map_or(self.content.len(), |character| {
+                offset + character.len_utf8()
+            })
+    }
+
+    fn previous_word_boundary(&self, mut offset: usize) -> usize {
+        while offset > 0 {
+            let previous = self.previous_boundary(offset);
+            if !self.content[previous..offset]
+                .chars()
+                .next()
+                .is_some_and(char::is_whitespace)
+            {
+                break;
+            }
+            offset = previous;
+        }
+        if offset == 0 {
+            return 0;
+        }
+
+        let word = self.content[self.previous_boundary(offset)..offset]
+            .chars()
+            .next()
+            .is_some_and(is_word_character);
+        while offset > 0 {
+            let previous = self.previous_boundary(offset);
+            let previous_is_word = self.content[previous..offset]
+                .chars()
+                .next()
+                .is_some_and(is_word_character);
+            if previous_is_word != word || (!word && previous_is_word) {
+                break;
+            }
+            offset = previous;
+        }
+        offset
+    }
+
+    fn next_word_boundary(&self, mut offset: usize) -> usize {
+        if offset == self.content.len() {
+            return offset;
+        }
+        let word = self.content[offset..]
+            .chars()
+            .next()
+            .is_some_and(is_word_character);
+        while offset < self.content.len() {
+            let next = self.next_boundary(offset);
+            let next_is_word = self.content[offset..next]
+                .chars()
+                .next()
+                .is_some_and(is_word_character);
+            if next_is_word != word {
+                break;
+            }
+            offset = next;
+        }
+        if word {
+            while offset < self.content.len() {
+                let next = self.next_boundary(offset);
+                if !self.content[offset..next]
+                    .chars()
+                    .next()
+                    .is_some_and(char::is_whitespace)
+                {
+                    break;
+                }
+                offset = next;
+            }
+        }
+        offset
+    }
+
+    fn replace_selection(&mut self, value: &str, cx: &mut Context<Self>) -> bool {
+        let value = value.replace(['\r', '\n'], " ");
+        let range = self.selected_range.clone();
+        let content = format!(
+            "{}{}{}",
+            &self.content[..range.start],
+            value,
+            &self.content[range.end..]
+        );
+        if content == self.content.as_ref() {
+            return false;
+        }
+        let cursor = range.start + value.len();
+        self.content = content.into();
+        self.selected_range = cursor..cursor;
+        self.selection_reversed = false;
+        cx.notify();
+        true
+    }
+
+    fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
+        if self.content.is_empty() {
+            return 0;
+        }
+        let (Some(bounds), Some(line)) = (&self.last_bounds, &self.last_layout) else {
+            return 0;
+        };
+        line.closest_index_for_x(position.x - bounds.left())
+            .min(self.content.len())
+    }
+
+    fn on_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus_handle, cx);
+        self.is_selecting = true;
+        let index = self.index_for_mouse_position(event.position);
+        if event.modifiers.shift {
+            self.select_to(index, cx);
+        } else {
+            self.move_to(index, cx);
+        }
+    }
+
+    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.is_selecting {
+            let index = self.index_for_mouse_position(event.position);
+            self.select_to(index, cx);
+        }
+    }
+
+    fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+        self.is_selecting = false;
+    }
+
+    fn on_key_down(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (bool, bool) {
+        if event.is_held {
+            return (false, false);
+        }
+
+        let original_content = self.content.clone();
+        let key = event.keystroke.key.as_str();
+        let modifiers = event.keystroke.modifiers;
+        let word_modifier = modifiers.control || modifiers.platform;
+        let cursor = self.cursor_offset();
+        let has_selection = !self.selected_range.is_empty();
+
+        let mut text_input = false;
+        match key {
+            "left" => {
+                let target = if has_selection && !modifiers.shift {
+                    self.selected_range.start
+                } else if word_modifier {
+                    self.previous_word_boundary(cursor)
+                } else {
+                    self.previous_boundary(cursor)
+                };
+                if modifiers.shift {
+                    self.select_to(target, cx);
+                } else {
+                    self.move_to(target, cx);
+                }
+            }
+            "right" => {
+                let target = if has_selection && !modifiers.shift {
+                    self.selected_range.end
+                } else if word_modifier {
+                    self.next_word_boundary(cursor)
+                } else {
+                    self.next_boundary(cursor)
+                };
+                if modifiers.shift {
+                    self.select_to(target, cx);
+                } else {
+                    self.move_to(target, cx);
+                }
+            }
+            "home" => {
+                if modifiers.shift {
+                    self.select_to(0, cx);
+                } else {
+                    self.move_to(0, cx);
+                }
+            }
+            "end" => {
+                let end = self.content.len();
+                if modifiers.shift {
+                    self.select_to(end, cx);
+                } else {
+                    self.move_to(end, cx);
+                }
+            }
+            "backspace" | "delete" => {
+                if has_selection {
+                    self.replace_selection("", cx);
+                } else {
+                    let range = if key == "backspace" {
+                        let start = if word_modifier {
+                            self.previous_word_boundary(cursor)
+                        } else {
+                            self.previous_boundary(cursor)
+                        };
+                        start..cursor
+                    } else {
+                        let end = if word_modifier {
+                            self.next_word_boundary(cursor)
+                        } else {
+                            self.next_boundary(cursor)
+                        };
+                        cursor..end
+                    };
+                    self.selected_range = range;
+                    self.replace_selection("", cx);
+                }
+            }
+            "a" if word_modifier => {
+                self.selected_range = 0..self.content.len();
+                self.selection_reversed = false;
+                cx.notify();
+            }
+            "c" if word_modifier => {
+                if has_selection {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                        self.content[self.selected_range.clone()].to_string(),
+                    ));
+                }
+            }
+            "x" if word_modifier => {
+                if has_selection {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                        self.content[self.selected_range.clone()].to_string(),
+                    ));
+                    self.replace_selection("", cx);
+                }
+            }
+            "v" if word_modifier => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    self.replace_selection(&text, cx);
+                }
+            }
+            _ => {
+                let allow_character =
+                    !word_modifier && (!modifiers.alt || event.prefer_character_input);
+                if allow_character
+                    && let Some(character) = event.keystroke.key_char.as_deref()
+                    && !character.is_empty()
+                {
+                    text_input = true;
+                    self.replace_selection(character, cx);
+                }
+            }
+        }
+
+        let handled = text_input
+            || matches!(
+                key,
+                "left" | "right" | "home" | "end" | "backspace" | "delete"
+            )
+            || (word_modifier && matches!(key, "a" | "c" | "x" | "v"));
+        let changed = self.content != original_content;
+        let _ = window;
+        (handled, changed)
+    }
+}
+
+fn is_word_character(character: char) -> bool {
+    character.is_alphanumeric() || character == '_'
+}
+
+#[derive(IntoElement)]
+pub struct TextBox {
+    state: Entity<TextBoxState>,
+    id: SharedString,
+    placeholder: SharedString,
+    icon: Option<Icons>,
+    colors: TextBoxColors,
+    on_change: Option<ChangeHandler>,
+}
+
+impl TextBox {
+    pub fn new<T: Into<SharedString>>(
+        state: &Entity<TextBoxState>,
+        id: T,
+        colors: TextBoxColors,
+    ) -> Self {
+        Self {
+            state: state.clone(),
+            id: id.into(),
+            placeholder: "".into(),
+            icon: None,
+            colors,
+            on_change: None,
+        }
+    }
+
+    #[must_use]
+    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+        self.placeholder = placeholder.into();
+        self
+    }
+
+    #[must_use]
+    pub fn icon(mut self, icon: Icons) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    #[must_use]
+    pub fn on_change(
+        mut self,
+        handler: impl Fn(SharedString, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for TextBox {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = self.state.clone();
+        let content = state.read(cx).content.clone();
+        let selected_range = state.read(cx).selected_range.clone();
+        let cursor_offset = state.read(cx).cursor_offset();
+        let focus_handle = state.read(cx).focus_handle.clone();
+        let focused = focus_handle.is_focused(window);
+        let display_text = if content.is_empty() {
+            self.placeholder.clone()
+        } else {
+            content.clone()
+        };
+        let text_style = window.text_style();
+        let font_size = text_style.font_size.to_pixels(window.rem_size());
+        let run = TextRun {
+            len: display_text.len(),
+            font: text_style.font(),
+            color: TextColor::from(if content.is_empty() {
+                self.colors.placeholder
+            } else {
+                self.colors.text
+            }),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+            letter_spacing: None,
+        };
+        let shaped_line =
+            window
+                .text_system()
+                .shape_line(display_text.clone(), font_size, &[run], None);
+        let caret_x = shaped_line.x_for_index(cursor_offset.min(display_text.len()));
+        let state_for_key = self.state.clone();
+        let change_handler = self.on_change.clone();
+        let id = self.id.clone();
+        let caret = div()
+            .absolute()
+            .left(caret_x)
+            .top(px(3.0))
+            .h(px(18.0))
+            .w(px(1.5))
+            .bg(self.colors.caret)
+            .when(!focused || !selected_range.is_empty(), |this| {
+                this.invisible()
+            })
+            .motion(format!("{}_caret", id))
+            .transition(snappy_interaction_transition());
+
+        let mut field = div()
+            .id(self.id.clone())
+            .relative()
+            .w_full()
+            .h(px(44.0))
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(if focused {
+                self.colors.focused_border
+            } else {
+                self.colors.border
+            })
+            .bg(self.colors.surface)
+            .cursor_text()
+            .track_focus(&focus_handle)
+            .on_mouse_down(
+                MouseButton::Left,
+                window.listener_for(&self.state, |state, event, window, cx| {
+                    state.on_mouse_down(event, window, cx);
+                }),
+            )
+            .on_mouse_move(
+                window.listener_for(&self.state, |state, event, window, cx| {
+                    state.on_mouse_move(event, window, cx)
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                window.listener_for(&self.state, |state, event, window, cx| {
+                    state.on_mouse_up(event, window, cx);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                window.listener_for(&self.state, |state, event, window, cx| {
+                    state.on_mouse_up(event, window, cx);
+                }),
+            )
+            .on_key_down(move |event, window, cx| {
+                let (handled, changed) =
+                    state_for_key.update(cx, |state, cx| state.on_key_down(event, window, cx));
+                if changed && let Some(handler) = &change_handler {
+                    let value = state_for_key.read(cx).content.clone();
+                    handler(value, window, cx);
+                }
+                if handled {
+                    cx.stop_propagation();
+                }
+            });
+
+        if let Some(icon) = self.icon {
+            field = field.child(
+                icon.icon()
+                    .size(px(16.0))
+                    .text_color(self.colors.placeholder),
+            );
+        }
+
+        field.child(
+            div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .h(px(24.0))
+                .overflow_hidden()
+                .child(TextContent {
+                    state: self.state,
+                    display_text,
+                    selection: selected_range,
+                    color: if content.is_empty() {
+                        self.colors.placeholder
+                    } else {
+                        self.colors.text
+                    },
+                    selection_color: self.colors.selection,
+                })
+                .child(caret),
+        )
+    }
+}
+
+struct TextContent {
+    state: Entity<TextBoxState>,
+    display_text: SharedString,
+    selection: Range<usize>,
+    color: Rgba,
+    selection_color: Rgba,
+}
+
+struct TextContentPrepaint {
+    line: gpui::ShapedLine,
+    selection: Option<gpui::PaintQuad>,
+}
+
+impl IntoElement for TextContent {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for TextContent {
+    type RequestLayoutState = ();
+    type PrepaintState = TextContentPrepaint;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let mut style = Style::default();
+        style.size.width = relative(1.0).into();
+        style.size.height = window.line_height().into();
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        _: &mut App,
+    ) -> Self::PrepaintState {
+        let style = window.text_style();
+        let run = TextRun {
+            len: self.display_text.len(),
+            font: style.font(),
+            color: TextColor::from(self.color),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+            letter_spacing: None,
+        };
+        let line = window.text_system().shape_line(
+            self.display_text.clone(),
+            style.font_size.to_pixels(window.rem_size()),
+            &[run],
+            None,
+        );
+        let selection = (!self.selection.is_empty()).then(|| {
+            fill(
+                Bounds::from_corners(
+                    point(
+                        bounds.left() + line.x_for_index(self.selection.start),
+                        bounds.top(),
+                    ),
+                    point(
+                        bounds.left() + line.x_for_index(self.selection.end),
+                        bounds.bottom(),
+                    ),
+                ),
+                self.selection_color,
+            )
+        });
+        TextContentPrepaint { line, selection }
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(selection) = prepaint.selection.take() {
+            window.paint_quad(selection);
+        }
+        let line = prepaint.line.clone();
+        let _ = line.paint(bounds.origin, window.line_height(), window, cx);
+        self.state.update(cx, |state, _| {
+            state.last_bounds = Some(bounds);
+            state.last_layout = Some(line);
+        });
+    }
+}
