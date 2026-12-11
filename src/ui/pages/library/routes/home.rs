@@ -773,6 +773,26 @@ impl Render for HomeSection {
             ));
         }
 
+        rows.push(
+            div().w_full().mt_4().max_w(px(520.0)).child(
+                TextBox::new(
+                    &self.search,
+                    "library_home_search",
+                    TextBoxColors {
+                        surface: rgb(0x15151E),
+                        border: rgba(0x8B82AA3D),
+                        focused_border: rgb(0xB49AFF),
+                        text: rgb(0xF5F2FF),
+                        placeholder: rgb(0x9B95AC),
+                        caret: rgb(0xD5C2FF),
+                        selection: rgba(0x8866FF66),
+                    },
+                )
+                .icon(Icons::Search)
+                .placeholder("Search your library"),
+            ),
+        );
+
         let scroll_handle = self.scroll_handle.clone();
 
         div()
@@ -828,25 +848,6 @@ impl Render for HomeSection {
                                 "{track_count} tracks · {album_count} albums · \
                          {artist_count} artists · {playlist_count} playlists"
                             )),
-                    )
-                    .child(
-                        div().mt_4().max_w(px(520.0)).child(
-                            TextBox::new(
-                                &self.search,
-                                "library_home_search",
-                                TextBoxColors {
-                                    surface: rgb(0x15151E),
-                                    border: rgba(0x8B82AA3D),
-                                    focused_border: rgb(0xB49AFF),
-                                    text: rgb(0xF5F2FF),
-                                    placeholder: rgb(0x9B95AC),
-                                    caret: rgb(0xD5C2FF),
-                                    selection: rgba(0x8866FF66),
-                                },
-                            )
-                            .icon(Icons::Search)
-                            .placeholder("Search your library"),
-                        ),
                     ),
             )
             .child(div().flex_1().min_h_0().min_w_0().p_4().children(rows))
