@@ -50,10 +50,12 @@ impl ResizeState {
         self.width
     }
 
+    #[must_use]
     pub fn is_resizing(&self) -> bool {
         self.is_resizing
     }
 
+    #[must_use]
     pub fn motion_generation(&self) -> u64 {
         self.motion_generation
     }
@@ -176,10 +178,10 @@ impl RenderOnce for ResizeHandle {
                 },
             ))
             .on_mouse_up(MouseButton::Left, move |_, _, cx| {
-                state_for_mouse_up.update(cx, |state, cx| state.finish_drag(cx));
+                state_for_mouse_up.update(cx, ResizeState::finish_drag);
             })
             .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
-                state_for_mouse_up_out.update(cx, |state, cx| state.finish_drag(cx));
+                state_for_mouse_up_out.update(cx, ResizeState::finish_drag);
             })
             .motion(("resize_handle", entity_id))
             .transition(page_transition())

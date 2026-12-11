@@ -15,5 +15,5 @@ use super::{
 };
 
 pub(super) fn notify_image_views(cx: &mut App, view: &Entity<Wiremann>) {
-    view.update(cx, |this, cx| this.notify_image_views(cx));
+    view.update(cx, super::super::ui::wiremann::Wiremann::notify_image_views);
 }

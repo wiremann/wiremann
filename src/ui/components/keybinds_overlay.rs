@@ -141,7 +141,7 @@ impl Render for KeybindsOverlay {
             .transition(page_transition())
             .enter(|style| style.opacity(0.0))
             .exit_when(!visible, |style| style.opacity(0.0))
-            .on_exit_complete(move |_, _, cx| {
+            .on_exit_complete(move |(), _, cx| {
                 overlay_entity.update(cx, |this, cx| {
                     this.mounted = false;
                     cx.notify();

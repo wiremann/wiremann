@@ -73,9 +73,10 @@ impl Render for Dock {
                     _ => Icons::Volume2,
                 }
             };
-            let title = current
-                .map(|track| track.title.to_string())
-                .unwrap_or_else(|| "No track selected".to_string());
+            let title = current.map_or_else(
+                || "No track selected".to_string(),
+                |track| track.title.to_string(),
+            );
             let artist = current
                 .map(|track| {
                     track

@@ -9,7 +9,7 @@ use crate::ui::{animations::page_transition, components::icons::icon, theme::The
 use super::{SettingsCategory, SettingsSection};
 
 pub(super) fn render(
-    settings: Entity<SettingsSection>,
+    settings: &Entity<SettingsSection>,
     selected: SettingsCategory,
     width: f32,
     theme: &Theme,
@@ -28,7 +28,7 @@ pub(super) fn render(
         .pt_5()
         .children(SettingsCategory::ALL.into_iter().map(|category| {
             let active = category == selected;
-            let entity = settings.clone();
+            let entity = (*settings).clone();
             div()
                 .id(format!("settings_category_{}", category.key()))
                 .w_full()
@@ -52,7 +52,9 @@ pub(super) fn render(
                 .hover(|style| style.text_color(theme.settings_sidebar_text_active))
                 .on_click(move |_, _, cx| {
                     let stopped_recording = entity.update(cx, |settings, cx| {
-                        if settings.selected != category {
+                        if settings.selected == category {
+                            false
+                        } else {
                             settings.selected = category;
                             settings.generation = settings.generation.wrapping_add(1);
                             settings.open_dropdown = None;
@@ -68,8 +70,6 @@ pub(super) fn render(
                             }
                             cx.notify();
                             stopped_recording
-                        } else {
-                            false
                         }
                     });
                     if stopped_recording {

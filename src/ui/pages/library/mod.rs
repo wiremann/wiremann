@@ -33,6 +33,8 @@ use gpui::{
     ParentElement, Point, Render, ScrollHandle, Styled, UniformListScrollHandle, Window, div, px,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use wgpui_motion::prelude::MotionExt;
 
 #[repr(u64)]
@@ -222,7 +224,7 @@ impl LibraryPage {
         let sort_choices = if settings.library.remember_sorting_choices {
             settings.library.sort_choices.clone()
         } else {
-            Default::default()
+            BTreeMap::default()
         };
         let albums_sort = initial_sort(
             &sort_choices,
@@ -287,7 +289,7 @@ impl LibraryPage {
                         )
                     }),
                     sort,
-                    sorted_ids: Default::default(),
+                    sorted_ids: Arc::default(),
                     sort_cache_key: None,
                 }
             }),
@@ -312,7 +314,7 @@ impl LibraryPage {
                         )
                     }),
                     sort,
-                    sorted_ids: Default::default(),
+                    sorted_ids: Arc::default(),
                     sort_cache_key: None,
                 }
             }),
@@ -340,7 +342,7 @@ impl LibraryPage {
                         )
                     }),
                     sort,
-                    sorted_ids: Default::default(),
+                    sorted_ids: Arc::default(),
                     sort_cache_key: None,
                 }
             }),
@@ -367,7 +369,7 @@ impl LibraryPage {
                         )
                     }),
                     sort,
-                    sorted_ids: Default::default(),
+                    sorted_ids: Arc::default(),
                     sort_cache_key: None,
                 }
             }),
@@ -648,9 +650,7 @@ impl Render for LibraryPage {
             .w_full()
             .h_full()
             .map(move |this| {
-                if !is_transitioning {
-                    this.child(section_el).into_any_element()
-                } else {
+                if is_transitioning {
                     let transition_state = transition_state.clone();
                     let generation = transition.generation;
 
@@ -662,7 +662,7 @@ impl Render for LibraryPage {
                         .transition(page_transition())
                         .enter(move |style| style.top(px(360.0 * direction)).opacity(0.0))
                         .base(|style| style.top(px(0.0)).opacity(1.0))
-                        .on_settle(move |_, _, cx| {
+                        .on_settle(move |(), _, cx| {
                             transition_state.update(cx, |state, cx| {
                                 if state.generation == generation && state.target == section {
                                     state.settled = section;
@@ -672,6 +672,8 @@ impl Render for LibraryPage {
                             });
                         })
                         .into_any_element()
+                } else {
+                    this.child(section_el).into_any_element()
                 }
             });
 

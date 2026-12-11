@@ -54,6 +54,7 @@ pub struct DropdownMenuPosition {
 }
 
 impl DropdownMenuLayout {
+    #[must_use]
     pub fn standard() -> Self {
         Self {
             padding: px(4.0),
@@ -67,6 +68,7 @@ impl DropdownMenuLayout {
         }
     }
 
+    #[must_use]
     pub fn compact() -> Self {
         Self {
             padding: px(8.0),

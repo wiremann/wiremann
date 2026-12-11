@@ -9,7 +9,7 @@ use super::{
 
 pub(super) fn render(
     settings: &SettingsSection,
-    entity: Entity<SettingsSection>,
+    entity: &Entity<SettingsSection>,
     theme: &Theme,
 ) -> Vec<AnyElement> {
     vec![

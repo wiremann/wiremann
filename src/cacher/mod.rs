@@ -97,9 +97,8 @@ impl Cacher {
                         revision,
                         state,
                     }) {
-                        let scan_id = match error.0 {
-                            CacheJob::PersistScanLibrary { scan_id, .. } => scan_id,
-                            _ => unreachable!(),
+                        let CacheJob::PersistScanLibrary { scan_id, .. } = error.0 else {
+                            unreachable!()
                         };
                         let _ = self.tx.send(CacherEvent::ScanLibraryPersisted {
                             scan_id,
@@ -123,9 +122,8 @@ impl Cacher {
                         favorites,
                         playback,
                     }) {
-                        let mutation_id = match error.0 {
-                            CacheJob::PersistLibraryMutation { mutation_id, .. } => mutation_id,
-                            _ => unreachable!(),
+                        let CacheJob::PersistLibraryMutation { mutation_id, .. } = error.0 else {
+                            unreachable!()
                         };
                         let _ = self.tx.send(CacherEvent::LibraryMutationPersisted {
                             mutation_id,
@@ -370,9 +368,8 @@ impl Cacher {
             let mut backlog: Vec<CacheJob> = Vec::new();
             loop {
                 match rx.recv() {
-                    Ok(CacheJob::AckAppState) => break,
+                    Ok(CacheJob::AckAppState) | Err(_) => break,
                     Ok(job) => backlog.push(job),
-                    Err(_) => break,
                 }
             }
 
@@ -389,19 +386,19 @@ impl Cacher {
                             tracks = state.tracks.len(),
                             "processing WriteLibraryState"
                         );
-                        if !library_revisions.should_write(revision) {
+                        if library_revisions.should_write(revision) {
+                            let result = rt.block_on(db.write_library(&state));
+                            if result.is_ok() {
+                                library_revisions.record_persisted(revision);
+                            }
+                            result
+                        } else {
                             info!(
                                 revision,
                                 highest_seen = library_revisions.highest_seen,
                                 "skipping stale library snapshot"
                             );
                             Ok(())
-                        } else {
-                            let result = rt.block_on(db.write_library(&state));
-                            if result.is_ok() {
-                                library_revisions.record_persisted(revision);
-                            }
-                            result.map_err(Into::into)
                         }
                     }
                     CacheJob::PersistScanLibrary {
@@ -409,7 +406,9 @@ impl Cacher {
                         revision,
                         state,
                     } => {
-                        let result = if !library_revisions.should_write(revision) {
+                        let result = if library_revisions.should_write(revision) {
+                            rt.block_on(db.write_library(&state))
+                        } else {
                             info!(
                                 revision,
                                 highest_seen = library_revisions.highest_seen,
@@ -422,8 +421,6 @@ impl Cacher {
                                     "scan snapshot superseded by a library write that was not persisted",
                                 )))
                             }
-                        } else {
-                            rt.block_on(db.write_library(&state))
                         };
                         if result.is_ok() {
                             library_revisions.record_persisted(revision);
@@ -432,7 +429,7 @@ impl Cacher {
                         let _ = cacher
                             .tx
                             .send(CacherEvent::ScanLibraryPersisted { scan_id, error });
-                        result.map_err(Into::into)
+                        result
                     }
                     CacheJob::PersistLibraryMutation {
                         mutation_id,
@@ -442,16 +439,14 @@ impl Cacher {
                         favorites,
                         playback,
                     } => {
-                        let library_result = if !library_revisions.should_write(revision) {
-                            if library_revisions.is_persisted(revision) {
-                                Ok(())
-                            } else {
-                                Err(CacherError::IoError(std::io::Error::other(
-                                    "library mutation superseded by a write that was not persisted",
-                                )))
-                            }
-                        } else {
+                        let library_result = if library_revisions.should_write(revision) {
                             rt.block_on(db.write_library(&state))
+                        } else if library_revisions.is_persisted(revision) {
+                            Ok(())
+                        } else {
+                            Err(CacherError::IoError(std::io::Error::other(
+                                "library mutation superseded by a write that was not persisted",
+                            )))
                         };
                         if library_result.is_ok() {
                             library_revisions.record_persisted(revision);
@@ -466,7 +461,7 @@ impl Cacher {
                         let _ = cacher
                             .tx
                             .send(CacherEvent::LibraryMutationPersisted { mutation_id, error });
-                        result.map_err(Into::into)
+                        result
                     }
                     CacheJob::WriteQueueState(state) => {
                         info!(
@@ -474,7 +469,7 @@ impl Cacher {
                             queue_len = state.tracks.len(),
                             "processing WriteQueueState"
                         );
-                        rt.block_on(db.write_queue(&state)).map_err(Into::into)
+                        rt.block_on(db.write_queue(&state))
                     }
                     CacheJob::WriteFavorites(ids) => {
                         info!(
@@ -482,7 +477,7 @@ impl Cacher {
                             count = ids.len(),
                             "processing WriteFavorites"
                         );
-                        rt.block_on(db.write_favorites(&ids)).map_err(Into::into)
+                        rt.block_on(db.write_favorites(&ids))
                     }
                     CacheJob::WriteMetrics(metrics) => {
                         info!(
@@ -490,9 +485,9 @@ impl Cacher {
                             metrics = metrics.tracks.len(),
                             "processing WriteMetrics"
                         );
-                        rt.block_on(db.write_metrics(&metrics)).map_err(Into::into)
+                        rt.block_on(db.write_metrics(&metrics))
                     }
-                    CacheJob::ClearMetrics => rt.block_on(db.clear_metrics()).map_err(Into::into),
+                    CacheJob::ClearMetrics => rt.block_on(db.clear_metrics()),
                     CacheJob::WritePlaybackState(state) => {
                         info!(action = "app_state_worker::WritePlaybackState", current = ?state.current, index = state.current_index, "processing WritePlaybackState");
                         io::write_playback_state_to_disk(&cacher.app_paths.data, &state)
@@ -612,7 +607,7 @@ async fn recover_pending_music_source_removals(
 ) -> Result<(), String> {
     for operation in operations {
         let removed_ids = db
-            .recover_music_source_removal(&operation)
+            .recover_music_source_removal(operation)
             .await
             .map_err(|error| error.to_string())?;
         let mut state = db

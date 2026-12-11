@@ -202,7 +202,7 @@ impl StatsSection {
                                 top_artist
                                     .map(|(name, plays)| vec![name, format!("{plays} plays")])
                                     .unwrap_or_default(),
-                                &theme,
+                                theme,
                             ))
                             .child(Self::banner_pill(
                                 "TOP TRACK",
@@ -211,7 +211,7 @@ impl StatsSection {
                                         vec![title, format!("{artist} · {plays} plays")]
                                     })
                                     .unwrap_or_default(),
-                                &theme,
+                                theme,
                             )),
                     ),
             )
@@ -254,7 +254,7 @@ impl StatsSection {
             .child(Self::stat_card(
                 stats.total_plays.to_string(),
                 "Total plays",
-                &theme,
+                theme,
             ))
             .child(Self::stat_card(
                 stats.total_tracks_listened.to_string(),

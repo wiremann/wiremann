@@ -21,6 +21,7 @@ pub struct WindowGeometry {
 }
 
 impl WindowGeometry {
+    #[must_use]
     pub fn from_bounds(bounds: gpui::Bounds<gpui::Pixels>, maximized: bool) -> Self {
         Self {
             x: bounds.origin.x.to_f64() as f32,
@@ -212,10 +213,12 @@ impl LayoutStore {
         }
     }
 
+    #[must_use]
     pub fn window_geometry(&self) -> Option<WindowGeometry> {
         self.file.window
     }
 
+    #[must_use]
     pub fn layout(&self) -> LayoutState {
         self.file.layout
     }
@@ -246,6 +249,7 @@ impl LayoutStore {
         Ok(())
     }
 
+    #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
     }

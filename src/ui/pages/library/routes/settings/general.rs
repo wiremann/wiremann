@@ -9,7 +9,7 @@ use super::{
 
 pub(super) fn render(
     settings: &SettingsSection,
-    entity: Entity<SettingsSection>,
+    entity: &Entity<SettingsSection>,
     theme: &Theme,
 ) -> Vec<AnyElement> {
     vec![
@@ -24,7 +24,7 @@ pub(super) fn render(
                     "Open Wiremann to",
                     "Choose the first page shown at launch.",
                     &string_options(["Player", "Library Home"]),
-                    entity.clone(),
+                    entity,
                     settings.dropdown("startup_location"),
                     settings.open_dropdown == Some("startup_location"),
                     theme,
@@ -34,7 +34,7 @@ pub(super) fn render(
                     "resume_playback",
                     "Resume playback on launch",
                     "Continue from where you left off.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("resume_playback"),
                     theme,
                 )
@@ -54,7 +54,7 @@ pub(super) fn render(
                     "remember_window",
                     "Remember window size and position",
                     "Restore the last window dimensions and placement.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("remember_window"),
                     theme,
                 )
@@ -63,7 +63,7 @@ pub(super) fn render(
                     "remember_layout",
                     "Remember layout",
                     "Restore sidebar and panel layout.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("remember_layout"),
                     theme,
                 )
@@ -83,7 +83,7 @@ pub(super) fn render(
                     "system_media",
                     "System media integration",
                     "Expose playback controls to system media controls.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("system_media"),
                     theme,
                 )

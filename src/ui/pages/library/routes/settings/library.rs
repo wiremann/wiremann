@@ -9,7 +9,7 @@ use super::{
 
 pub(super) fn render(
     settings: &SettingsSection,
-    entity: Entity<SettingsSection>,
+    entity: &Entity<SettingsSection>,
     theme: &Theme,
 ) -> Vec<AnyElement> {
     vec![
@@ -23,7 +23,7 @@ pub(super) fn render(
                     "remember_sorting",
                     "Remember sorting choices",
                     "Keep your preferred sort order for each collection.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("remember_sorting"),
                     theme,
                 )
@@ -43,7 +43,7 @@ pub(super) fn render(
                     "scan_mp3",
                     "MP3",
                     "MPEG audio",
-                    entity.clone(),
+                    entity,
                     settings.toggle("scan_mp3"),
                     theme,
                 )
@@ -52,7 +52,7 @@ pub(super) fn render(
                     "scan_flac",
                     "FLAC",
                     "Free Lossless Audio Codec",
-                    entity.clone(),
+                    entity,
                     settings.toggle("scan_flac"),
                     theme,
                 )
@@ -61,7 +61,7 @@ pub(super) fn render(
                     "scan_wav",
                     "WAV",
                     "Waveform audio",
-                    entity.clone(),
+                    entity,
                     settings.toggle("scan_wav"),
                     theme,
                 )
@@ -70,7 +70,7 @@ pub(super) fn render(
                     "scan_m4a",
                     "M4A",
                     "MPEG-4 audio",
-                    entity.clone(),
+                    entity,
                     settings.toggle("scan_m4a"),
                     theme,
                 )
@@ -79,7 +79,7 @@ pub(super) fn render(
                     "scan_ogg",
                     "OGG",
                     "Ogg Vorbis",
-                    entity.clone(),
+                    entity,
                     settings.toggle("scan_ogg"),
                     theme,
                 )
@@ -88,7 +88,7 @@ pub(super) fn render(
                     "scan_aac",
                     "AAC",
                     "Advanced Audio Coding",
-                    entity.clone(),
+                    entity,
                     settings.toggle("scan_aac"),
                     theme,
                 )
@@ -97,7 +97,7 @@ pub(super) fn render(
                     "scan_opus",
                     "Opus",
                     "Opus audio",
-                    entity.clone(),
+                    entity,
                     settings.toggle("scan_opus"),
                     theme,
                 )
@@ -106,7 +106,7 @@ pub(super) fn render(
                     "scan_aiff",
                     "AIFF",
                     "Audio Interchange File Format",
-                    entity.clone(),
+                    entity,
                     settings.toggle("scan_aiff"),
                     theme,
                 )

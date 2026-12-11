@@ -12,7 +12,7 @@ use super::{
 
 pub(super) fn render(
     settings: &SettingsSection,
-    entity: Entity<SettingsSection>,
+    entity: &Entity<SettingsSection>,
     text_size: f32,
     active_theme_name: &str,
     theme: &Theme,
@@ -51,7 +51,7 @@ pub(super) fn render(
                     "album_art_colors",
                     "Use album art colours in Player background",
                     "Tint the player background using the current artwork.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("album_art_colors"),
                     theme,
                 )
@@ -80,7 +80,7 @@ pub(super) fn render(
                     "reduce_motion",
                     "Reduce motion",
                     "Reduce non-essential movement and transitions.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("reduce_motion"),
                     theme,
                 )

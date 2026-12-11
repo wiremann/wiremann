@@ -172,8 +172,6 @@ pub fn read_legacy_library(cache_dir: &Path) -> Option<LibraryState> {
         .playlists
         .into_iter()
         .map(|(id, p)| {
-            let _legacy_source = p.source;
-            let _legacy_folder_path = p.folder_path;
             let playlist = Playlist {
                 id: PlaylistId(Uuid::parse_str(&id).unwrap_or_default()),
                 name: p.name.into(),

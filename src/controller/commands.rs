@@ -78,7 +78,7 @@ pub enum CacherCommand {
     ClearLyricsCache,
     ClearListeningHistory,
 
-    /// Acknowledge that the controller has applied the initial AppState loaded
+    /// Acknowledge that the controller has applied the initial `AppState` loaded
     /// from the cacher. Used to avoid race where pre-load writes overwrite
     /// the persisted state before the controller applies it.
     AckAppStateLoaded,

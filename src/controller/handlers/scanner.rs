@@ -201,7 +201,7 @@ impl Controller {
                     self.handle_scan_persisted(
                         cx,
                         *scan_id,
-                        Some("database worker is unavailable".to_string()),
+                        Some("database worker is unavailable"),
                         view,
                     )?;
                 }
@@ -216,7 +216,7 @@ impl Controller {
         &mut self,
         cx: &mut App,
         scan_id: ScanId,
-        error: Option<String>,
+        error: Option<&str>,
         view: &Entity<Wiremann>,
     ) -> Result<(), ControllerError> {
         if *self.active_scan.lock().unwrap() != Some(scan_id) {

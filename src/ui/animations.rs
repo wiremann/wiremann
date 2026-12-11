@@ -8,10 +8,12 @@ pub const SNAPPY_INTERACTION_SPRING: Spring = Spring {
     ..Spring::SNAPPY
 };
 
+#[must_use]
 pub fn page_transition() -> Transition {
     Transition::new(PAGE_TRANSITION_DURATION).curve(expo_in_out())
 }
 
+#[must_use]
 pub fn snappy_interaction_transition() -> Transition {
     Transition::spring(SNAPPY_INTERACTION_SPRING)
 }

@@ -10,7 +10,7 @@ use super::{
 
 pub(super) fn render(
     settings: &SettingsSection,
-    entity: Entity<SettingsSection>,
+    entity: &Entity<SettingsSection>,
     theme: &Theme,
 ) -> Vec<AnyElement> {
     vec![
@@ -24,7 +24,7 @@ pub(super) fn render(
                     "online_lookups",
                     "Allow online lookups",
                     "Enable online lyrics and artwork lookups.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("online_lookups"),
                     theme,
                 )
@@ -33,7 +33,7 @@ pub(super) fn render(
                     "listening_statistics",
                     "Collect listening statistics",
                     "Store play counts, listening time, and skips.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("listening_statistics"),
                     theme,
                 )

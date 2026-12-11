@@ -245,6 +245,7 @@ impl Controller {
             .is_ok()
     }
 
+    #[must_use]
     pub fn take_scan_result(&self, scan_id: ScanId) -> Option<ScanResult> {
         let mut results = self.scan_results.lock().unwrap();
         if !results.get(&scan_id)?.complete {
@@ -375,12 +376,12 @@ impl Controller {
         let _ = self.audio_tx.send(AudioCommand::GetPosition);
     }
 
-    pub fn scan_dir(&self, path: PathBuf) {
+    pub fn scan_dir(&self, path: &Path) {
         let _ = self.queue_directory_scan(path);
     }
 
-    fn queue_directory_scan(&self, path: PathBuf) -> Result<(), MusicSourceError> {
-        let path = normalize_music_source_path(&path)?;
+    fn queue_directory_scan(&self, path: &Path) -> Result<(), MusicSourceError> {
+        let path = normalize_music_source_path(path)?;
         if let Some(source) = self.pending_source_removal() {
             return Err(MusicSourceError::RemovalInProgress(source));
         }
@@ -455,7 +456,7 @@ impl Controller {
         if !inserted {
             return Ok(false);
         }
-        if let Err(error) = self.queue_directory_scan(path.clone()) {
+        if let Err(error) = self.queue_directory_scan(&path) {
             cx.global_mut::<SettingsStore>()
                 .remove_music_source(&path)?;
             return Err(error);
@@ -468,7 +469,7 @@ impl Controller {
         if !self.registered_music_sources(cx).contains(&path) {
             return Err(MusicSourceError::NotRegistered(path));
         }
-        self.queue_directory_scan(path)
+        self.queue_directory_scan(&path)
     }
 
     pub fn rescan_all_music_sources(&self, cx: &App) -> Result<usize, MusicSourceError> {
@@ -477,7 +478,7 @@ impl Controller {
         }
         let sources = self.registered_music_sources(cx);
         for source in &sources {
-            self.queue_directory_scan(source.clone())?;
+            self.queue_directory_scan(source)?;
         }
         Ok(sources.len())
     }
@@ -807,7 +808,7 @@ impl Controller {
         self.persist_queue_state(cx, state);
     }
 
-    pub fn scan_track(&self, path: PathBuf) {
+    pub fn scan_track(&self, path: &Path) {
         if let Some(source) = self.pending_source_removal() {
             tracing::warn!(
                 path = %path.display(),
@@ -820,14 +821,14 @@ impl Controller {
             .active_track_imports
             .lock()
             .unwrap()
-            .entry(path.clone())
+            .entry(path.to_path_buf())
             .or_default() += 1;
         if self
             .scanner_tx
-            .send(ScannerCommand::ScanTrack(path.clone()))
+            .send(ScannerCommand::ScanTrack(path.to_path_buf()))
             .is_err()
         {
-            self.finish_track_import(&path);
+            self.finish_track_import(path);
             tracing::warn!(path = %path.display(), "scanner unavailable for single-track import");
         }
     }
@@ -1109,13 +1110,13 @@ impl Controller {
             if let Some(artist) = artists.get(aid) {
                 if let Some(image_id) = artist.image_id {
                     cache_ids.push(image_id);
-                } else if let Some(track_id) = artist.tracks.first() {
-                    if let Some(track) = tracks.get(track_id) {
-                        if let Some(image_id) = track.image_id {
-                            cache_ids.push(image_id);
-                        } else {
-                            track_ids.push(*track_id);
-                        }
+                } else if let Some(track_id) = artist.tracks.first()
+                    && let Some(track) = tracks.get(track_id)
+                {
+                    if let Some(image_id) = track.image_id {
+                        cache_ids.push(image_id);
+                    } else {
+                        track_ids.push(*track_id);
                     }
                 }
             }
@@ -1188,8 +1189,7 @@ impl Controller {
     fn now_secs() -> u64 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0)
+            .map_or(0, |d| d.as_secs())
     }
 
     pub fn finalize_metrics_session(&self, cx: &mut App, completed: bool) {
@@ -1266,7 +1266,7 @@ impl Controller {
 
     pub fn clear_listening_history(&self, cx: &mut App) {
         self.state.update(cx, |state, cx| {
-            state.metrics = Default::default();
+            state.metrics = crate::controller::state::ListenMetrics::default();
             state.metrics_session = None;
             cx.notify();
         });
@@ -1293,7 +1293,13 @@ impl Controller {
             })
             .collect::<Vec<_>>();
 
-        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)).then(b.3.cmp(&a.3)));
+        ranked.sort_by_key(|entry| {
+            (
+                std::cmp::Reverse(entry.1),
+                std::cmp::Reverse(entry.2),
+                std::cmp::Reverse(entry.3),
+            )
+        });
 
         ranked
             .into_iter()
@@ -1313,7 +1319,7 @@ impl Controller {
             .map(|(id, m)| (*id, m.last_played.unwrap_or(0)))
             .collect::<Vec<_>>();
 
-        ranked.sort_by(|a, b| b.1.cmp(&a.1));
+        ranked.sort_by_key(|entry| std::cmp::Reverse(entry.1));
 
         ranked.into_iter().take(limit).map(|(id, _)| id).collect()
     }
@@ -1323,9 +1329,9 @@ impl Controller {
 
         let mut agg = HashMap::<ArtistId, u32>::new();
 
-        for (id, m) in state.metrics.tracks.iter() {
+        for (id, m) in &state.metrics.tracks {
             if let Some(track) = state.library.tracks.get(id) {
-                for artist_id in track.artists.iter() {
+                for artist_id in &track.artists {
                     *agg.entry(*artist_id).or_default() += m.play_count;
                 }
             }
@@ -1358,35 +1364,35 @@ impl Controller {
     pub fn listen_stats(&self, cx: &App) -> ListenStats {
         let state = self.state.read(cx);
 
-        let mut stats = ListenStats::default();
+        let mut summary = ListenStats::default();
 
-        let mut artist_plays = HashMap::<ArtistId, u32>::new();
-        let mut album_plays = HashMap::<AlbumId, u32>::new();
+        let mut artist_totals = HashMap::<ArtistId, u32>::new();
+        let mut album_totals = HashMap::<AlbumId, u32>::new();
 
         let mut top_tracks = Vec::new();
 
-        for (id, m) in state.metrics.tracks.iter() {
+        for (id, m) in &state.metrics.tracks {
             let Some(track) = state.library.tracks.get(id) else {
                 continue;
             };
 
-            stats.total_plays += u64::from(m.play_count);
-            stats.total_skips += u64::from(m.skip_count);
-            stats.total_play_time += m.play_time;
+            summary.total_plays += u64::from(m.play_count);
+            summary.total_skips += u64::from(m.skip_count);
+            summary.total_play_time += m.play_time;
 
             if m.play_count > 0 {
-                stats.total_tracks_listened += 1;
+                summary.total_tracks_listened += 1;
             }
 
             if let Some(first) = m.first_played {
-                stats.first_listen = Some(match stats.first_listen {
+                summary.first_listen = Some(match summary.first_listen {
                     Some(prev) => prev.min(first),
                     None => first,
                 });
             }
 
             if let Some(last) = m.last_played {
-                stats.last_listen = Some(match stats.last_listen {
+                summary.last_listen = Some(match summary.last_listen {
                     Some(prev) => prev.max(last),
                     None => last,
                 });
@@ -1394,11 +1400,11 @@ impl Controller {
 
             top_tracks.push((*id, m.clone()));
 
-            for artist_id in track.artists.iter() {
-                *artist_plays.entry(*artist_id).or_default() += m.play_count;
+            for artist_id in &track.artists {
+                *artist_totals.entry(*artist_id).or_default() += m.play_count;
             }
 
-            *album_plays.entry(track.album).or_default() += m.play_count;
+            *album_totals.entry(track.album).or_default() += m.play_count;
         }
 
         top_tracks.sort_by(|a, b| {
@@ -1407,9 +1413,9 @@ impl Controller {
                 .then(b.1.play_time.cmp(&a.1.play_time))
                 .then(b.1.last_played.cmp(&a.1.last_played))
         });
-        stats.top_tracks = top_tracks.into_iter().take(10).collect();
+        summary.top_tracks = top_tracks.into_iter().take(10).collect();
 
-        let mut top_artists = artist_plays
+        let mut top_artists = artist_totals
             .into_iter()
             .map(|(id, plays)| {
                 let name = state
@@ -1422,13 +1428,13 @@ impl Controller {
             })
             .collect::<Vec<_>>();
         top_artists.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
-        stats.top_artists = top_artists
+        summary.top_artists = top_artists
             .into_iter()
             .take(10)
             .map(|(id, plays, _)| (id, plays))
             .collect();
 
-        let mut top_albums = album_plays
+        let mut top_albums = album_totals
             .into_iter()
             .map(|(id, plays)| {
                 let name = state
@@ -1441,13 +1447,13 @@ impl Controller {
             })
             .collect::<Vec<_>>();
         top_albums.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
-        stats.top_albums = top_albums
+        summary.top_albums = top_albums
             .into_iter()
             .take(10)
             .map(|(id, plays, _)| (id, plays))
             .collect();
 
-        stats
+        summary
     }
 }
 
@@ -1492,7 +1498,7 @@ pub fn pick_playlist_thumbnail_tracks<S: ::std::hash::BuildHasher>(
 
     for id in candidates {
         if let Some(track) = library_tracks.get(&id)
-            && albums.insert(track.album.clone())
+            && albums.insert(track.album)
             && let Some(source) = track.get_valid_source()
         {
             chosen.push(source.path.clone());
@@ -1510,7 +1516,7 @@ pub fn pick_playlist_thumbnail_tracks<S: ::std::hash::BuildHasher>(
             }
 
             if let Some(track) = library_tracks.get(id)
-                && albums.insert(track.album.clone())
+                && albums.insert(track.album)
                 && let Some(source) = track.get_valid_source()
             {
                 chosen.push(source.path.clone());

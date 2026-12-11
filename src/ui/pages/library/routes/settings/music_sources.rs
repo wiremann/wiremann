@@ -13,7 +13,7 @@ use super::SettingsSection;
 
 pub(super) fn render(
     settings: &SettingsSection,
-    entity: Entity<SettingsSection>,
+    entity: &Entity<SettingsSection>,
     theme: &Theme,
 ) -> Vec<AnyElement> {
     let sources = settings.music_sources.clone();
@@ -94,7 +94,7 @@ pub(super) fn render(
                                                     .collect::<std::collections::HashMap<_, _>>();
                                                 (result, sources, scan_states)
                                             });
-                                            let _ = entity.update(cx, |settings, cx| {
+                                            let () = entity.update(cx, |settings, cx| {
                                                 settings.source_error = result.err().map(|error| {
                                                     format!(
                                                         "Could not register {}: {error}",
@@ -240,7 +240,7 @@ pub(super) fn render(
             let source_for_rescan = source.clone();
             let source_for_remove = source.clone();
             let mut row = div()
-                .id(format!("music_source_{}", source_label))
+                .id(format!("music_source_{source_label}"))
                 .w_full()
                 .flex()
                 .flex_col()

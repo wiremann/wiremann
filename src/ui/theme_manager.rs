@@ -131,14 +131,17 @@ impl ThemeManager {
         Ok(Self { themes })
     }
 
+    #[must_use]
     pub fn themes(&self) -> &[AvailableTheme] {
         &self.themes
     }
 
+    #[must_use]
     pub fn get(&self, id: &str) -> Option<&AvailableTheme> {
         self.themes.iter().find(|theme| theme.metadata.id == id)
     }
 
+    #[must_use]
     pub fn default_theme(&self) -> &AvailableTheme {
         &self.themes[0]
     }

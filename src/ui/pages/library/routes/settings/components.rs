@@ -66,7 +66,7 @@ pub(super) fn group(
     _settings: &SettingsSection,
     theme: &Theme,
 ) -> impl IntoElement {
-    let group = div()
+    div()
         .id(format!("settings_group_{id}"))
         .w_full()
         .pb_5()
@@ -85,9 +85,7 @@ pub(super) fn group(
                 .text_color(theme.settings_muted)
                 .child(description),
         )
-        .children(rows);
-
-    group
+        .children(rows)
 }
 
 pub(super) fn setting_row(
@@ -146,10 +144,11 @@ pub(super) fn toggle_row(
     id: &'static str,
     title: &'static str,
     description: &'static str,
-    settings: Entity<SettingsSection>,
+    settings: &Entity<SettingsSection>,
     value: bool,
     theme: &Theme,
 ) -> impl IntoElement {
+    let settings = (*settings).clone();
     let control = toggle::toggle(id, value, theme, move |_, _, cx| {
         settings.update(cx, |state, cx| {
             let enabled = state.toggles.entry(id).or_insert(value);
@@ -167,20 +166,21 @@ pub(super) fn toggle_row(
     setting_row(id, title, description, control, theme)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn dropdown_row(
     id: &'static str,
     title: &'static str,
     description: &'static str,
     options: &[String],
-    settings: Entity<SettingsSection>,
+    settings: &Entity<SettingsSection>,
     selected: usize,
     _opened: bool,
     theme: &Theme,
 ) -> impl IntoElement {
     let current = selected.min(options.len().saturating_sub(1));
     let value = options.get(current).cloned().unwrap_or_default();
-    let state_for_toggle = settings.clone();
-    let settings_for_bounds = settings.clone();
+    let state_for_toggle = (*settings).clone();
+    let settings_for_bounds = (*settings).clone();
     let control = div().w_full().max_w(px(168.0)).child(observe_bounds(
         format!("settings_dropdown_anchor_{id}"),
         dropdown::button(id, value, dropdown_colors(theme), move |_, _, cx| {
@@ -210,13 +210,13 @@ pub(super) fn dropdown_row(
 pub(super) fn dropdown_menu(
     id: &'static str,
     options: &[String],
-    settings: Entity<SettingsSection>,
+    settings: &Entity<SettingsSection>,
     selected: usize,
     anchor: Bounds<Pixels>,
     page: Bounds<Pixels>,
     theme: &Theme,
 ) -> impl IntoElement {
-    let state = settings.clone();
+    let state = (*settings).clone();
     dropdown::menu(
         id,
         options,
@@ -243,10 +243,11 @@ pub(super) fn checkbox_row(
     id: &'static str,
     title: &'static str,
     description: &'static str,
-    settings: Entity<SettingsSection>,
+    settings: &Entity<SettingsSection>,
     value: bool,
     theme: &Theme,
 ) -> impl IntoElement {
+    let settings = (*settings).clone();
     let control = checkbox::checkbox(id, value, theme, move |_, _, cx| {
         settings.update(cx, |state, cx| {
             let enabled = state.toggles.entry(id).or_insert(value);
@@ -391,14 +392,15 @@ pub(super) fn search_input(
         })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn shortcut_row(
     id: &'static str,
     action: &'static str,
-    bindings: Vec<String>,
-    conflict: Option<String>,
-    settings: Entity<SettingsSection>,
+    bindings: &[String],
+    conflict: Option<&str>,
+    settings: &Entity<SettingsSection>,
     recording: bool,
-    recording_focus: FocusHandle,
+    recording_focus: &FocusHandle,
     theme: &Theme,
 ) -> impl IntoElement {
     let displayed_bindings = if recording {
@@ -406,7 +408,7 @@ pub(super) fn shortcut_row(
     } else if bindings.is_empty() {
         vec!["Unassigned".to_string()]
     } else {
-        bindings
+        bindings.to_vec()
     };
 
     div()
@@ -454,14 +456,15 @@ pub(super) fn shortcut_row(
                             displayed_bindings
                                 .into_iter()
                                 .map(|binding| {
-                                    let settings = settings.clone();
+                                    let settings = (*settings).clone();
                                     let recording_focus = recording_focus.clone();
                                     let key_labels = if recording {
                                         vec!["Listening…".to_string()]
                                     } else {
                                         key_labels(&binding)
                                     };
-                                    let chord = div()
+
+                                    div()
                                         .id(format!("settings_shortcut_binding_{id}_{binding}"))
                                         .flex()
                                         .items_center()
@@ -517,8 +520,7 @@ pub(super) fn shortcut_row(
                                                     .child(key);
                                                 separator.into_iter().chain([label])
                                             },
-                                        ));
-                                    chord
+                                        ))
                                 })
                                 .collect::<Vec<_>>(),
                         ),

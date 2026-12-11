@@ -117,7 +117,7 @@ impl Scanner {
                         &scan_record,
                         &tx,
                         metadata_workers,
-                    )
+                    );
                 }));
                 if outcome.is_err() {
                     error!(scan_id = ?scan_id, path = %worker_path.display(), "scan worker panicked");
@@ -215,12 +215,7 @@ fn scan_directory(
     let mut errors = Vec::new();
     let mut files_found = 0;
 
-    if !path.is_dir() {
-        errors.push(ScanError {
-            path: Some(path.to_path_buf()),
-            message: "scan path is not a readable directory".to_string(),
-        });
-    } else {
+    if path.is_dir() {
         for entry in WalkDir::new(path) {
             match entry {
                 Ok(entry) if entry.file_type().is_file() => {
@@ -257,6 +252,11 @@ fn scan_directory(
                 }),
             }
         }
+    } else {
+        errors.push(ScanError {
+            path: Some(path.to_path_buf()),
+            message: "scan path is not a readable directory".to_string(),
+        });
     }
 
     let _ = tx.send(ScannerEvent::ScanFilesFound {
@@ -270,38 +270,52 @@ fn scan_directory(
     });
 
     process_scan_files(
-        scan_id,
-        path,
-        files,
+        &files,
         errors,
+        &ScanProcessingContext {
+            scan_id,
+            root: path,
+            scan_record,
+            tx,
+            started_at,
+            workers,
+        },
+    );
+}
+
+struct ScanProcessingContext<'a> {
+    scan_id: ScanId,
+    root: &'a Path,
+    scan_record: &'a ScanRecord,
+    tx: &'a Sender<ScannerEvent>,
+    started_at: Instant,
+    workers: usize,
+}
+
+fn process_scan_files(
+    files: &[PathBuf],
+    mut errors: Vec<ScanError>,
+    context: &ScanProcessingContext<'_>,
+) {
+    let ScanProcessingContext {
+        scan_id,
+        root,
         scan_record,
         tx,
         started_at,
         workers,
-    );
-}
-
-fn process_scan_files(
-    scan_id: ScanId,
-    root: &Path,
-    files: Vec<PathBuf>,
-    mut errors: Vec<ScanError>,
-    scan_record: &ScanRecord,
-    tx: &Sender<ScannerEvent>,
-    started_at: Instant,
-    workers: usize,
-) {
+    } = context;
     let total = files.len();
     let mut batch = Vec::with_capacity(32);
     let (job_tx, job_rx) = crossbeam_channel::unbounded::<(usize, PathBuf)>();
     let (result_tx, result_rx) =
         crossbeam_channel::unbounded::<(usize, Result<ScannedTrackBatchItem, String>)>();
-    let worker_count = workers.max(1).min(total.max(1));
+    let worker_count = (*workers).max(1).min(total.max(1));
 
     for _ in 0..worker_count {
         let job_rx = job_rx.clone();
         let result_tx = result_tx.clone();
-        let scan_record = scan_record.clone();
+        let scan_record = (*scan_record).clone();
         let _ = std::thread::Builder::new()
             .name("scan-metadata".to_string())
             .spawn(move || {
@@ -357,7 +371,7 @@ fn process_scan_files(
                 let tracks = std::mem::take(&mut batch);
                 if tx
                     .send(ScannerEvent::UpsertTracks {
-                        scan_id: Some(scan_id),
+                        scan_id: Some(*scan_id),
                         tracks,
                     })
                     .is_err()
@@ -373,7 +387,7 @@ fn process_scan_files(
             next_index += 1;
             if next_index.is_multiple_of(16) || next_index == total {
                 let _ = tx.send(ScannerEvent::Processed {
-                    scan_id,
+                    scan_id: *scan_id,
                     processed: next_index,
                     total,
                 });
@@ -384,7 +398,7 @@ fn process_scan_files(
     if !batch.is_empty()
         && tx
             .send(ScannerEvent::UpsertTracks {
-                scan_id: Some(scan_id),
+                scan_id: Some(*scan_id),
                 tracks: batch,
             })
             .is_err()
@@ -402,7 +416,10 @@ fn process_scan_files(
         elapsed_ms = started_at.elapsed().as_millis(),
         "scan work finished"
     );
-    let _ = tx.send(ScannerEvent::ScanWorkFinished { scan_id, errors });
+    let _ = tx.send(ScannerEvent::ScanWorkFinished {
+        scan_id: *scan_id,
+        errors,
+    });
 }
 
 fn scan_file(path: &Path, scan_record: &ScanRecord) -> Result<ScannedTrackBatchItem, ScannerError> {

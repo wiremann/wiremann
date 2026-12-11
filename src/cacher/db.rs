@@ -57,6 +57,13 @@ fn from_artist_hex(s: &str) -> ArtistId {
     ArtistId(u64::from_str_radix(s, 16).unwrap_or_default())
 }
 
+fn sqlite_integer<T>(value: T) -> Result<i64, CacherError>
+where
+    i64: TryFrom<T>,
+{
+    i64::try_from(value).map_err(|_| CacherError::SqliteIntegerOutOfRange)
+}
+
 impl Db {
     /// Opens the persistent database, importing the previous cache copy once.
     pub async fn connect(data_dir: &Path, cache_dir: &Path) -> Result<Self, CacherError> {
@@ -325,7 +332,7 @@ impl Db {
             )
             .bind(album_hex(album.id))
             .bind(album.name.to_string())
-            .bind(album.duration.as_millis() as i64)
+            .bind(sqlite_integer(album.duration.as_millis())?)
             .bind(album.image_id.map(image_hex))
             .execute(&mut *tx)
             .await?;
@@ -335,7 +342,7 @@ impl Db {
                     "INSERT INTO album_artists (album_id, position, artist_id) VALUES (?1, ?2, ?3)",
                 )
                 .bind(album_hex(album.id))
-                .bind(pos as i64)
+                .bind(sqlite_integer(pos)?)
                 .bind(artist_hex(*artist))
                 .execute(&mut *tx)
                 .await?;
@@ -346,7 +353,7 @@ impl Db {
                     "INSERT INTO album_tracks (album_id, position, track_id) VALUES (?1, ?2, ?3)",
                 )
                 .bind(album_hex(album.id))
-                .bind(pos as i64)
+                .bind(sqlite_integer(pos)?)
                 .bind(track_hex(*track))
                 .execute(&mut *tx)
                 .await?;
@@ -363,7 +370,7 @@ impl Db {
             .bind(track_hex(track.id))
             .bind(track.title.to_string())
             .bind(album_hex(track.album))
-            .bind(track.duration.as_millis() as i64)
+            .bind(sqlite_integer(track.duration.as_millis())?)
             .bind(track.image_id.map(image_hex))
             .execute(&mut *tx)
             .await?;
@@ -373,10 +380,10 @@ impl Db {
                     "INSERT INTO track_sources (track_id, position, path, size, modified) VALUES (?1, ?2, ?3, ?4, ?5)",
                 )
                 .bind(track_hex(track.id))
-                .bind(pos as i64)
+                .bind(sqlite_integer(pos)?)
                 .bind(source.path.to_string_lossy().to_string())
-                .bind(source.size as i64)
-                .bind(source.modified as i64)
+                .bind(sqlite_integer(source.size)?)
+                .bind(sqlite_integer(source.modified)?)
                 .execute(&mut *tx)
                 .await?;
             }
@@ -386,7 +393,7 @@ impl Db {
                     "INSERT INTO track_artists (track_id, position, artist_id) VALUES (?1, ?2, ?3)",
                 )
                 .bind(track_hex(track.id))
-                .bind(pos as i64)
+                .bind(sqlite_integer(pos)?)
                 .bind(artist_hex(*artist))
                 .execute(&mut *tx)
                 .await?;
@@ -402,7 +409,7 @@ impl Db {
                     "INSERT INTO artist_tracks (artist_id, position, track_id) VALUES (?1, ?2, ?3)",
                 )
                 .bind(artist_hex(artist.id))
-                .bind(pos as i64)
+                .bind(sqlite_integer(pos)?)
                 .bind(track_hex(*track))
                 .execute(&mut *tx)
                 .await?;
@@ -413,7 +420,7 @@ impl Db {
                     "INSERT INTO artist_albums (artist_id, position, album_id) VALUES (?1, ?2, ?3)",
                 )
                 .bind(artist_hex(artist.id))
-                .bind(pos as i64)
+                .bind(sqlite_integer(pos)?)
                 .bind(album_hex(*album))
                 .execute(&mut *tx)
                 .await?;
@@ -431,7 +438,7 @@ impl Db {
             )
             .bind(playlist.id.0.to_string())
             .bind(playlist.name.to_string())
-            .bind(playlist.duration.as_secs() as i64)
+            .bind(sqlite_integer(playlist.duration.as_secs())?)
             .bind(playlist.image_id.map(image_hex))
             .execute(&mut *tx)
             .await?;
@@ -441,7 +448,7 @@ impl Db {
                     "INSERT INTO playlist_tracks (playlist_id, position, track_id) VALUES (?1, ?2, ?3)",
                 )
                 .bind(playlist.id.0.to_string())
-                .bind(pos as i64)
+                .bind(sqlite_integer(pos)?)
                 .bind(track_hex(*track))
                 .execute(&mut *tx)
                 .await?;
@@ -716,7 +723,7 @@ impl Db {
 
         for (pos, track) in state.tracks.iter().enumerate() {
             sqlx::query("INSERT INTO queue_tracks (position, track_id) VALUES (?1, ?2)")
-                .bind(pos as i64)
+                .bind(sqlite_integer(pos)?)
                 .bind(track_hex(*track))
                 .execute(&mut *tx)
                 .await?;
@@ -724,8 +731,8 @@ impl Db {
 
         for (pos, index) in state.order.iter().enumerate() {
             sqlx::query("INSERT INTO queue_order (position, order_index) VALUES (?1, ?2)")
-                .bind(pos as i64)
-                .bind(*index as i64)
+                .bind(sqlite_integer(pos)?)
+                .bind(sqlite_integer(*index)?)
                 .execute(&mut *tx)
                 .await?;
         }
@@ -765,7 +772,7 @@ impl Db {
 
         for (pos, id) in ids.iter().enumerate() {
             sqlx::query("INSERT INTO favorites (position, track_id) VALUES (?1, ?2)")
-                .bind(pos as i64)
+                .bind(sqlite_integer(pos)?)
                 .bind(track_hex(*id))
                 .execute(&mut *tx)
                 .await?;
@@ -800,11 +807,11 @@ impl Db {
                 "INSERT INTO track_metrics (track_id, play_count, play_time_secs, first_played, last_played, skip_count) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )
             .bind(track_hex(*id))
-            .bind(m.play_count as i64)
-            .bind(m.play_time.as_secs() as i64)
-            .bind(m.first_played.map(|v| v as i64))
-            .bind(m.last_played.map(|v| v as i64))
-            .bind(m.skip_count as i64)
+            .bind(i64::from(m.play_count))
+            .bind(sqlite_integer(m.play_time.as_secs())?)
+            .bind(m.first_played.map(sqlite_integer).transpose()?)
+            .bind(m.last_played.map(sqlite_integer).transpose()?)
+            .bind(i64::from(m.skip_count))
             .execute(&mut *tx)
             .await?;
         }

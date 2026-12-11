@@ -284,7 +284,7 @@ impl Render for TracksSection {
                     )
                 }),
                 SortField::Duration => {
-                    ids.sort_by_cached_key(|id| (library.tracks[id].duration, id.0))
+                    ids.sort_by_cached_key(|id| (library.tracks[id].duration, id.0));
                 }
                 SortField::FileName => ids.sort_by_cached_key(|id| {
                     let file_name = library.tracks[id]
@@ -339,8 +339,8 @@ impl Render for TracksSection {
                     )
                     .child(sort_controls(
                         "tracks_sort",
-                        self.sort.clone(),
-                        self.sort_menu.clone(),
+                        &self.sort,
+                        &self.sort_menu,
                         cx,
                     )),
             )

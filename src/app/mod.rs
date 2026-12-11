@@ -48,7 +48,11 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                 "saved theme is unavailable; using the built-in default theme"
             );
             let default_theme = theme_manager.default_theme();
-            settings.settings.appearance.theme_id = default_theme.metadata.id.clone();
+            settings
+                .settings
+                .appearance
+                .theme_id
+                .clone_from(&default_theme.metadata.id);
             if let Err(error) = settings.save() {
                 tracing::error!(
                     path = %settings.path().display(),
