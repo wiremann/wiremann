@@ -77,8 +77,8 @@ jobs:
       - name: Test
         run: cargo test --locked
 
-      - name: Run Clippy (warnings currently non-fatal)
-        run: cargo clippy --locked
+      - name: Run Clippy
+        run: cargo clippy --locked -- -D warnings
 
       - name: Build release (x86_64)
         run: cargo build --release --locked --target ${{ matrix.target }}
