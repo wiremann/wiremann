@@ -7,6 +7,7 @@ mod sort;
 use crate::controller::state::{AlbumId, ArtistId, PlaylistId};
 use crate::ui::animations::page_transition;
 use crate::ui::components::resize_handle::{ResizeHandle, ResizeSide, ResizeState};
+use crate::ui::components::text_box::TextBoxState;
 use crate::ui::components::virtual_grid::VirtualGridScrollController;
 use crate::ui::pages::library::routes::album::AlbumViewSection;
 use crate::ui::pages::library::routes::albums::AlbumsSection;
@@ -349,9 +350,14 @@ impl LibraryPage {
             favorites: cx.new(|_| FavoritesSection {
                 scroll_handle: UniformListScrollHandle::new(),
             }),
-            home: cx.new(|cx| HomeSection {
-                scroll_handle: ScrollHandle::new(),
-                avail_width: cx.new(|_| 800.0),
+            home: cx.new(|cx| {
+                let search = cx.new(TextBoxState::new);
+                cx.observe(&search, |_, _, cx| cx.notify()).detach();
+                HomeSection {
+                    scroll_handle: ScrollHandle::new(),
+                    avail_width: cx.new(|_| 800.0),
+                    search,
+                }
             }),
             tracks: cx.new(|cx| {
                 let sort = cx.new(|_| tracks_sort);

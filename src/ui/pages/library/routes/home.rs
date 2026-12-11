@@ -2,7 +2,8 @@ use crate::ui::components::bounds_observer::observe_bounds;
 use gpui::{
     App, Context, Div, Entity, FontWeight, ImageSource, InteractiveElement, IntoElement, ObjectFit,
     ParentElement, Pixels, Render, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage,
-    Window, div, gradient_color_stop, img, linear_gradient, prelude::FluentBuilder, px, rems,
+    Window, div, gradient_color_stop, img, linear_gradient, prelude::FluentBuilder, px, rems, rgb,
+    rgba,
 };
 
 use crate::{
@@ -13,8 +14,10 @@ use crate::{
     ui::{
         components::{
             Page,
+            icons::Icons,
             image_cache::{ImageCache, image_with_loader},
             scrollbar::{RightPad, floating_scrollbar},
+            text_box::{TextBox, TextBoxColors, TextBoxState},
         },
         pages::library::LibraryRoutes,
         theme::Theme,
@@ -27,6 +30,7 @@ const HOME_GRID_GAP: f32 = 16.0;
 pub struct HomeSection {
     pub scroll_handle: ScrollHandle,
     pub avail_width: Entity<f64>,
+    pub search: Entity<TextBoxState>,
 }
 
 #[allow(dead_code)]
@@ -824,6 +828,25 @@ impl Render for HomeSection {
                                 "{track_count} tracks · {album_count} albums · \
                          {artist_count} artists · {playlist_count} playlists"
                             )),
+                    )
+                    .child(
+                        div().mt_4().max_w(px(520.0)).child(
+                            TextBox::new(
+                                &self.search,
+                                "library_home_search",
+                                TextBoxColors {
+                                    surface: rgb(0x15151E),
+                                    border: rgba(0x8B82AA3D),
+                                    focused_border: rgb(0xB49AFF),
+                                    text: rgb(0xF5F2FF),
+                                    placeholder: rgb(0x9B95AC),
+                                    caret: rgb(0xD5C2FF),
+                                    selection: rgba(0x8866FF66),
+                                },
+                            )
+                            .icon(Icons::Search)
+                            .placeholder("Search your library"),
+                        ),
                     ),
             )
             .child(div().flex_1().min_h_0().min_w_0().p_4().children(rows))
