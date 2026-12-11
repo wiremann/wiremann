@@ -136,8 +136,7 @@ impl Controller {
                             .join(", ");
                         let album = track
                             .album(&state.library)
-                            .map(|a| a.name.to_string())
-                            .unwrap_or_default();
+                            .map_or_else(String::new, |a| a.name.to_string());
                         clean_track_title(&mut t, &mut a);
                         let settings = &cx.global::<SettingsStore>().settings;
                         if settings.artwork.fetch_online && settings.privacy.allow_online_lookups {
@@ -159,8 +158,7 @@ impl Controller {
                         .join(", ");
                     let album_str = track
                         .album(&state.library)
-                        .map(|a| a.name.to_string())
-                        .unwrap_or_default();
+                        .map_or_else(String::new, |a| a.name.to_string());
 
                     self.system_integration_tx
                         .send(SystemIntegrationCommand::SetMetadata {

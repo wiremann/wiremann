@@ -300,8 +300,7 @@ impl Controller {
                             .join(", ");
                         let album_str = track
                             .album(&state.library)
-                            .map(|a| a.name.to_string())
-                            .unwrap_or_default();
+                            .map_or_else(String::new, |a| a.name.to_string());
 
                         self.system_integration_tx
                             .send(SystemIntegrationCommand::SetMetadata {
@@ -489,8 +488,7 @@ impl Controller {
                         .join(", ");
                     let album_str = track
                         .album(&self.state.read(cx).library)
-                        .map(|a| a.name.to_string())
-                        .unwrap_or_default();
+                        .map_or_else(String::new, |a| a.name.to_string());
 
                     let mut title = track.title.to_string();
                     let mut artist = artist_str;

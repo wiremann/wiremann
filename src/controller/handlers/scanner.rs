@@ -286,8 +286,7 @@ impl Controller {
                 .join(", ");
             let album = track
                 .album(&state_ref.library)
-                .map(|a| a.name.to_string())
-                .unwrap_or_default();
+                .map_or_else(String::new, |a| a.name.to_string());
             if let Some(idx) = title.find(" - ") {
                 let prefix = title[..idx].trim().to_string();
                 let suffix = title[idx + 3..].trim().to_string();

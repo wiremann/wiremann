@@ -56,7 +56,8 @@ impl Render for Dock {
                 .playback
                 .current
                 .and_then(|id| state.library.tracks.get(&id));
-            let total_duration = current.map(|track| track.duration).unwrap_or_default();
+            let total_duration =
+                current.map_or_else(std::time::Duration::default, |track| track.duration);
             let elapsed = state.playback.position.min(total_duration);
             let seek_percentage = if total_duration.as_secs_f32() > 0.0 {
                 elapsed.as_secs_f32() / total_duration.as_secs_f32() * 100.0

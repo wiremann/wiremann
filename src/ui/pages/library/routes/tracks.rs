@@ -291,8 +291,7 @@ impl Render for TracksSection {
                         .sources
                         .first()
                         .and_then(|source| source.path.file_name())
-                        .map(|name| name.to_string_lossy().to_lowercase())
-                        .unwrap_or_default();
+                        .map_or_else(String::new, |name| name.to_string_lossy().to_lowercase());
                     (file_name, id.0)
                 }),
                 SortField::Name | SortField::TrackCount | SortField::AlbumCount => {

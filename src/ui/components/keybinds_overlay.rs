@@ -256,10 +256,9 @@ fn format_binding(binding: &str) -> String {
             key if key.chars().count() == 1 => key.to_ascii_uppercase(),
             key => {
                 let mut chars = key.chars();
-                chars
-                    .next()
-                    .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
-                    .unwrap_or_default()
+                chars.next().map_or_else(String::new, |first| {
+                    first.to_uppercase().collect::<String>() + chars.as_str()
+                })
             }
         })
         .collect::<Vec<_>>()
