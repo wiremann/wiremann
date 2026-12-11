@@ -42,6 +42,8 @@ It's got library management, playback, lyrics, listening stats and a bunch of ot
 
 Prebuilt versions are available on the [Releases page](https://github.com/wiremann/wiremann/releases/latest). Grab the one for your platform and you're good to go.
 
+Every release includes a `SHA256SUMS` file with checksums for all downloadable Wiremann packages. GitHub's automatically generated source archives are not included.
+
 ### Windows
 
 Both x86-64 and ARM64 builds are available.
@@ -49,7 +51,7 @@ Both x86-64 and ARM64 builds are available.
 **Installer (recommended)**
 
 1. Head over to the [latest release](https://github.com/wiremann/wiremann/releases/latest).
-2. Download `WiremannSetup-x86_64.exe` (64-bit PCs) or `WiremannSetup-aarch64.exe` (ARM64), depending on your system.
+2. Download `Wiremann-<version>-Windows-x64-Setup.exe` (64-bit PCs) or `Wiremann-<version>-Windows-arm64-Setup.exe` (ARM64), depending on your system.
 3. Run the installer and follow the instructions.
 4. Launch Wiremann from the Start menu or desktop shortcut.
 
@@ -57,18 +59,18 @@ Both x86-64 and ARM64 builds are available.
 
 Don't want an installer? That's fine too.
 
-Download `wiremann-x86_64.exe` or `wiremann-aarch64.exe` from the same release and run it. No installation required.
+Download `Wiremann-<version>-Windows-x64-Portable.exe` or `Wiremann-<version>-Windows-arm64-Portable.exe` from the same release and run it. No installation required.
 
 ### Linux
 
 Currently, prebuilt Linux binaries are available for x86-64.
 
-1. Download `wiremann-linux-x86_64.tar.gz` from the [latest release](https://github.com/wiremann/wiremann/releases/latest).
+1. Download `Wiremann-<version>-Linux-x86_64.tar.gz` from the [latest release](https://github.com/wiremann/wiremann/releases/latest).
 2. Open a terminal in the directory where you downloaded it.
 3. Extract the archive:
 
 ```bash
-tar -xzf wiremann-linux-x86_64.tar.gz
+tar -xzf Wiremann-*-Linux-x86_64.tar.gz
 ```
 
 4. Enter the extracted directory and launch Wiremann:
@@ -80,6 +82,8 @@ cd wiremann-x86_64
 
 That's it. The archive also includes an icon and a `.desktop` file.
 
+Linux releases are built on Ubuntu 24.04 (glibc 2.39). CI records the executable's exact required GLIBC symbol version and fails if it exceeds that build baseline. The executable is dynamically linked and also needs runtime libraries including ALSA, DBus, X11, and XCB; older distributions or systems missing those libraries may not run it.
+
 ### macOS
 
 Both Intel and Apple Silicon builds are available.
@@ -88,8 +92,8 @@ You can download either a DMG or an app ZIP:
 
 | Architecture | DMG | ZIP |
 |---|---|---|
-| Intel (x86-64) | `Wiremann-x86_64.dmg` | `Wiremann-x86_64.app.zip` |
-| Apple Silicon (ARM64) | `Wiremann-aarch64.dmg` | `Wiremann-aarch64.app.zip` |
+| Intel (x86-64) | `Wiremann-<version>-macOS-Intel.dmg` | `Wiremann-<version>-macOS-Intel-Portable.app.zip` |
+| Apple Silicon (ARM64) | `Wiremann-<version>-macOS-Apple.dmg` | `Wiremann-<version>-macOS-Apple-Portable.app.zip` |
 
 **Using the DMG:**
 

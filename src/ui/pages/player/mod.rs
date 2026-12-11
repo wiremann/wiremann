@@ -224,8 +224,7 @@ impl Render for PlayerPage {
                     .join(", "),
                 track
                     .album(&state.library)
-                    .map(|a| a.name.to_string())
-                    .unwrap_or_default(),
+                    .map_or_else(String::new, |a| a.name.to_string()),
             )
         } else {
             (String::new(), String::new())
@@ -751,7 +750,7 @@ impl Render for PlayerPage {
                             .child(
                                 div()
                                     .h_full()
-                                    .when(is_portrait, |this| this.w_full())
+                                    .when(is_portrait, gpui::Styled::w_full)
                                     .when(!is_portrait, |this| this.w(px(panel_width)))
                                     .flex_shrink_0()
                                     .flex()
@@ -996,7 +995,7 @@ impl Render for PlayerPage {
                                                     style.left(px(offset)).opacity(0.0)
                                                 })
                                                 .base(|style| style.left(px(0.0)).opacity(1.0))
-                                                .on_settle(move |_, _, cx| {
+                                                .on_settle(move |(), _, cx| {
                                                     if *panel_state.read(cx) == selected_panel {
                                                         transition_state.update(cx, |state, cx| {
                                                             if state.generation == generation

@@ -216,7 +216,7 @@ impl Render for ToastManager {
                             .exit_when(phase == ToastPhase::Exiting, |style| {
                                 style.left(px(16.0)).opacity(0.0)
                             })
-                            .on_exit_complete(move |_, _, cx| {
+                            .on_exit_complete(move |(), _, cx| {
                                 toasts.update(cx, |list, cx| {
                                     list.retain(|toast| toast.id != id);
                                     cx.notify();
@@ -326,21 +326,21 @@ impl Render for ToastManager {
                                     "Unique tracks",
                                     theme.scan_organizer_discovered_value,
                                     format!("scan_count_{}_discovered", scan_id.0),
-                                    theme,
+                                    &theme,
                                 ))
                                 .child(scan_count_card(
                                     new_count,
                                     "New",
                                     theme.scan_organizer_new_value,
                                     format!("scan_count_{}_new", scan_id.0),
-                                    theme,
+                                    &theme,
                                 ))
                                 .child(scan_count_card(
                                     updated_count,
                                     "Updated",
                                     theme.scan_organizer_updated_value,
                                     format!("scan_count_{}_updated", scan_id.0),
-                                    theme,
+                                    &theme,
                                 )),
                         )
                         .child(
@@ -377,7 +377,7 @@ impl Render for ToastManager {
                                                 .text_color(theme.scan_organizer_heading)
                                                 .child("Files not added or scanned"),
                                         )
-                                        .child(organizer_count_badge(error_count, theme)),
+                                        .child(organizer_count_badge(error_count, &theme)),
                                 )
                                 .child(if error_count == 0 {
                             div()
@@ -748,7 +748,7 @@ impl Render for ToastManager {
                             .duration(220.ms())
                             .curve(wgpui_motion::prelude::ease_out())
                             .exit_when(exiting, |style| style.opacity(0.0))
-                            .on_exit_complete(move |_, _, cx| {
+                            .on_exit_complete(move |(), _, cx| {
                                 exit_manager.update(cx, |this, cx| {
                                     this.complete_scan_organization_exit(cx);
                                 });
@@ -759,7 +759,8 @@ impl Render for ToastManager {
 
                 if let Some(removal) = self.source_removal.clone() {
                     elements.push(
-                        render_source_removal_dialog(removal, cx.entity(), theme).into_any_element(),
+                        render_source_removal_dialog(removal, cx.entity(), &theme)
+                            .into_any_element(),
                     );
                 }
 
@@ -773,7 +774,7 @@ fn scan_count_card(
     label: &'static str,
     value_color: gpui::Rgba,
     motion_id: String,
-    theme: Theme,
+    theme: &Theme,
 ) -> impl IntoElement {
     div()
         .id(motion_id.clone())
@@ -805,7 +806,7 @@ fn scan_count_card(
         )
 }
 
-fn organizer_count_badge(count: usize, theme: Theme) -> impl IntoElement {
+fn organizer_count_badge(count: usize, theme: &Theme) -> impl IntoElement {
     div()
         .px_2()
         .py_1()
@@ -820,7 +821,7 @@ fn organizer_count_badge(count: usize, theme: Theme) -> impl IntoElement {
 fn render_source_removal_dialog(
     dialog: SourceRemovalDialog,
     manager: Entity<ToastManager>,
-    theme: Theme,
+    theme: &Theme,
 ) -> impl IntoElement {
     let source = dialog.preview.source.clone();
     let preview = dialog.preview.clone();
@@ -828,6 +829,9 @@ fn render_source_removal_dialog(
     let manager_for_exit = manager.clone();
     let manager_for_cancel = manager.clone();
     let manager_for_confirm = manager;
+    let cancel_hover = theme.music_sources_control_hover;
+    let confirm_hover = theme.music_sources_unavailable;
+    let confirm_text = theme.music_sources_dialog;
     let exiting = dialog.exiting;
     let source_label = source.display().to_string();
     let source_for_exit = source.clone();
@@ -845,14 +849,14 @@ fn render_source_removal_dialog(
         .justify_center()
         .bg(theme.music_sources_backdrop)
         .on_click(move |_, _, cx| {
-            manager_for_backdrop.update(cx, |manager, cx| manager.close_source_removal(cx));
+            manager_for_backdrop.update(cx, ToastManager::close_source_removal);
         })
         .motion("music_source_removal_overlay")
         .transition(snappy_interaction_transition())
         .enter(|style| style.opacity(0.0))
         .base(|style| style.opacity(1.0))
         .exit_when(exiting, |style| style.opacity(0.0))
-        .on_exit_complete(move |_, _, cx| {
+        .on_exit_complete(move |(), _, cx| {
             manager_for_exit.update(cx, |manager, cx| {
                 manager.complete_source_removal_exit(&source_for_exit, cx);
             });
@@ -977,9 +981,7 @@ fn render_source_removal_dialog(
                                 })
                                 .motion("source_removal_cancel")
                                 .transition(snappy_interaction_transition())
-                                .while_hovered(move |this| {
-                                    this.bg(theme.music_sources_control_hover)
-                                }),
+                                .while_hovered(move |this| this.bg(cancel_hover)),
                         )
                         .child(
                             div()
@@ -1031,8 +1033,8 @@ fn render_source_removal_dialog(
                                 .motion("source_removal_confirm")
                                 .transition(snappy_interaction_transition())
                                 .while_hovered(move |this| {
-                                    this.bg(theme.music_sources_unavailable)
-                                        .text_color(theme.music_sources_dialog)
+                                    this.bg(confirm_hover)
+                                        .text_color(confirm_text)
                                         .text_sm()
                                         .font_family("Space Grotesk")
                                         .font_weight(gpui::FontWeight::MEDIUM)
@@ -1042,7 +1044,7 @@ fn render_source_removal_dialog(
         )
 }
 
-fn removal_metric(value: usize, label: &'static str, theme: Theme) -> impl IntoElement {
+fn removal_metric(value: usize, label: &'static str, theme: &Theme) -> impl IntoElement {
     div()
         .flex_1()
         .min_w_0()

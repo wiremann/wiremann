@@ -33,6 +33,7 @@ impl Default for ImageCache {
 }
 
 impl ImageCache {
+    #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         ImageCache {
             current: None,

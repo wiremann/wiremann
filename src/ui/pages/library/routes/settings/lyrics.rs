@@ -12,7 +12,7 @@ use super::{
 
 pub(super) fn render(
     settings: &SettingsSection,
-    entity: Entity<SettingsSection>,
+    entity: &Entity<SettingsSection>,
     sync: f32,
     theme: &Theme,
 ) -> Vec<AnyElement> {
@@ -28,7 +28,7 @@ pub(super) fn render(
                     "fetch_lyrics",
                     "Fetch lyrics online",
                     "Look up lyrics when no cached lyrics are available.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("fetch_lyrics"),
                     theme,
                 )
@@ -38,7 +38,7 @@ pub(super) fn render(
                     "provider_youly",
                     "1 · YouLY",
                     "Preferred lyrics provider.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("provider_youly"),
                     theme,
                 )
@@ -47,7 +47,7 @@ pub(super) fn render(
                     "provider_lrclib",
                     "2 · LRCLIB",
                     "Secondary lyrics provider.",
-                    entity.clone(),
+                    entity,
                     settings.toggle("provider_lrclib"),
                     theme,
                 )

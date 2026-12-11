@@ -212,8 +212,8 @@ impl ThemeDefinition {
             resolved.insert(field, color);
         }
 
-        let theme = Theme::from_color_values(resolved)
-            .map_err(|field| ThemeDefinitionError::MissingColorField(field))?;
+        let theme =
+            Theme::from_color_values(resolved).map_err(ThemeDefinitionError::MissingColorField)?;
         Ok(ResolvedTheme {
             metadata: self.metadata,
             theme,

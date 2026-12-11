@@ -10,7 +10,7 @@ use super::{
 
 pub(super) fn render(
     settings: &SettingsSection,
-    entity: Entity<SettingsSection>,
+    entity: &Entity<SettingsSection>,
     theme: &Theme,
 ) -> Vec<AnyElement> {
     let query = settings.search.to_lowercase();
@@ -37,11 +37,11 @@ pub(super) fn render(
             shortcut_row(
                 id,
                 action,
-                bindings,
-                conflict,
-                entity.clone(),
+                &bindings,
+                conflict.as_deref(),
+                entity,
                 settings.recording_shortcut == Some(id),
-                settings.recording_focus.clone(),
+                &settings.recording_focus,
                 theme,
             )
             .into_any_element()

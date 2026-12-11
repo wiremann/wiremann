@@ -141,7 +141,7 @@ impl Render for KeybindsOverlay {
             .transition(page_transition())
             .enter(|style| style.opacity(0.0))
             .exit_when(!visible, |style| style.opacity(0.0))
-            .on_exit_complete(move |_, _, cx| {
+            .on_exit_complete(move |(), _, cx| {
                 overlay_entity.update(cx, |this, cx| {
                     this.mounted = false;
                     cx.notify();
@@ -256,10 +256,9 @@ fn format_binding(binding: &str) -> String {
             key if key.chars().count() == 1 => key.to_ascii_uppercase(),
             key => {
                 let mut chars = key.chars();
-                chars
-                    .next()
-                    .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
-                    .unwrap_or_default()
+                chars.next().map_or_else(String::new, |first| {
+                    first.to_uppercase().collect::<String>() + chars.as_str()
+                })
             }
         })
         .collect::<Vec<_>>()

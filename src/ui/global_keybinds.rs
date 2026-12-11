@@ -128,6 +128,7 @@ pub fn set_shortcut_recording(recording: bool, cx: &mut App) {
     rebuild_keybindings(cx);
 }
 
+#[must_use]
 pub fn default_bindings(id: &str) -> Vec<String> {
     let platform = if cfg!(target_os = "macos") {
         "cmd"

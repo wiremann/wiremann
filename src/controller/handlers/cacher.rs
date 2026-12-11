@@ -28,7 +28,7 @@ impl Controller {
     ) -> Result<(), ControllerError> {
         match event {
             CacherEvent::ScanLibraryPersisted { scan_id, error } => {
-                self.handle_scan_persisted(cx, *scan_id, error.clone(), view)?;
+                self.handle_scan_persisted(cx, *scan_id, error.as_deref(), view)?;
             }
             CacherEvent::MusicSourceRecoveryCompleted { operations } => {
                 let mut settings = cx.global::<SettingsStore>().clone();
@@ -54,7 +54,7 @@ impl Controller {
                         }
                     }
                 }
-                settings.recovery_error = recovery_error.clone();
+                settings.recovery_error.clone_from(&recovery_error);
                 let mut pending_sources = settings
                     .pending_music_source_removals()
                     .iter()
@@ -300,8 +300,7 @@ impl Controller {
                             .join(", ");
                         let album_str = track
                             .album(&state.library)
-                            .map(|a| a.name.to_string())
-                            .unwrap_or_default();
+                            .map_or_else(String::new, |a| a.name.to_string());
 
                         self.system_integration_tx
                             .send(SystemIntegrationCommand::SetMetadata {
@@ -315,7 +314,7 @@ impl Controller {
                     }
 
                     let mut rgb_bytes = Vec::with_capacity((width * height * 3) as usize);
-                    for chunk in image.as_slice().chunks_exact(4) {
+                    for chunk in image.as_slice().as_chunks::<4>().0 {
                         rgb_bytes.push(chunk[0]);
                         rgb_bytes.push(chunk[1]);
                         rgb_bytes.push(chunk[2]);
@@ -489,8 +488,7 @@ impl Controller {
                         .join(", ");
                     let album_str = track
                         .album(&self.state.read(cx).library)
-                        .map(|a| a.name.to_string())
-                        .unwrap_or_default();
+                        .map_or_else(String::new, |a| a.name.to_string());
 
                     let mut title = track.title.to_string();
                     let mut artist = artist_str;

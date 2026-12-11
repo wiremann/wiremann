@@ -1,11 +1,15 @@
 name: Build Windows
 
 on:
-  push:
-    branches: [ main ]
-    tags: [ 'v*' ]
-  pull_request:
-    branches: [ main ]
+  workflow_call:
+    inputs:
+      version:
+        description: Application version extracted from Cargo.toml
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   build-windows:
@@ -15,96 +19,128 @@ jobs:
         include:
           - target: x86_64-pc-windows-msvc
             arch: x86_64
+            package_arch: x64
           - target: aarch64-pc-windows-msvc
             arch: aarch64
-
-    permissions:
-      contents: write
+            package_arch: arm64
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cargo/registry
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-registry-
 
-      - name: Cache cargo index
-        uses: actions/cache@v4
+      - name: Cache cargo git dependencies
+        uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cargo/git
           key: ${{ runner.os }}-cargo-git-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-git-
 
       - name: Cache cargo build
-        uses: actions/cache@v4
+        uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: target
-          key: ${{ runner.os }}-cargo-build-target-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-build-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-build-${{ matrix.target }}-
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Create portable directory
+        shell: pwsh
         run: |
-          mkdir -p dist
-          copy target\${{ matrix.target }}\release\wiremann.exe dist\wiremann-${{ matrix.arch }}.exe
-          copy assets\icon.ico dist\icon.ico
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\wiremann.exe" "dist\Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Portable.exe"
+          Copy-Item "assets\icon.ico" "dist\icon.ico"
 
-      - name: Upload portable to Latest Unstable (main and PRs)
-        if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v1
-        with:
-          tag_name: latest-unstable
-          name: Latest Unstable Build
-          prerelease: true
-          files: dist/wiremann-${{ matrix.arch }}.exe
+      - name: Validate portable executable architecture
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        shell: pwsh
+        run: |
+          $binary = "dist\Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Portable.exe"
+          if (-not (Test-Path -Path $binary -PathType Leaf)) { throw "Missing executable: $binary" }
+          if ((Get-Item $binary).Length -eq 0) { throw "Executable is empty: $binary" }
+          $stream = [System.IO.File]::OpenRead((Resolve-Path $binary))
+          try {
+            $reader = [System.IO.BinaryReader]::new($stream)
+            $stream.Position = 0x3c
+            $peOffset = $reader.ReadInt32()
+            $stream.Position = $peOffset + 4
+            $machine = $reader.ReadUInt16()
+          } finally {
+            $stream.Dispose()
+          }
+          $expectedMachine = if ($env:EXPECTED_ARCH -eq 'x86_64') { 0x8664 } else { 0xAA64 }
+          if ($machine -ne $expectedMachine) {
+            throw ("Expected {0} PE machine 0x{1:X4}; got 0x{2:X4}" -f $env:EXPECTED_ARCH, $expectedMachine, $machine)
+          }
 
-      - name: Install Inno Setup (only for semantic version tags)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Install Inno Setup (only for version tags)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: choco install innosetup -y --no-progress
 
       - name: Wait for Inno Setup
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: Start-Sleep -Seconds 5
 
       - name: Build installer (x86_64)
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.arch == 'x86_64'
-        shell: cmd
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && matrix.arch == 'x86_64'
+        env:
+          WIREMANN_APP_VERSION: ${{ inputs.version }}
+          WIREMANN_OUTPUT_BASE_FILENAME: Wiremann-${{ inputs.version }}-Windows-x64-Setup
+        shell: pwsh
         run: |
-          "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "package\inno\Wiremann_x86_64.iss"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "package\inno\Wiremann_x86_64.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build installer (aarch64)
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.arch == 'aarch64'
-        shell: cmd
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && matrix.arch == 'aarch64'
+        env:
+          WIREMANN_APP_VERSION: ${{ inputs.version }}
+          WIREMANN_OUTPUT_BASE_FILENAME: Wiremann-${{ inputs.version }}-Windows-arm64-Setup
+        shell: pwsh
         run: |
-          "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "package\inno\Wiremann_aarch64.iss"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "package\inno\Wiremann_aarch64.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Rename installer
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
         run: |
-          copy package\inno\Output\WiremannSetup_${{ matrix.arch }}.exe dist\WiremannSetup-${{ matrix.arch }}.exe
+          $source = "package\inno\Output\Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Setup.exe"
+          $destination = "dist\Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Setup.exe"
+          if (-not (Test-Path -Path $source -PathType Leaf)) { throw "Inno Setup did not create $source" }
+          if ((Get-Item $source).Length -eq 0) { throw "Installer is empty: $source" }
+          Copy-Item $source $destination
+          if (-not (Test-Path -Path $destination -PathType Leaf)) { throw "Installer copy failed: $destination" }
+          if ((Get-Item $destination).Length -eq 0) { throw "Copied installer is empty: $destination" }
 
-      - name: Upload to semantic version release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v1
+      - name: Upload portable executable
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          files: |
-            dist/wiremann-${{ matrix.arch }}.exe
-            dist/WiremannSetup-${{ matrix.arch }}.exe
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: windows-${{ inputs.version }}-${{ matrix.package_arch }}-portable
+          path: dist/Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Portable.exe
+          if-no-files-found: error
+          retention-days: 30
 
-      - name: Cleanup
-        if: always()
-        run: |
-          Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
-          Remove-Item -Recurse -Force target -ErrorAction SilentlyContinue
+      - name: Upload installer
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-${{ inputs.version }}-${{ matrix.package_arch }}-installer
+          path: dist/Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Setup.exe
+          if-no-files-found: error
+          retention-days: 30

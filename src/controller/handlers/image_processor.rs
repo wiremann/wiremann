@@ -66,8 +66,7 @@ impl Controller {
                             .join(", ");
                         let album_str = track
                             .album(&state.library)
-                            .map(|a| a.name.to_string())
-                            .unwrap_or_default();
+                            .map_or_else(String::new, |a| a.name.to_string());
 
                         self.system_integration_tx
                             .send(SystemIntegrationCommand::SetMetadata {
@@ -94,8 +93,7 @@ impl Controller {
                             .join(", ");
                         let album = track
                             .album(&state.library)
-                            .map(|album| album.name.to_string())
-                            .unwrap_or_default();
+                            .map_or_else(String::new, |album| album.name.to_string());
                         let _ = self.image_processor_tx.send(
                             ImageProcessorCommand::FetchAlbumArtOnline {
                                 id: *track_id,

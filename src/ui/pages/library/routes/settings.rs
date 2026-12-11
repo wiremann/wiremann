@@ -138,10 +138,11 @@ impl SettingsCategory {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn page(
         self,
         settings: &SettingsSection,
-        entity: Entity<SettingsSection>,
+        entity: &Entity<SettingsSection>,
         theme: &Theme,
         active_theme_name: &str,
         text_size: f32,
@@ -150,23 +151,19 @@ impl SettingsCategory {
     ) -> gpui::Stateful<gpui::Div> {
         let header = page_header(self.title(), self.description(), theme);
         let content = match self {
-            Self::General => general::render(settings, entity.clone(), theme),
-            Self::Appearance => appearance::render(
-                settings,
-                entity.clone(),
-                text_size,
-                active_theme_name,
-                theme,
-            ),
-            Self::Playback => playback::render(settings, entity.clone(), theme),
-            Self::Audio => audio::render(settings, entity.clone(), theme),
-            Self::Library => library::render(settings, entity.clone(), theme),
-            Self::MusicSources => music_sources::render(settings, entity.clone(), theme),
-            Self::Lyrics => lyrics::render(settings, entity.clone(), lyrics_sync, theme),
-            Self::Artwork => artwork::render(settings, entity.clone(), theme),
-            Self::Privacy => privacy::render(settings, entity.clone(), theme),
-            Self::Keyboard => keyboard::render(settings, entity.clone(), theme),
-            Self::Advanced => advanced::render(settings, entity.clone(), theme),
+            Self::General => general::render(settings, entity, theme),
+            Self::Appearance => {
+                appearance::render(settings, entity, text_size, active_theme_name, theme)
+            }
+            Self::Playback => playback::render(settings, entity, theme),
+            Self::Audio => audio::render(settings, entity, theme),
+            Self::Library => library::render(settings, entity, theme),
+            Self::MusicSources => music_sources::render(settings, entity, theme),
+            Self::Lyrics => lyrics::render(settings, entity, lyrics_sync, theme),
+            Self::Artwork => artwork::render(settings, entity, theme),
+            Self::Privacy => privacy::render(settings, entity, theme),
+            Self::Keyboard => keyboard::render(settings, entity, theme),
+            Self::Advanced => advanced::render(settings, entity, theme),
         };
 
         let dropdown = settings.open_dropdown.and_then(|id| {
@@ -177,7 +174,7 @@ impl SettingsCategory {
                 dropdown_menu(
                     id,
                     &options,
-                    entity.clone(),
+                    entity,
                     settings.dropdown(id),
                     anchor,
                     page,
@@ -561,7 +558,7 @@ impl SettingsSection {
     fn refresh_music_sources(&mut self, cx: &mut Context<Self>) {
         let store = cx.global::<SettingsStore>();
         self.music_sources = store.registered_music_sources().to_vec();
-        self.source_recovery_error = store.recovery_error.clone();
+        self.source_recovery_error.clone_from(&store.recovery_error);
         let controller = cx.global::<Controller>().clone();
         self.music_source_scan_states = self
             .music_sources
@@ -615,7 +612,10 @@ impl SettingsSection {
         device_id: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        self.preferences.audio.output_device_id = device_id.clone();
+        self.preferences
+            .audio
+            .output_device_id
+            .clone_from(&device_id);
         self.dropdown_values.insert(
             "output_device",
             output_device_index(&self.output_devices, device_id.as_deref()),
@@ -755,12 +755,10 @@ impl SettingsSection {
             .library
             .sort_choices
             .clone();
-        self.preferences.appearance.theme_id = cx
-            .global::<SettingsStore>()
-            .settings
+        self.preferences
             .appearance
             .theme_id
-            .clone();
+            .clone_from(&cx.global::<SettingsStore>().settings.appearance.theme_id);
 
         let store = cx.global_mut::<SettingsStore>();
         store.settings = self.preferences.clone();
@@ -886,7 +884,7 @@ fn provider_enabled(settings: &Settings, provider: LyricsProvider) -> bool {
         .providers
         .iter()
         .find(|preference| preference.provider == provider)
-        .map_or(true, |preference| preference.enabled)
+        .is_none_or(|preference| preference.enabled)
 }
 
 fn set_provider_enabled(settings: &mut Settings, provider: LyricsProvider, enabled: bool) {
@@ -920,7 +918,6 @@ fn set_file_type(
 const fn seek_amount_index(seconds: u16) -> usize {
     match seconds {
         5 => 0,
-        10 => 1,
         15 => 2,
         30 => 3,
         _ => 1,
@@ -979,13 +976,19 @@ impl Render for SettingsSection {
 
         let is_transitioning = self.target_category != self.settled_category
             || self.previous_category != self.target_category;
-        let direction = (self.target_category.index() as i32
-            - self.previous_category.index() as i32)
-            .signum() as f32;
+        let direction = match self
+            .target_category
+            .index()
+            .cmp(&self.previous_category.index())
+        {
+            std::cmp::Ordering::Less => -1.0,
+            std::cmp::Ordering::Equal => 0.0,
+            std::cmp::Ordering::Greater => 1.0,
+        };
         let scroll_handle = self.scroll_handles[selected.index()].clone();
         let incoming_page = selected.page(
             self,
-            entity.clone(),
+            &entity,
             &theme,
             &active_theme_name,
             text_size,
@@ -1004,7 +1007,7 @@ impl Render for SettingsSection {
                 .transition(page_transition())
                 .enter(move |style| style.left(px(24.0 * direction)).opacity(0.0))
                 .base(|style| style.left(px(0.0)).opacity(1.0))
-                .on_settle(move |_, _, cx| {
+                .on_settle(move |(), _, cx| {
                     entity_for_settle.update(cx, |settings, cx| {
                         if settings.generation == generation
                             && settings.selected == selected
@@ -1067,7 +1070,7 @@ impl Render for SettingsSection {
             .flex()
             .text_color(theme.settings_text)
             .child(sidebar::render(
-                entity.clone(),
+                &entity,
                 selected,
                 if window.bounds().size.width < px(620.0) {
                     180.0

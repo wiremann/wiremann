@@ -17,7 +17,7 @@ use symphonia::{
         common::Tier,
         errors::Error as SymphoniaError,
         formats::{FormatOptions, SeekMode, SeekTo, TrackType, probe::Hint},
-        io::MediaSourceStream,
+        io::{MediaSourceStream, MediaSourceStreamOptions},
         meta::MetadataOptions,
     },
     default::{get_probe, register_enabled_codecs},
@@ -41,7 +41,7 @@ pub(super) struct OpusSource {
 impl OpusSource {
     pub(super) fn open(path: &Path) -> Result<Self, String> {
         let file = File::open(path).map_err(|error| error.to_string())?;
-        let stream = MediaSourceStream::new(Box::new(file), Default::default());
+        let stream = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
         let mut hint = Hint::new();
         if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
             hint.with_extension(extension);
@@ -227,10 +227,10 @@ fn next_decoded_samples(
             continue;
         }
         match decoder.decode(&packet) {
-            Ok(decoded) => {
-                let spec = decoded.spec().clone();
-                let samples = interleave(decoded);
-                return Ok(Some((spec, samples)));
+            Ok(audio_buffer) => {
+                let output_spec = audio_buffer.spec().clone();
+                let pcm_samples = interleave(&audio_buffer);
+                return Ok(Some((output_spec, pcm_samples)));
             }
             Err(SymphoniaError::DecodeError(error)) => {
                 tracing::warn!(%error, "skipping an invalid Opus packet");
@@ -240,7 +240,7 @@ fn next_decoded_samples(
     }
 }
 
-fn interleave(decoded: GenericAudioBufferRef<'_>) -> Vec<Sample> {
+fn interleave(decoded: &GenericAudioBufferRef<'_>) -> Vec<Sample> {
     let mut samples = Vec::with_capacity(decoded.samples_interleaved());
     decoded.copy_to_vec_interleaved(&mut samples);
     samples

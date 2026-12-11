@@ -1050,6 +1050,7 @@ impl Default for Theme {
 }
 
 impl Theme {
+    #[must_use]
     pub fn preview_colors(&self) -> [Rgba; 6] {
         [
             self.library_bg,

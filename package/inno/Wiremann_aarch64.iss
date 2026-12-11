@@ -1,8 +1,11 @@
+#define AppVersion GetEnv("WIREMANN_APP_VERSION")
+#define OutputBaseFilename GetEnv("WIREMANN_OUTPUT_BASE_FILENAME")
+
 [Setup]
 AppName=Wiremann
 AppPublisher=Wiremann
 AppPublisherURL=https://github.com/wiremann/wiremann
-AppVersion=0.3.0
+AppVersion={#AppVersion}
 WizardStyle=modern
 DefaultDirName={autopf}\Wiremann
 DisableProgramGroupPage=yes
@@ -10,7 +13,7 @@ UninstallDisplayIcon={app}\wiremann.exe
 Compression=lzma2
 SolidCompression=yes
 OutputDir=Output
-OutputBaseFilename=WiremannSetup_aarch64
+OutputBaseFilename={#OutputBaseFilename}
 ArchitecturesAllowed=arm64
 ArchitecturesInstallIn64BitMode=arm64
 WizardSmallImageFile=SmallImage.png

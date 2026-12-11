@@ -60,28 +60,29 @@ struct PageTransitionState {
 impl Wiremann {
     pub fn new(cx: &mut Context<Self>) -> Self {
         cx.observe_global::<SettingsStore>(|this, cx| {
-            let _ = this.player_page.update(cx, |_, cx| cx.notify());
-            let _ = this.library_page.update(cx, |_, cx| cx.notify());
+            let () = this.player_page.update(cx, |_, cx| cx.notify());
+            let () = this.library_page.update(cx, |_, cx| cx.notify());
             cx.notify();
         })
         .detach();
         cx.observe_global::<Theme>(|this, cx| {
-            let _ = this.titlebar.update(cx, |_, cx| cx.notify());
-            let _ = this.player_page.update(cx, |page, cx| {
+            let () = this.titlebar.update(cx, |_, cx| cx.notify());
+            let () = this.player_page.update(cx, |page, cx| {
                 page.queue.update(cx, |_, cx| cx.notify());
                 page.lyrics.update(cx, |_, cx| cx.notify());
                 page.controlbar.update(cx, |_, cx| cx.notify());
                 cx.notify();
             });
-            let _ = this
+            let () = this
                 .library_page
-                .update(cx, |page, cx| page.notify_theme_changed(cx));
-            let _ = this.dock.update(cx, |_, cx| cx.notify());
-            let _ = this
-                .toast_manager
-                .update(cx, |manager, cx| manager.notify_theme_changed(cx));
-            let _ = this.keybinds_overlay.update(cx, |_, cx| cx.notify());
-            let _ = this.popout_player.update(cx, |_, cx| cx.notify());
+                .update(cx, super::pages::library::LibraryPage::notify_theme_changed);
+            let () = this.dock.update(cx, |_, cx| cx.notify());
+            let () = this.toast_manager.update(
+                cx,
+                super::components::toasts::ToastManager::notify_theme_changed,
+            );
+            let () = this.keybinds_overlay.update(cx, |_, cx| cx.notify());
+            let () = this.popout_player.update(cx, |_, cx| cx.notify());
             cx.notify();
         })
         .detach();
@@ -211,12 +212,7 @@ impl Wiremann {
         }
     }
 
-    fn persist_layout_snapshot(
-        &mut self,
-        geometry: WindowGeometry,
-        layout: LayoutState,
-        cx: &mut App,
-    ) {
+    fn persist_layout_snapshot(geometry: WindowGeometry, layout: LayoutState, cx: &mut App) {
         let remember_window = cx
             .global::<SettingsStore>()
             .settings
@@ -255,7 +251,7 @@ impl Wiremann {
                 .await;
             let _ = wiremann.update(cx, |wiremann, cx| {
                 if wiremann.layout_save_generation == generation {
-                    wiremann.persist_layout_snapshot(geometry, layout, cx);
+                    Self::persist_layout_snapshot(geometry, layout, cx);
                 }
             });
         })
@@ -266,10 +262,10 @@ impl Wiremann {
         match *cx.global::<Page>() {
             Page::Library => self
                 .library_page
-                .update(cx, |this, cx| this.notify_image_views(cx)),
+                .update(cx, super::pages::library::LibraryPage::notify_image_views),
             Page::Player => self
                 .player_page
-                .update(cx, |this, cx| this.notify_image_views(cx)),
+                .update(cx, super::pages::player::PlayerPage::notify_image_views),
         }
     }
 }
@@ -339,9 +335,7 @@ impl Render for Wiremann {
                 .h_full()
                 .min_h_0()
                 .map(move |this| {
-                    if !is_transitioning {
-                        this.child(page_el).into_any_element()
-                    } else {
+                    if is_transitioning {
                         let page_state = page_state.clone();
                         let generation = transition.generation;
                         let offset = 360.0 * direction;
@@ -352,7 +346,7 @@ impl Render for Wiremann {
                                 .transition(page_transition())
                                 .enter(move |style| style.left(px(offset)).opacity(0.0))
                                 .base(|style| style.left(px(0.0)).opacity(1.0))
-                                .on_settle(move |_, _, cx| {
+                                .on_settle(move |(), _, cx| {
                                     page_state.update(cx, |state, cx| {
                                         if state.generation == generation && state.target == page {
                                             state.settled = page;
@@ -363,6 +357,8 @@ impl Render for Wiremann {
                                 }),
                         )
                         .into_any_element()
+                    } else {
+                        this.child(page_el).into_any_element()
                     }
                 })
                 .into_any_element()

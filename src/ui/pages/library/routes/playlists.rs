@@ -162,10 +162,10 @@ impl Render for PlaylistsSection {
             let mut ids = library.playlists.keys().copied().collect::<Vec<_>>();
             match sort.field {
                 SortField::TrackCount => {
-                    ids.sort_by_cached_key(|id| (library.playlists[id].tracks.len(), id.0))
+                    ids.sort_by_cached_key(|id| (library.playlists[id].tracks.len(), id.0));
                 }
                 SortField::Duration => {
-                    ids.sort_by_cached_key(|id| (library.playlists[id].duration, id.0))
+                    ids.sort_by_cached_key(|id| (library.playlists[id].duration, id.0));
                 }
                 _ => ids.sort_by_cached_key(|id| (library.playlists[id].name.to_lowercase(), id.0)),
             }
@@ -211,8 +211,8 @@ impl Render for PlaylistsSection {
                             .gap_2()
                             .child(sort_controls(
                                 "playlists_sort",
-                                self.sort.clone(),
-                                self.sort_menu.clone(),
+                                &self.sort,
+                                &self.sort_menu,
                                 cx,
                             ))
                             .child(
@@ -232,7 +232,7 @@ impl Render for PlaylistsSection {
                                             let controller = cx.global::<Controller>().clone();
                                             cx.spawn(async move |_| {
                                                 if let Some(folder) = rfd::AsyncFileDialog::new().pick_folder().await {
-                                                    controller.scan_dir(folder.path().into());
+                                                    controller.scan_dir(folder.path());
                                                 }
                                             })
                                             .detach();

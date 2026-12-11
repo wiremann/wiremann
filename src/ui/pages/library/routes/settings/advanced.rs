@@ -12,7 +12,7 @@ use super::{
 
 pub(super) fn render(
     settings: &SettingsSection,
-    entity: Entity<SettingsSection>,
+    entity: &Entity<SettingsSection>,
     theme: &Theme,
 ) -> Vec<AnyElement> {
     let image_cache_options = (0..IMAGE_CACHE_ITEM_CAPACITIES.len())
@@ -31,7 +31,7 @@ pub(super) fn render(
                     "Image cache capacity",
                     "Image sizes vary, so each range shows the minimum-to-maximum possible memory use.",
                     &image_cache_options,
-                    entity.clone(),
+                    entity,
                     settings.dropdown("image_cache"),
                     settings.open_dropdown == Some("image_cache"),
                     theme,

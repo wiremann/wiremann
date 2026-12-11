@@ -43,8 +43,8 @@ pub enum CacheJob {
         image: Vec<u8>,
     },
     LoadAppState,
-    /// Internal ack sent from controller back to app_state_worker indicating
-    /// the loaded AppState has been applied and the worker may process
+    /// Internal ack sent from controller back to `app_state_worker` indicating
+    /// the loaded `AppState` has been applied and the worker may process
     /// pre-load queued jobs.
     AckAppState,
     LoadThumbnails(HashSet<ImageId>, ImageKind),
@@ -77,14 +77,14 @@ pub fn migrate_playback_state(cache_dir: &Path, data_dir: &Path) -> Result<(), C
 
     let contents = fs::read_to_string(&data_path)?;
     let _: CachedPlaybackState = ron::de::from_str(&contents)?;
-    if let Err(error) = fs::remove_file(&legacy_path) {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            tracing::warn!(
-                path = %legacy_path.display(),
-                %error,
-                "failed to remove migrated playback session from cache"
-            );
-        }
+    if let Err(error) = fs::remove_file(&legacy_path)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(
+            path = %legacy_path.display(),
+            %error,
+            "failed to remove migrated playback session from cache"
+        );
     }
     Ok(())
 }

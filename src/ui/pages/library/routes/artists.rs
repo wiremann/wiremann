@@ -160,10 +160,10 @@ impl Render for ArtistsSection {
             let mut ids = library.artists.keys().copied().collect::<Vec<_>>();
             match sort.field {
                 SortField::AlbumCount => {
-                    ids.sort_by_cached_key(|id| (library.artists[id].albums.len(), id.0))
+                    ids.sort_by_cached_key(|id| (library.artists[id].albums.len(), id.0));
                 }
                 SortField::TrackCount => {
-                    ids.sort_by_cached_key(|id| (library.artists[id].tracks.len(), id.0))
+                    ids.sort_by_cached_key(|id| (library.artists[id].tracks.len(), id.0));
                 }
                 _ => ids.sort_by_cached_key(|id| (library.artists[id].name.to_lowercase(), id.0)),
             }
@@ -205,8 +205,8 @@ impl Render for ArtistsSection {
                     )
                     .child(sort_controls(
                         "artists_sort",
-                        self.sort.clone(),
-                        self.sort_menu.clone(),
+                        &self.sort,
+                        &self.sort_menu,
                         cx,
                     )),
             )

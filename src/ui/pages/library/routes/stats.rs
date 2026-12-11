@@ -199,19 +199,17 @@ impl StatsSection {
                             .gap_4()
                             .child(Self::banner_pill(
                                 "TOP ARTIST",
-                                top_artist
-                                    .map(|(name, plays)| vec![name, format!("{plays} plays")])
-                                    .unwrap_or_default(),
-                                &theme,
+                                top_artist.map_or_else(Vec::new, |(name, plays)| {
+                                    vec![name, format!("{plays} plays")]
+                                }),
+                                theme,
                             ))
                             .child(Self::banner_pill(
                                 "TOP TRACK",
-                                top_track
-                                    .map(|(title, artist, plays)| {
-                                        vec![title, format!("{artist} · {plays} plays")]
-                                    })
-                                    .unwrap_or_default(),
-                                &theme,
+                                top_track.map_or_else(Vec::new, |(title, artist, plays)| {
+                                    vec![title, format!("{artist} · {plays} plays")]
+                                }),
+                                theme,
                             )),
                     ),
             )
@@ -254,7 +252,7 @@ impl StatsSection {
             .child(Self::stat_card(
                 stats.total_plays.to_string(),
                 "Total plays",
-                &theme,
+                theme,
             ))
             .child(Self::stat_card(
                 stats.total_tracks_listened.to_string(),

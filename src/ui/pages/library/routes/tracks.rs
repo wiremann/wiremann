@@ -284,15 +284,14 @@ impl Render for TracksSection {
                     )
                 }),
                 SortField::Duration => {
-                    ids.sort_by_cached_key(|id| (library.tracks[id].duration, id.0))
+                    ids.sort_by_cached_key(|id| (library.tracks[id].duration, id.0));
                 }
                 SortField::FileName => ids.sort_by_cached_key(|id| {
                     let file_name = library.tracks[id]
                         .sources
                         .first()
                         .and_then(|source| source.path.file_name())
-                        .map(|name| name.to_string_lossy().to_lowercase())
-                        .unwrap_or_default();
+                        .map_or_else(String::new, |name| name.to_string_lossy().to_lowercase());
                     (file_name, id.0)
                 }),
                 SortField::Name | SortField::TrackCount | SortField::AlbumCount => {
@@ -339,8 +338,8 @@ impl Render for TracksSection {
                     )
                     .child(sort_controls(
                         "tracks_sort",
-                        self.sort.clone(),
-                        self.sort_menu.clone(),
+                        &self.sort,
+                        &self.sort_menu,
                         cx,
                     )),
             )

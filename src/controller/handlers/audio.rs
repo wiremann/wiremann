@@ -107,7 +107,7 @@ impl Controller {
             AudioEvent::TrackLoaded(track_id, path) => {
                 let state = self.state.read(cx);
                 if !state.library.tracks.contains_key(track_id) {
-                    self.scan_track(path.clone());
+                    self.scan_track(path);
                 }
 
                 // Always send album art extraction — the path is valid even if the track
@@ -136,8 +136,7 @@ impl Controller {
                             .join(", ");
                         let album = track
                             .album(&state.library)
-                            .map(|a| a.name.to_string())
-                            .unwrap_or_default();
+                            .map_or_else(String::new, |a| a.name.to_string());
                         clean_track_title(&mut t, &mut a);
                         let settings = &cx.global::<SettingsStore>().settings;
                         if settings.artwork.fetch_online && settings.privacy.allow_online_lookups {
@@ -159,8 +158,7 @@ impl Controller {
                         .join(", ");
                     let album_str = track
                         .album(&state.library)
-                        .map(|a| a.name.to_string())
-                        .unwrap_or_default();
+                        .map_or_else(String::new, |a| a.name.to_string());
 
                     self.system_integration_tx
                         .send(SystemIntegrationCommand::SetMetadata {
@@ -256,7 +254,11 @@ impl Controller {
                     "audio output device selection failed"
                 );
                 let store = cx.global_mut::<SettingsStore>();
-                store.settings.audio.output_device_id = active_device_id.clone();
+                store
+                    .settings
+                    .audio
+                    .output_device_id
+                    .clone_from(active_device_id);
                 if let Err(save_error) = store.save() {
                     tracing::error!(
                         path = %store.path().display(),

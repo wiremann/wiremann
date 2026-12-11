@@ -56,13 +56,13 @@ impl Audio {
                         return None;
                     }
                 };
-                let name = device
-                    .description()
-                    .map(|description| description.name().to_string())
-                    .unwrap_or_else(|error| {
+                let name = device.description().map_or_else(
+                    |error| {
                         tracing::warn!(%error, "could not read audio output device name");
                         "Unknown output device".to_string()
-                    });
+                    },
+                    |description| description.name().to_string(),
+                );
                 Some(AudioOutputDevice { id, name })
             })
             .collect())
@@ -250,7 +250,7 @@ impl Audio {
         }
     }
 
-    fn append_track(player: &Player, path: &PathBuf, position: Duration) -> Result<(), AudioError> {
+    fn append_track(player: &Player, path: &Path, position: Duration) -> Result<(), AudioError> {
         let source = Self::build_audio_source(path)?;
         player.append(source);
         if !position.is_zero() {

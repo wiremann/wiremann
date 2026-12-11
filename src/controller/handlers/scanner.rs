@@ -201,7 +201,7 @@ impl Controller {
                     self.handle_scan_persisted(
                         cx,
                         *scan_id,
-                        Some("database worker is unavailable".to_string()),
+                        Some("database worker is unavailable"),
                         view,
                     )?;
                 }
@@ -216,7 +216,7 @@ impl Controller {
         &mut self,
         cx: &mut App,
         scan_id: ScanId,
-        error: Option<String>,
+        error: Option<&str>,
         view: &Entity<Wiremann>,
     ) -> Result<(), ControllerError> {
         if *self.active_scan.lock().unwrap() != Some(scan_id) {
@@ -286,8 +286,7 @@ impl Controller {
                 .join(", ");
             let album = track
                 .album(&state_ref.library)
-                .map(|a| a.name.to_string())
-                .unwrap_or_default();
+                .map_or_else(String::new, |a| a.name.to_string());
             if let Some(idx) = title.find(" - ") {
                 let prefix = title[..idx].trim().to_string();
                 let suffix = title[idx + 3..].trim().to_string();

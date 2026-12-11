@@ -109,11 +109,13 @@ where
 }
 
 impl VirtualGrid {
+    #[must_use]
     pub fn scroll_past(mut self, height: Pixels) -> Self {
         self.scroll_past = height;
         self
     }
 
+    #[must_use]
     pub fn fixed_row_height(mut self, height: Pixels) -> Self {
         self.fixed_row_height = Some(height);
         self

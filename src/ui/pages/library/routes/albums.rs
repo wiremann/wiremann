@@ -178,10 +178,10 @@ impl Render for AlbumsSection {
                     (artists, id.0)
                 }),
                 SortField::TrackCount => {
-                    ids.sort_by_cached_key(|id| (library.albums[id].tracks.len(), id.0))
+                    ids.sort_by_cached_key(|id| (library.albums[id].tracks.len(), id.0));
                 }
                 SortField::Duration => {
-                    ids.sort_by_cached_key(|id| (library.albums[id].duration, id.0))
+                    ids.sort_by_cached_key(|id| (library.albums[id].duration, id.0));
                 }
                 _ => ids.sort_by_cached_key(|id| (library.albums[id].name.to_lowercase(), id.0)),
             }
@@ -223,8 +223,8 @@ impl Render for AlbumsSection {
                     )
                     .child(sort_controls(
                         "albums_sort",
-                        self.sort.clone(),
-                        self.sort_menu.clone(),
+                        &self.sort,
+                        &self.sort_menu,
                         cx,
                     )),
             )

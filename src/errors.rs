@@ -71,6 +71,8 @@ pub enum CacherError {
     RonSpannedError(#[from] ron::de::SpannedError),
     #[error("SQLx Error occurred: `{0}`")]
     SqlxError(#[from] sqlx::Error),
+    #[error("value is outside the range supported by SQLite INTEGER")]
+    SqliteIntegerOutOfRange,
 }
 
 #[derive(Error, Debug)]

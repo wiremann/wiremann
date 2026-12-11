@@ -116,13 +116,13 @@ impl SortMenu {
 
 pub fn sort_controls(
     id: &'static str,
-    state: Entity<SortControlsState>,
-    menu: Entity<SortMenu>,
+    state: &Entity<SortControlsState>,
+    menu: &Entity<SortMenu>,
     cx: &mut App,
 ) -> Div {
     let theme = *cx.global::<Theme>();
     let current = *state.read(cx);
-    let menu_for_toggle = menu.clone();
+    let menu_for_toggle = (*menu).clone();
     div()
         .relative()
         .flex()
@@ -271,7 +271,7 @@ impl Render for SortMenu {
         .enter(|style| style.opacity(0.0))
         .base(|style| style.opacity(1.0))
         .exit_when(!self.open, |style| style.opacity(0.0))
-        .on_exit_complete(move |_, _, cx| {
+        .on_exit_complete(move |(), _, cx| {
             menu_for_exit.update(cx, |menu, cx| {
                 if !menu.open {
                     menu.present = false;

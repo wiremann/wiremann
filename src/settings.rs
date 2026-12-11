@@ -110,6 +110,7 @@ pub struct MusicSourceRemovalJournalEntry {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct GeneralSettings {
     pub startup_destination: StartupDestination,
     pub resume_playback: bool,
@@ -269,6 +270,7 @@ impl AudioFileType {
         Self::Mp2,
     ];
 
+    #[must_use]
     pub const fn extension(self) -> &'static str {
         match self {
             Self::Mp3 => "mp3",
@@ -283,6 +285,7 @@ impl AudioFileType {
         }
     }
 
+    #[must_use]
     pub fn supports_extension(self, extension: &str) -> bool {
         match self {
             Self::Wav => ["wav", "wave"]
@@ -311,6 +314,7 @@ pub struct LyricsSettings {
 }
 
 impl LyricsSettings {
+    #[must_use]
     pub fn enabled_providers(&self) -> Vec<LyricsProvider> {
         self.providers
             .iter()
@@ -464,12 +468,12 @@ impl Default for AdvancedSettings {
 }
 
 impl AdvancedSettings {
+    #[must_use]
     pub const fn cache_capacity_index(&self) -> usize {
         match self.image_cache_capacity_items {
             32 => 0,
             64 => 1,
             128 => 2,
-            256 => 3,
             512 => 4,
             1024 => 5,
             2048 => 6,
@@ -477,6 +481,7 @@ impl AdvancedSettings {
         }
     }
 
+    #[must_use]
     pub const fn image_cache_capacity_label(index: usize) -> &'static str {
         match index {
             0 => "2–32 MB",
@@ -489,6 +494,7 @@ impl AdvancedSettings {
         }
     }
 
+    #[must_use]
     pub const fn capacity_for_index(index: usize) -> u16 {
         IMAGE_CACHE_ITEM_CAPACITIES[if index < IMAGE_CACHE_ITEM_CAPACITIES.len() {
             index
@@ -563,18 +569,22 @@ impl SettingsStore {
         Ok(())
     }
 
+    #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
     }
 
+    #[must_use]
     pub fn registered_music_sources(&self) -> &[PathBuf] {
         &self.settings.library.folders
     }
 
+    #[must_use]
     pub fn pending_music_source_removals(&self) -> &[MusicSourceRemovalJournalEntry] {
         &self.settings.pending_music_source_removals
     }
 
+    #[must_use]
     pub fn has_pending_music_source_removal(&self) -> bool {
         !self.settings.pending_music_source_removals.is_empty()
     }

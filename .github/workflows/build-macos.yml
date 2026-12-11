@@ -1,11 +1,15 @@
 name: Build macOS
 
 on:
-  push:
-    branches: [ main ]
-    tags: [ 'v*' ]
-  pull_request:
-    branches: [ main ]
+  workflow_call:
+    inputs:
+      version:
+        description: Application version extracted from Cargo.toml
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   build-macos:
@@ -14,42 +18,45 @@ jobs:
       matrix:
         include:
           - target: aarch64-apple-darwin
-            arch: aarch64
+            arch: Apple
+            rust_arch: arm64
           - target: x86_64-apple-darwin
-            arch: x86_64
-
-    permissions:
-      contents: write
+            arch: Intel
+            rust_arch: x86_64
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cargo/registry
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-registry-
 
-      - name: Cache cargo index
-        uses: actions/cache@v4
+      - name: Cache cargo git dependencies
+        uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: ~/.cargo/git
           key: ${{ runner.os }}-cargo-git-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-git-
 
       - name: Cache cargo build
-        uses: actions/cache@v4
+        uses: actions/cache@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
         with:
           path: target
-          key: ${{ runner.os }}-cargo-build-target-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-build-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-build-${{ matrix.target }}-
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Create .app bundle structure
         run: |
@@ -73,9 +80,9 @@ jobs:
               <key>CFBundleIdentifier</key>
               <string>com.wiremann.app</string>
               <key>CFBundleVersion</key>
-              <string>0.1.0</string>
+              <string>${{ inputs.version }}</string>
               <key>CFBundleShortVersionString</key>
-              <string>0.1.0</string>
+              <string>${{ inputs.version }}</string>
               <key>CFBundlePackageType</key>
               <string>APPL</string>
               <key>CFBundleIconFile</key>
@@ -88,44 +95,56 @@ jobs:
           </plist>
           EOF
 
+      - name: Validate .app bundle and executable architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.rust_arch }}
+        run: |
+          set -euo pipefail
+          test -x Wiremann.app/Contents/MacOS/wiremann
+          test -s Wiremann.app/Contents/Resources/icon.icns
+          plutil -lint Wiremann.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' Wiremann.app/Contents/Info.plist | grep -Fxq 'wiremann'
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleName' Wiremann.app/Contents/Info.plist | grep -Fxq 'Wiremann'
+          /usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' Wiremann.app/Contents/Info.plist | grep -Fxq 'APPL'
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Wiremann.app/Contents/Info.plist | grep -Fxq '${{ inputs.version }}'
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Wiremann.app/Contents/Info.plist | grep -Fxq '${{ inputs.version }}'
+          actual_arch="$(lipo -archs Wiremann.app/Contents/MacOS/wiremann)"
+          if [[ "$actual_arch" != "$EXPECTED_ARCH" ]]; then
+            echo "Expected $EXPECTED_ARCH executable, got $actual_arch" >&2
+            exit 1
+          fi
+
       - name: Create portable .app.zip
         run: |
           mkdir -p dist
-          ditto -c -k --keepParent Wiremann.app dist/Wiremann-${{ matrix.arch }}.app.zip
+          ditto -c -k --keepParent Wiremann.app dist/Wiremann-${{ inputs.version }}-macOS-${{ matrix.arch }}-Portable.app.zip
+          unzip -Z1 dist/Wiremann-${{ inputs.version }}-macOS-${{ matrix.arch }}-Portable.app.zip | grep -Fxq 'Wiremann.app/Contents/MacOS/wiremann'
+          unzip -Z1 dist/Wiremann-${{ inputs.version }}-macOS-${{ matrix.arch }}-Portable.app.zip | grep -Fxq 'Wiremann.app/Contents/Info.plist'
+          unzip -Z1 dist/Wiremann-${{ inputs.version }}-macOS-${{ matrix.arch }}-Portable.app.zip | grep -Fxq 'Wiremann.app/Contents/Resources/icon.icns'
 
-      - name: Upload portable to Latest Unstable (main and PRs)
-        if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v1
-        with:
-          tag_name: latest-unstable
-          name: Latest Unstable Build
-          prerelease: true
-          files: dist/Wiremann-${{ matrix.arch }}.app.zip
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Create DMG (only for semantic version tags)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Create DMG (only for version tags)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: |
           mkdir -p dmg_temp
           cp -r Wiremann.app dmg_temp/Wiremann.app
           ln -s /Applications dmg_temp/Applications
-          hdiutil create -volname "Wiremann" -srcfolder dmg_temp -ov -format UDZO dist/Wiremann-${{ matrix.arch }}.dmg
-          rm -rf dmg_temp
+          hdiutil create -volname "Wiremann" -srcfolder dmg_temp -ov -format UDZO dist/Wiremann-${{ inputs.version }}-macOS-${{ matrix.arch }}.dmg
+          test -s dist/Wiremann-${{ inputs.version }}-macOS-${{ matrix.arch }}.dmg
+          hdiutil verify dist/Wiremann-${{ inputs.version }}-macOS-${{ matrix.arch }}.dmg
 
-      - name: Upload to semantic version release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v1
+      - name: Upload app archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          files: |
-            dist/Wiremann-${{ matrix.arch }}.app.zip
-            dist/Wiremann-${{ matrix.arch }}.dmg
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: macos-${{ inputs.version }}-${{ matrix.arch }}-app
+          path: dist/Wiremann-${{ inputs.version }}-macOS-${{ matrix.arch }}-Portable.app.zip
+          if-no-files-found: error
+          retention-days: 30
 
-      - name: Cleanup
-        if: always()
-        run: |
-          rm -rf Wiremann.app
-          rm -rf dist
-          rm -rf target
+      - name: Upload DMG
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-${{ inputs.version }}-${{ matrix.arch }}-dmg
+          path: dist/Wiremann-${{ inputs.version }}-macOS-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+          retention-days: 30
