@@ -1,14 +1,14 @@
 use std::{ops::Range, rc::Rc};
 
 use gpui::{
-    App, Bounds, Context, Element, ElementId, Entity, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Rgba, SharedString, Style, Styled,
-    TextColor, TextRun, Window, div, fill, point, prelude::FluentBuilder, px, relative,
+    App, Bounds, Context, Element, ElementId, ElementInputHandler, Entity, EntityInputHandler,
+    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Rgba,
+    SharedString, Style, Styled, TextColor, TextRun, UTF16Selection, Window, div, fill, point, px,
+    relative, size,
 };
-use wgpui_motion::prelude::MotionExt;
 
-use crate::ui::{animations::snappy_interaction_transition, components::icons::Icons};
+use crate::ui::components::icons::Icons;
 
 #[derive(Clone, Copy)]
 pub struct TextBoxColors {
@@ -32,6 +32,7 @@ pub struct TextBoxState {
     last_layout: Option<gpui::ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     scroll_offset: Pixels,
+    on_change: Option<ChangeHandler>,
 }
 
 impl TextBoxState {
@@ -45,6 +46,7 @@ impl TextBoxState {
             last_layout: None,
             last_bounds: None,
             scroll_offset: px(0.0),
+            on_change: None,
         }
     }
 
@@ -122,6 +124,66 @@ impl TextBoxState {
         changed
     }
 
+    fn replace_range(
+        &mut self,
+        range: Range<usize>,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = value.replace(['\r', '\n'], " ");
+        let content = format!(
+            "{}{}{}",
+            &self.content[..range.start],
+            value,
+            &self.content[range.end..]
+        );
+        let cursor = range.start + value.len();
+        let changed = content != self.content.as_ref();
+        self.content = content.into();
+        self.selected_range = cursor..cursor;
+        self.selection_reversed = false;
+        cx.notify();
+
+        if changed && let Some(on_change) = &self.on_change {
+            on_change(self.content.clone(), window, cx);
+        }
+    }
+
+    fn offset_from_utf16(&self, offset: usize) -> usize {
+        let mut utf8_offset = 0;
+        let mut utf16_offset = 0;
+        for character in self.content.chars() {
+            if utf16_offset >= offset {
+                break;
+            }
+            utf16_offset += character.len_utf16();
+            utf8_offset += character.len_utf8();
+        }
+        utf8_offset
+    }
+
+    fn offset_to_utf16(&self, offset: usize) -> usize {
+        let mut utf16_offset = 0;
+        let mut utf8_offset = 0;
+        for character in self.content.chars() {
+            if utf8_offset >= offset {
+                break;
+            }
+            utf8_offset += character.len_utf8();
+            utf16_offset += character.len_utf16();
+        }
+        utf16_offset
+    }
+
+    fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
+        self.offset_from_utf16(range.start)..self.offset_from_utf16(range.end)
+    }
+
+    fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
+        self.offset_to_utf16(range.start)..self.offset_to_utf16(range.end)
+    }
+
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
         if self.content.is_empty() {
             return 0;
@@ -178,7 +240,6 @@ impl TextBoxState {
         let cursor = self.cursor_offset();
         let has_selection = !self.selected_range.is_empty();
 
-        let mut text_input = false;
         match key {
             "left" => {
                 let target = if has_selection && !modifiers.shift {
@@ -271,28 +332,117 @@ impl TextBoxState {
                     self.replace_selection(&text, cx);
                 }
             }
-            _ => {
-                let allow_character =
-                    !word_modifier && (!modifiers.alt || event.prefer_character_input);
-                if allow_character
-                    && let Some(character) = event.keystroke.key_char.as_deref()
-                    && !character.is_empty()
-                {
-                    text_input = true;
-                    self.replace_selection(character, cx);
-                }
-            }
+            _ => {}
         }
 
-        let handled = text_input
-            || matches!(
-                key,
-                "left" | "right" | "home" | "end" | "backspace" | "delete"
-            )
-            || (word_modifier && matches!(key, "a" | "c" | "x" | "v"));
+        let handled = matches!(
+            key,
+            "left" | "right" | "home" | "end" | "backspace" | "delete"
+        ) || (word_modifier && matches!(key, "a" | "c" | "x" | "v"));
         let changed = self.content != original_content;
         let _ = window;
         (handled, changed)
+    }
+}
+
+impl EntityInputHandler for TextBoxState {
+    fn text_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        actual_range: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        let range = self.range_from_utf16(&range_utf16);
+        *actual_range = Some(self.range_to_utf16(&range));
+        Some(self.content[range].to_string())
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        Some(UTF16Selection {
+            range: self.range_to_utf16(&self.selected_range),
+            reversed: self.selection_reversed,
+        })
+    }
+
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        None
+    }
+
+    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+
+    fn replace_text_in_range(
+        &mut self,
+        range_utf16: Option<Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let range = range_utf16
+            .as_ref()
+            .map(|range| self.range_from_utf16(range))
+            .unwrap_or_else(|| self.selected_range.clone());
+        self.replace_range(range, text, window, cx);
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range_utf16: Option<Range<usize>>,
+        new_text: &str,
+        new_selected_range_utf16: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let range = range_utf16
+            .as_ref()
+            .map(|range| self.range_from_utf16(range))
+            .unwrap_or_else(|| self.selected_range.clone());
+        self.replace_range(range.clone(), new_text, window, cx);
+        if let Some(selected_range) = new_selected_range_utf16 {
+            let selected_range = self.range_from_utf16(&selected_range);
+            self.selected_range =
+                range.start + selected_range.start..range.start + selected_range.end;
+        }
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        element_bounds: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let line = self.last_layout.as_ref()?;
+        let range = self.range_from_utf16(&range_utf16);
+        Some(Bounds::from_corners(
+            point(
+                element_bounds.left() + line.x_for_index(range.start) - self.scroll_offset,
+                element_bounds.top(),
+            ),
+            point(
+                element_bounds.left() + line.x_for_index(range.end) - self.scroll_offset,
+                element_bounds.bottom(),
+            ),
+        ))
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        point: Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        let bounds = self.last_bounds?;
+        let line = self.last_layout.as_ref()?;
+        let index = line
+            .closest_index_for_x(point.x - bounds.left() + self.scroll_offset)
+            .min(self.content.len());
+        Some(self.offset_to_utf16(index))
     }
 }
 
@@ -433,7 +583,9 @@ impl TextBox {
 
 impl RenderOnce for TextBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let on_change = self.on_change.clone();
         let state = self.state.clone();
+        state.update(cx, |state, _| state.on_change = on_change);
         let content = state.read(cx).content.clone();
         let selected_range = state.read(cx).selected_range.clone();
         let cursor_offset = state.read(cx).cursor_offset();
@@ -484,22 +636,8 @@ impl RenderOnce for TextBox {
                 cx.notify();
             }
         });
-        let caret_x = text_caret_x - scroll_offset;
         let state_for_key = self.state.clone();
         let change_handler = self.on_change.clone();
-        let id = self.id.clone();
-        let caret = div()
-            .absolute()
-            .left(caret_x)
-            .top(px(3.0))
-            .h(px(18.0))
-            .w(px(1.5))
-            .bg(self.colors.caret)
-            .when(!focused || !selected_range.is_empty(), |this| {
-                this.invisible()
-            })
-            .motion(format!("{}_caret", id))
-            .transition(snappy_interaction_transition());
 
         let mut field = div()
             .id(self.id.clone())
@@ -520,6 +658,7 @@ impl RenderOnce for TextBox {
             .bg(self.colors.surface)
             .cursor_text()
             .track_focus(&focus_handle)
+            .key_context("TextBox")
             .on_mouse_down(
                 MouseButton::Left,
                 window.listener_for(&self.state, |state, event, window, cx| {
@@ -544,8 +683,10 @@ impl RenderOnce for TextBox {
                 }),
             )
             .on_key_down(move |event, window, cx| {
-                let (handled, changed) =
+                let before = state_for_key.read(cx).content.clone();
+                let (handled, _) =
                     state_for_key.update(cx, |state, cx| state.on_key_down(event, window, cx));
+                let changed = state_for_key.read(cx).content != before;
                 if changed && let Some(handler) = &change_handler {
                     let value = state_for_key.read(cx).content.clone();
                     handler(value, window, cx);
@@ -575,14 +716,16 @@ impl RenderOnce for TextBox {
                     display_text,
                     selection: selected_range,
                     scroll_offset,
+                    cursor_offset,
+                    focused,
                     color: if content.is_empty() {
                         self.colors.placeholder
                     } else {
                         self.colors.text
                     },
+                    caret_color: self.colors.caret,
                     selection_color: self.colors.selection,
-                })
-                .child(caret),
+                }),
         )
     }
 }
@@ -592,13 +735,17 @@ struct TextContent {
     display_text: SharedString,
     selection: Range<usize>,
     scroll_offset: Pixels,
+    cursor_offset: usize,
+    focused: bool,
     color: Rgba,
+    caret_color: Rgba,
     selection_color: Rgba,
 }
 
 struct TextContentPrepaint {
     line: gpui::ShapedLine,
     selection: Option<gpui::PaintQuad>,
+    caret: Option<gpui::PaintQuad>,
 }
 
 impl IntoElement for TextContent {
@@ -674,7 +821,21 @@ impl Element for TextContent {
                 self.selection_color,
             )
         });
-        TextContentPrepaint { line, selection }
+        let caret = (self.focused && self.selection.is_empty()).then(|| {
+            let x = line.x_for_index(self.cursor_offset.min(self.display_text.len()));
+            fill(
+                Bounds::new(
+                    point(bounds.left() + x - self.scroll_offset, bounds.top()),
+                    size(px(1.5), bounds.size.height),
+                ),
+                self.caret_color,
+            )
+        });
+        TextContentPrepaint {
+            line,
+            selection,
+            caret,
+        }
     }
 
     fn paint(
@@ -687,6 +848,12 @@ impl Element for TextContent {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let focus_handle = self.state.read(cx).focus_handle.clone();
+        window.handle_input(
+            &focus_handle,
+            ElementInputHandler::new(bounds, self.state.clone()),
+            cx,
+        );
         if let Some(selection) = prepaint.selection.take() {
             window.paint_quad(selection);
         }
@@ -698,6 +865,9 @@ impl Element for TextContent {
             cx,
         )
         .unwrap();
+        if let Some(caret) = prepaint.caret.take() {
+            window.paint_quad(caret);
+        }
         self.state.update(cx, |state, _| {
             state.last_bounds = Some(bounds);
             state.last_layout = Some(line);
