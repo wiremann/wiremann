@@ -31,6 +31,7 @@ pub struct TextBoxState {
     focus_handle: gpui::FocusHandle,
     last_layout: Option<gpui::ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
+    scroll_offset: Pixels,
 }
 
 impl TextBoxState {
@@ -43,6 +44,7 @@ impl TextBoxState {
             focus_handle: cx.focus_handle(),
             last_layout: None,
             last_bounds: None,
+            scroll_offset: px(0.0),
         }
     }
 
@@ -127,7 +129,7 @@ impl TextBoxState {
         let (Some(bounds), Some(line)) = (&self.last_bounds, &self.last_layout) else {
             return 0;
         };
-        line.closest_index_for_x(position.x - bounds.left())
+        line.closest_index_for_x(position.x - bounds.left() + self.scroll_offset)
             .min(self.content.len())
     }
 
@@ -435,6 +437,8 @@ impl RenderOnce for TextBox {
         let content = state.read(cx).content.clone();
         let selected_range = state.read(cx).selected_range.clone();
         let cursor_offset = state.read(cx).cursor_offset();
+        let last_bounds = state.read(cx).last_bounds;
+        let current_scroll_offset = state.read(cx).scroll_offset;
         let focus_handle = state.read(cx).focus_handle.clone();
         let focused = focus_handle.is_focused(window);
         let display_text = if content.is_empty() {
@@ -461,7 +465,26 @@ impl RenderOnce for TextBox {
             window
                 .text_system()
                 .shape_line(display_text.clone(), font_size, &[run], None);
-        let caret_x = shaped_line.x_for_index(cursor_offset.min(display_text.len()));
+        let text_caret_x = shaped_line.x_for_index(cursor_offset.min(display_text.len()));
+        let scroll_offset = if let Some(bounds) = last_bounds {
+            let mut offset = current_scroll_offset;
+            let right_edge = offset + bounds.size.width - px(2.0);
+            if text_caret_x < offset {
+                offset = text_caret_x;
+            } else if text_caret_x > right_edge {
+                offset = text_caret_x - bounds.size.width + px(2.0);
+            }
+            if offset < px(0.0) { px(0.0) } else { offset }
+        } else {
+            px(0.0)
+        };
+        state.update(cx, |state, cx| {
+            if state.scroll_offset != scroll_offset {
+                state.scroll_offset = scroll_offset;
+                cx.notify();
+            }
+        });
+        let caret_x = text_caret_x - scroll_offset;
         let state_for_key = self.state.clone();
         let change_handler = self.on_change.clone();
         let id = self.id.clone();
@@ -551,6 +574,7 @@ impl RenderOnce for TextBox {
                     state: self.state,
                     display_text,
                     selection: selected_range,
+                    scroll_offset,
                     color: if content.is_empty() {
                         self.colors.placeholder
                     } else {
@@ -567,6 +591,7 @@ struct TextContent {
     state: Entity<TextBoxState>,
     display_text: SharedString,
     selection: Range<usize>,
+    scroll_offset: Pixels,
     color: Rgba,
     selection_color: Rgba,
 }
@@ -638,11 +663,11 @@ impl Element for TextContent {
             fill(
                 Bounds::from_corners(
                     point(
-                        bounds.left() + line.x_for_index(self.selection.start),
+                        bounds.left() + line.x_for_index(self.selection.start) - self.scroll_offset,
                         bounds.top(),
                     ),
                     point(
-                        bounds.left() + line.x_for_index(self.selection.end),
+                        bounds.left() + line.x_for_index(self.selection.end) - self.scroll_offset,
                         bounds.bottom(),
                     ),
                 ),
@@ -666,7 +691,13 @@ impl Element for TextContent {
             window.paint_quad(selection);
         }
         let line = prepaint.line.clone();
-        let _ = line.paint(bounds.origin, window.line_height(), window, cx);
+        line.paint(
+            point(bounds.origin.x - self.scroll_offset, bounds.origin.y),
+            window.line_height(),
+            window,
+            cx,
+        )
+        .unwrap();
         self.state.update(cx, |state, _| {
             state.last_bounds = Some(bounds);
             state.last_layout = Some(line);
