@@ -87,88 +87,19 @@ impl TextBoxState {
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {
-        self.content[..offset]
-            .char_indices()
-            .next_back()
-            .map_or(0, |(index, _)| index)
+        previous_boundary(&self.content, offset)
     }
 
     fn next_boundary(&self, offset: usize) -> usize {
-        self.content[offset..]
-            .chars()
-            .next()
-            .map_or(self.content.len(), |character| {
-                offset + character.len_utf8()
-            })
+        next_boundary(&self.content, offset)
     }
 
-    fn previous_word_boundary(&self, mut offset: usize) -> usize {
-        while offset > 0 {
-            let previous = self.previous_boundary(offset);
-            if !self.content[previous..offset]
-                .chars()
-                .next()
-                .is_some_and(char::is_whitespace)
-            {
-                break;
-            }
-            offset = previous;
-        }
-        if offset == 0 {
-            return 0;
-        }
-
-        let word = self.content[self.previous_boundary(offset)..offset]
-            .chars()
-            .next()
-            .is_some_and(is_word_character);
-        while offset > 0 {
-            let previous = self.previous_boundary(offset);
-            let previous_is_word = self.content[previous..offset]
-                .chars()
-                .next()
-                .is_some_and(is_word_character);
-            if previous_is_word != word || (!word && previous_is_word) {
-                break;
-            }
-            offset = previous;
-        }
-        offset
+    fn previous_word_boundary(&self, offset: usize) -> usize {
+        previous_word_boundary(&self.content, offset)
     }
 
-    fn next_word_boundary(&self, mut offset: usize) -> usize {
-        if offset == self.content.len() {
-            return offset;
-        }
-        let word = self.content[offset..]
-            .chars()
-            .next()
-            .is_some_and(is_word_character);
-        while offset < self.content.len() {
-            let next = self.next_boundary(offset);
-            let next_is_word = self.content[offset..next]
-                .chars()
-                .next()
-                .is_some_and(is_word_character);
-            if next_is_word != word {
-                break;
-            }
-            offset = next;
-        }
-        if word {
-            while offset < self.content.len() {
-                let next = self.next_boundary(offset);
-                if !self.content[offset..next]
-                    .chars()
-                    .next()
-                    .is_some_and(char::is_whitespace)
-                {
-                    break;
-                }
-                offset = next;
-            }
-        }
-        offset
+    fn next_word_boundary(&self, offset: usize) -> usize {
+        next_word_boundary(&self.content, offset)
     }
 
     fn replace_selection(&mut self, value: &str, cx: &mut Context<Self>) -> bool {
@@ -180,15 +111,13 @@ impl TextBoxState {
             value,
             &self.content[range.end..]
         );
-        if content == self.content.as_ref() {
-            return false;
-        }
+        let changed = content != self.content.as_ref();
         let cursor = range.start + value.len();
         self.content = content.into();
         self.selected_range = cursor..cursor;
         self.selection_reversed = false;
         cx.notify();
-        true
+        changed
     }
 
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
@@ -242,7 +171,8 @@ impl TextBoxState {
         let original_content = self.content.clone();
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
-        let word_modifier = modifiers.control || modifiers.platform;
+        let word_modifier =
+            (modifiers.control || modifiers.platform) && !event.prefer_character_input;
         let cursor = self.cursor_offset();
         let has_selection = !self.selected_range.is_empty();
 
@@ -362,6 +292,89 @@ impl TextBoxState {
         let _ = window;
         (handled, changed)
     }
+}
+
+fn previous_boundary(content: &str, offset: usize) -> usize {
+    content[..offset]
+        .char_indices()
+        .next_back()
+        .map_or(0, |(index, _)| index)
+}
+
+fn next_boundary(content: &str, offset: usize) -> usize {
+    content[offset..]
+        .chars()
+        .next()
+        .map_or(content.len(), |character| offset + character.len_utf8())
+}
+
+fn previous_word_boundary(content: &str, mut offset: usize) -> usize {
+    while offset > 0 {
+        let previous = previous_boundary(content, offset);
+        if !content[previous..offset]
+            .chars()
+            .next()
+            .is_some_and(char::is_whitespace)
+        {
+            break;
+        }
+        offset = previous;
+    }
+    if offset == 0 {
+        return offset;
+    }
+
+    let word = content[previous_boundary(content, offset)..offset]
+        .chars()
+        .next()
+        .is_some_and(is_word_character);
+    while offset > 0 {
+        let previous = previous_boundary(content, offset);
+        let previous_is_word = content[previous..offset]
+            .chars()
+            .next()
+            .is_some_and(is_word_character);
+        if previous_is_word != word || (!word && previous_is_word) {
+            break;
+        }
+        offset = previous;
+    }
+    offset
+}
+
+fn next_word_boundary(content: &str, mut offset: usize) -> usize {
+    if offset == content.len() {
+        return offset;
+    }
+    let word = content[offset..]
+        .chars()
+        .next()
+        .is_some_and(is_word_character);
+    while offset < content.len() {
+        let next = next_boundary(content, offset);
+        let next_is_word = content[offset..next]
+            .chars()
+            .next()
+            .is_some_and(is_word_character);
+        if next_is_word != word {
+            break;
+        }
+        offset = next;
+    }
+    if word {
+        while offset < content.len() {
+            let next = next_boundary(content, offset);
+            if !content[offset..next]
+                .chars()
+                .next()
+                .is_some_and(char::is_whitespace)
+            {
+                break;
+            }
+            offset = next;
+        }
+    }
+    offset
 }
 
 fn is_word_character(character: char) -> bool {
@@ -658,5 +671,24 @@ impl Element for TextContent {
             state.last_bounds = Some(bounds);
             state.last_layout = Some(line);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{next_boundary, next_word_boundary, previous_boundary, previous_word_boundary};
+
+    #[test]
+    fn character_boundaries_preserve_utf8() {
+        let content = "café";
+        assert_eq!(previous_boundary(content, content.len()), 3);
+        assert_eq!(next_boundary(content, 3), 5);
+    }
+
+    #[test]
+    fn word_boundaries_skip_spaces_and_unicode_words() {
+        let content = "bright moon";
+        assert_eq!(previous_word_boundary(content, 11), 7);
+        assert_eq!(next_word_boundary(content, 0), 7);
     }
 }
