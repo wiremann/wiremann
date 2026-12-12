@@ -571,6 +571,7 @@ impl RenderOnce for TextBox {
         }
         let state_for_key = self.state.clone();
         let change_handler = self.on_change.clone();
+        let focus_handle_for_events = focus_handle.clone();
 
         let mut field = div()
             .id(self.id.clone())
@@ -615,7 +616,19 @@ impl RenderOnce for TextBox {
                     state.on_mouse_up(event, window, cx);
                 }),
             )
+            .on_mouse_down_out(move |_, window, _| {
+                if focus_handle_for_events.is_focused(window) {
+                    window.blur();
+                }
+            })
             .on_key_down(move |event, window, cx| {
+                if event.keystroke.key == "escape" {
+                    if focus_handle.is_focused(window) {
+                        window.blur();
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
                 let before = state_for_key.read(cx).content.clone();
                 let (handled, _) =
                     state_for_key.update(cx, |state, cx| state.on_key_down(event, window, cx));
