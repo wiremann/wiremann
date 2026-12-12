@@ -21,6 +21,7 @@ use gpui::{
 };
 use wgpui_motion::prelude::MotionExt;
 
+use super::search::focus_search_on_shortcut;
 use crate::audio::{Audio, AudioOutputDevice};
 use crate::controller::{Controller, MusicSourceScanState, commands::SystemIntegrationCommand};
 use crate::settings::{
@@ -1029,12 +1030,13 @@ impl Render for SettingsSection {
 
         let recording_focus = self.recording_focus.clone();
         let recording_entity = entity.clone();
+        let search_input = self.search_input.clone();
 
         div()
             .id("settings_page")
             .relative()
             .track_focus(&recording_focus)
-            .on_key_down(move |event, _, cx| {
+            .on_key_down(move |event, window, cx| {
                 if event.is_held {
                     return;
                 }
@@ -1066,6 +1068,8 @@ impl Render for SettingsSection {
                 if recorded {
                     cx.stop_propagation();
                     crate::ui::global_keybinds::set_shortcut_recording(false, cx);
+                } else if selected == SettingsCategory::Keyboard {
+                    focus_search_on_shortcut(event, &search_input, window, cx);
                 }
             })
             .w_full()

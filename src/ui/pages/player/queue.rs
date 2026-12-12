@@ -4,7 +4,9 @@ use crate::ui::animations::page_transition;
 use crate::ui::components::icons::Icons;
 use crate::ui::components::image_cache::{ImageCache, image_with_loader};
 use crate::ui::components::text_box::{TextBox, TextBoxColors, TextBoxState};
-use crate::ui::pages::library::search::{SearchMatcher, rank_by_fields, search_value};
+use crate::ui::pages::library::search::{
+    SearchMatcher, focus_search_on_shortcut, rank_by_fields, search_value,
+};
 use crate::ui::theme::Theme;
 use ahash::AHashMap;
 use gpui::{
@@ -274,6 +276,12 @@ impl Render for Queue {
         let theme = *cx.global::<Theme>();
         div()
             .id("queue_container")
+            .on_key_down({
+                let search = self.search.clone();
+                move |event, window, cx| {
+                    focus_search_on_shortcut(event, &search, window, cx);
+                }
+            })
             .on_hover(move |hovered, _, cx| stop_auto_scroll.update(cx, |this, _| *this = *hovered))
             .size_full()
             .flex()

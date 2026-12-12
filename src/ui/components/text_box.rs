@@ -83,6 +83,11 @@ impl TextBoxState {
         cx.notify();
     }
 
+    pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle, cx);
+        self.note_activity(cx);
+    }
+
     fn note_activity(&mut self, cx: &mut Context<Self>) {
         self.last_activity = Instant::now();
         if (self.caret_opacity - 1.0).abs() > f32::EPSILON {

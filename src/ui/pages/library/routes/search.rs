@@ -1,5 +1,7 @@
 use frizbee::{CaseMatching, Config, Matcher, Pattern};
-use gpui::{Entity, IntoElement, ParentElement, SharedString, Styled, div, px};
+use gpui::{
+    App, Entity, IntoElement, KeyDownEvent, ParentElement, SharedString, Styled, Window, div, px,
+};
 
 use crate::ui::components::{
     icons::Icons,
@@ -17,6 +19,28 @@ pub(crate) fn search_box(
             .icon(Icons::Search)
             .placeholder(placeholder),
     )
+}
+
+pub(crate) fn focus_search_on_shortcut(
+    event: &KeyDownEvent,
+    state: &Entity<TextBoxState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let modifiers = event.keystroke.modifiers;
+    let command_f = event.keystroke.key.eq_ignore_ascii_case("f")
+        && (modifiers.control || modifiers.platform)
+        && !modifiers.alt
+        && !modifiers.shift;
+    let slash = event.keystroke.key_char.as_deref() == Some("/")
+        && !modifiers.control
+        && !modifiers.platform
+        && !modifiers.alt;
+
+    if command_f || slash {
+        state.update(cx, |state, cx| state.focus(window, cx));
+        cx.stop_propagation();
+    }
 }
 
 pub(crate) struct SearchMatcher(Option<Matcher>);
