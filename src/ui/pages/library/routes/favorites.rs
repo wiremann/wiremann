@@ -16,7 +16,7 @@ use crate::{
             text_box::{TextBoxColors, TextBoxState},
             uniform_list::uniform_list_with_scroll_past,
         },
-        pages::library::routes::search::{matches_query, search_box, search_value},
+        pages::library::routes::search::{SearchMatcher, rank_by_score, search_box, search_value},
         theme::Theme,
     },
 };
@@ -229,27 +229,44 @@ impl Render for FavoritesSection {
 
         let state = controller.state.read(cx);
         let query = search_value(&self.search, cx);
-        let favorite_ids = state
-            .favorites
-            .iter()
-            .filter(|id| state.library.tracks.contains_key(id))
-            .filter(|id| {
-                if query.trim().is_empty() {
-                    return true;
-                }
-                let track = &state.library.tracks[id];
-                let artists = track
-                    .artists(&state.library)
-                    .map(|artist| artist.name.as_ref())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let album = track
-                    .album(&state.library)
-                    .map_or("Unknown", |album| album.name.as_ref());
-                matches_query(&query, &format!("{} {artists} {album}", track.title))
-            })
-            .copied()
-            .collect::<Vec<_>>();
+        let mut matcher = SearchMatcher::new(&query);
+        let favorite_ids = if query.trim().is_empty() {
+            state
+                .favorites
+                .iter()
+                .filter(|id| state.library.tracks.contains_key(id))
+                .copied()
+                .collect()
+        } else {
+            let candidates = state
+                .favorites
+                .iter()
+                .filter(|id| state.library.tracks.contains_key(id))
+                .map(|id| {
+                    let track = &state.library.tracks[id];
+                    let artists = track
+                        .artists(&state.library)
+                        .map(|artist| artist.name.as_ref())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let album = track
+                        .album(&state.library)
+                        .map_or("Unknown", |album| album.name.as_ref());
+                    (*id, format!("{} {artists} {album}", track.title))
+                })
+                .collect::<Vec<_>>();
+            let haystacks = candidates
+                .iter()
+                .map(|(_, text)| text.as_str())
+                .collect::<Vec<_>>();
+            let scores = matcher.scores(&haystacks);
+            let favorite_matches = candidates
+                .into_iter()
+                .zip(scores)
+                .filter_map(|((id, _), score)| score.map(|score| (id, score)))
+                .collect();
+            rank_by_score(favorite_matches)
+        };
         let len = favorite_ids.len();
         let _ = state;
 
@@ -287,13 +304,13 @@ impl Render for FavoritesSection {
                         "favorites_search",
                         "Search favorites",
                         TextBoxColors {
-                            surface: theme.library_bg,
-                            border: theme.library_tracks_section_table_header_border,
-                            focused_border: theme.library_favorites_section_title,
-                            text: theme.library_tracks_section_table_title,
-                            placeholder: theme.library_tracks_section_table_header_text,
-                            caret: theme.library_favorites_section_title,
-                            selection: theme.library_tracks_section_bg_hover,
+                            surface: theme.library_favorites_search_surface,
+                            border: theme.library_favorites_search_border,
+                            focused_border: theme.library_favorites_search_focused_border,
+                            text: theme.library_favorites_search_text,
+                            placeholder: theme.library_favorites_search_placeholder,
+                            caret: theme.library_favorites_search_caret,
+                            selection: theme.library_favorites_search_selection,
                         },
                     )),
             )
@@ -412,7 +429,7 @@ impl Render for FavoritesSection {
                     .justify_center()
                     .text_base()
                     .text_color(theme.library_tracks_section_table_header_text)
-                    .child(if query.is_empty() {
+                    .child(if query.trim().is_empty() {
                         "No favorites yet — hit the heart on the player to add some"
                     } else {
                         "No matching favorites"

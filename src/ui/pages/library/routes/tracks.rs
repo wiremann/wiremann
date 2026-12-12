@@ -15,7 +15,7 @@ use crate::{
             text_box::{TextBoxColors, TextBoxState},
             uniform_list::uniform_list_with_scroll_past,
         },
-        pages::library::routes::search::{matches_query, search_box, search_value},
+        pages::library::routes::search::{SearchMatcher, rank_by_score, search_box, search_value},
         pages::library::sort::{
             SortCacheKey, SortControlsState, SortField, SortFingerprint, SortMenu, sort_controls,
         },
@@ -308,34 +308,44 @@ impl Render for TracksSection {
             self.sort_cache_key = Some(cache_key);
         }
         let query = search_value(&self.search, cx);
-        let track_ids = self
-            .sorted_ids
-            .iter()
-            .copied()
-            .filter(|id| {
-                if query.trim().is_empty() {
-                    return true;
-                }
-                let track = &state.library.tracks[id];
-                let artists = track
-                    .artists(&state.library)
-                    .map(|artist| artist.name.as_ref())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let album = track
-                    .album(&state.library)
-                    .map_or("Unknown", |album| album.name.as_ref());
-                let file_name = track
-                    .sources
-                    .first()
-                    .and_then(|source| source.path.file_name())
-                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-                matches_query(
-                    &query,
-                    &format!("{} {artists} {album} {file_name}", track.title),
-                )
-            })
-            .collect::<Vec<_>>();
+        let mut matcher = SearchMatcher::new(&query);
+        let track_ids = if query.trim().is_empty() {
+            self.sorted_ids.as_ref().clone()
+        } else {
+            let candidates = self
+                .sorted_ids
+                .iter()
+                .copied()
+                .filter_map(|id| {
+                    let track = &state.library.tracks[&id];
+                    let artists = track
+                        .artists(&state.library)
+                        .map(|artist| artist.name.as_ref())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let album = track
+                        .album(&state.library)
+                        .map_or("Unknown", |album| album.name.as_ref());
+                    let file_name = track
+                        .sources
+                        .first()
+                        .and_then(|source| source.path.file_name())
+                        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                    Some((id, format!("{} {artists} {album} {file_name}", track.title)))
+                })
+                .collect::<Vec<_>>();
+            let haystacks = candidates
+                .iter()
+                .map(|(_, text)| text.as_str())
+                .collect::<Vec<_>>();
+            let scores = matcher.scores(&haystacks);
+            let matches = candidates
+                .into_iter()
+                .zip(scores)
+                .filter_map(|((id, _), score)| score.map(|score| (id, score)))
+                .collect();
+            rank_by_score(matches)
+        };
         let len = track_ids.len();
         let scroll_handle = self.scroll_handle.clone();
 
@@ -377,13 +387,13 @@ impl Render for TracksSection {
                                 "tracks_search",
                                 "Search tracks",
                                 TextBoxColors {
-                                    surface: theme.library_sort_controls_bg,
-                                    border: theme.library_sort_controls_border,
-                                    focused_border: theme.library_tracks_section_title,
-                                    text: theme.library_tracks_section_table_title,
-                                    placeholder: theme.library_tracks_section_table_header_text,
-                                    caret: theme.library_tracks_section_title,
-                                    selection: theme.library_tracks_section_bg_hover,
+                                    surface: theme.library_tracks_search_surface,
+                                    border: theme.library_tracks_search_border,
+                                    focused_border: theme.library_tracks_search_focused_border,
+                                    text: theme.library_tracks_search_text,
+                                    placeholder: theme.library_tracks_search_placeholder,
+                                    caret: theme.library_tracks_search_caret,
+                                    selection: theme.library_tracks_search_selection,
                                 },
                             ))
                             .child(sort_controls(

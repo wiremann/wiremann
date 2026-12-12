@@ -15,7 +15,7 @@ use crate::{
             virtual_grid::{VirtualGridScrollController, vgrid},
         },
         pages::library::LibraryRoutes,
-        pages::library::routes::search::{matches_query, search_box, search_value},
+        pages::library::routes::search::{SearchMatcher, rank_by_score, search_box, search_value},
         pages::library::sort::{
             SortCacheKey, SortControlsState, SortField, SortFingerprint, SortMenu, sort_controls,
         },
@@ -177,18 +177,25 @@ impl Render for ArtistsSection {
             self.sort_cache_key = Some(cache_key);
         }
         let query = search_value(&self.search, cx);
-        let artist_ids = self
-            .sorted_ids
-            .iter()
-            .copied()
-            .filter(|id| {
-                if query.trim().is_empty() {
-                    return true;
-                }
-                let artist = &library.artists[id];
-                matches_query(&query, &artist.name)
-            })
-            .collect::<Vec<_>>();
+        let mut matcher = SearchMatcher::new(&query);
+        let artist_ids = if query.trim().is_empty() {
+            self.sorted_ids.as_ref().clone()
+        } else {
+            let candidates = self
+                .sorted_ids
+                .iter()
+                .copied()
+                .map(|id| (id, library.artists[&id].name.as_ref()))
+                .collect::<Vec<_>>();
+            let haystacks = candidates.iter().map(|(_, name)| *name).collect::<Vec<_>>();
+            let scores = matcher.scores(&haystacks);
+            let artist_matches = candidates
+                .into_iter()
+                .zip(scores)
+                .filter_map(|((id, _), score)| score.map(|score| (id, score)))
+                .collect();
+            rank_by_score(artist_matches)
+        };
         let len = artist_ids.len();
         div()
             .w_full()
@@ -228,13 +235,13 @@ impl Render for ArtistsSection {
                                 "artists_search",
                                 "Search artists",
                                 TextBoxColors {
-                                    surface: theme.library_artists_section_bg,
-                                    border: theme.library_sort_controls_border,
-                                    focused_border: theme.library_artists_section_title,
-                                    text: theme.library_artists_section_title_text,
-                                    placeholder: theme.library_artists_section_meta_text,
-                                    caret: theme.library_artists_section_title,
-                                    selection: theme.library_artists_section_bg_hover,
+                                    surface: theme.library_artists_search_surface,
+                                    border: theme.library_artists_search_border,
+                                    focused_border: theme.library_artists_search_focused_border,
+                                    text: theme.library_artists_search_text,
+                                    placeholder: theme.library_artists_search_placeholder,
+                                    caret: theme.library_artists_search_caret,
+                                    selection: theme.library_artists_search_selection,
                                 },
                             ))
                             .child(sort_controls(

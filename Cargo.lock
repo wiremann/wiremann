@@ -1961,6 +1961,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "frizbee"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19435f276a44d90570cb403d22fbe4b20c80eabc134f718d6ec0ae888eb47edc"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "fs_extra"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7960,6 +7969,7 @@ dependencies = [
  "crossbeam-channel",
  "dashmap",
  "directories",
+ "frizbee",
  "garb",
  "gpui-ce",
  "hex",

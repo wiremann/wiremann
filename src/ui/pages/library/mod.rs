@@ -365,14 +365,9 @@ impl LibraryPage {
                     search,
                 }
             }),
-            home: cx.new(|cx| {
-                let search = cx.new(TextBoxState::new);
-                cx.observe(&search, |_, _, cx| cx.notify()).detach();
-                HomeSection {
-                    scroll_handle: ScrollHandle::new(),
-                    avail_width: cx.new(|_| 800.0),
-                    search,
-                }
+            home: cx.new(|cx| HomeSection {
+                scroll_handle: ScrollHandle::new(),
+                avail_width: cx.new(|_| 800.0),
             }),
             tracks: cx.new(|cx| {
                 let sort = cx.new(|_| tracks_sort);

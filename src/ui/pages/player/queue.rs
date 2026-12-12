@@ -4,7 +4,7 @@ use crate::ui::animations::page_transition;
 use crate::ui::components::icons::Icons;
 use crate::ui::components::image_cache::{ImageCache, image_with_loader};
 use crate::ui::components::text_box::{TextBox, TextBoxColors, TextBoxState};
-use crate::ui::pages::library::search::{matches_query, search_value};
+use crate::ui::pages::library::search::{SearchMatcher, rank_by_score, search_value};
 use crate::ui::theme::Theme;
 use ahash::AHashMap;
 use gpui::{
@@ -218,6 +218,7 @@ impl Render for Queue {
         let order = state.queue.order.clone();
         let current = state.playback.current;
         let query = search_value(&self.search, cx);
+        let mut matcher = SearchMatcher::new(&query);
 
         let queue_changed = self.last_tracks != tracks || self.last_order != order;
         let current_changed = self.last_current != current;
@@ -248,26 +249,37 @@ impl Render for Queue {
 
         let tracks = self.last_tracks.clone();
         let queue_order = self.last_order.clone();
-        let visible_order = queue_order
-            .iter()
-            .enumerate()
-            .filter_map(|(position, &track_index)| {
-                if query.trim().is_empty() {
-                    return Some(position);
-                }
-                let track = state.library.tracks.get(&tracks[track_index])?;
-                let artists = track
-                    .artists(&state.library)
-                    .map(|artist| artist.name.as_ref())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                matches_query(&query, &format!("{} {artists}", track.title)).then_some(position)
-            })
-            .collect::<Vec<_>>();
+        let visible_order = if query.trim().is_empty() {
+            (0..queue_order.len()).collect()
+        } else {
+            let candidates = queue_order
+                .iter()
+                .enumerate()
+                .filter_map(|(position, &track_index)| {
+                    let track = state.library.tracks.get(&tracks[track_index])?;
+                    let artists = track
+                        .artists(&state.library)
+                        .map(|artist| artist.name.as_ref())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    Some((position, format!("{} {artists}", track.title)))
+                })
+                .collect::<Vec<_>>();
+            let haystacks = candidates
+                .iter()
+                .map(|(_, text)| text.as_str())
+                .collect::<Vec<_>>();
+            let scores = matcher.scores(&haystacks);
+            let visible_matches = candidates
+                .into_iter()
+                .zip(scores)
+                .filter_map(|((position, _), score)| score.map(|score| (position, score)))
+                .collect();
+            rank_by_score(visible_matches)
+        };
         let len = visible_order.len();
         let scroll_handle = self.scroll_handle.clone();
         let theme = *cx.global::<Theme>();
-
         div()
             .id("queue_container")
             .on_hover(move |hovered, _, cx| stop_auto_scroll.update(cx, |this, _| *this = *hovered))
@@ -280,13 +292,13 @@ impl Render for Queue {
                         &self.search,
                         "queue_search",
                         TextBoxColors {
-                            surface: theme.player_panel_bg,
-                            border: theme.border,
-                            focused_border: theme.player_panel_tab_bg_active,
-                            text: theme.queue_item_title_text,
-                            placeholder: theme.queue_item_artist_text,
-                            caret: theme.player_panel_tab_bg_active,
-                            selection: theme.queue_item_bg_hover,
+                            surface: theme.queue_search_surface,
+                            border: theme.queue_search_border,
+                            focused_border: theme.queue_search_focused_border,
+                            text: theme.queue_search_text,
+                            placeholder: theme.queue_search_placeholder,
+                            caret: theme.queue_search_caret,
+                            selection: theme.queue_search_selection,
                         },
                     )
                     .icon(Icons::Search)
