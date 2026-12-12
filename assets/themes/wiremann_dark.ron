@@ -338,7 +338,7 @@
         "queue_search_focused_border": "#FFFFFF24",
         "queue_search_text": "$text_primary",
         "queue_search_placeholder": "$text_muted",
-        "queue_search_caret": "#FFFFFF24",
+        "queue_search_caret": "$text_primary",
         "queue_search_selection": "$white_overlay_hover",
         "library_tracks_search_surface": "$background_base",
         "library_tracks_search_border": "$white_overlay_border",

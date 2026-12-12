@@ -55,7 +55,7 @@ pub(super) fn render(
         .collect::<Vec<_>>();
 
     let mut rows = vec![
-        search_input(entity.clone(), settings.search_input.clone(), theme).into_any_element(),
+        search_input(entity.clone(), &settings.search_input, theme).into_any_element(),
         action_row_with_click(
             "restore_shortcut_defaults",
             "Shortcut bindings",

@@ -85,7 +85,7 @@ impl TextBoxState {
 
     fn note_activity(&mut self, cx: &mut Context<Self>) {
         self.last_activity = Instant::now();
-        if self.caret_opacity != 1.0 {
+        if (self.caret_opacity - 1.0).abs() > f32::EPSILON {
             self.caret_opacity = 1.0;
             cx.notify();
         }
@@ -97,8 +97,8 @@ impl TextBoxState {
             return 1.0;
         }
 
-        let phase =
-            (elapsed - CARET_TYPING_PAUSE).as_secs_f32() / CARET_BLINK_INTERVAL.as_secs_f32();
+        let phase = elapsed.saturating_sub(CARET_TYPING_PAUSE).as_secs_f32()
+            / CARET_BLINK_INTERVAL.as_secs_f32();
         CARET_MIN_OPACITY
             + (1.0 - CARET_MIN_OPACITY) * (0.5 + 0.5 * (std::f32::consts::TAU * phase).cos())
     }
@@ -609,7 +609,7 @@ impl RenderOnce for TextBox {
             )
             .on_mouse_move(
                 window.listener_for(&self.state, |state, event, window, cx| {
-                    state.on_mouse_move(event, window, cx)
+                    state.on_mouse_move(event, window, cx);
                 }),
             )
             .on_mouse_up(
@@ -669,7 +669,7 @@ impl RenderOnce for TextBox {
                 .min_w_0()
                 .h(px(24.0))
                 .overflow_hidden()
-                .when(content.is_empty(), |element| element.text_sm())
+                .when(content.is_empty(), Styled::text_sm)
                 .child(TextContent {
                     state: self.state,
                     display_text,
@@ -747,7 +747,7 @@ impl Element for TextContent {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        _: &mut Self::RequestLayoutState,
+        _layout_state: &mut Self::RequestLayoutState,
         window: &mut Window,
         _: &mut App,
     ) -> Self::PrepaintState {
@@ -810,7 +810,7 @@ impl Element for TextContent {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        _: &mut Self::RequestLayoutState,
+        _layout_state: &mut Self::RequestLayoutState,
         prepaint: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,

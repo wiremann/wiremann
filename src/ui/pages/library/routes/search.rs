@@ -62,7 +62,7 @@ impl SearchMatcher {
 }
 
 pub(crate) fn rank_by_score<T>(mut matches: Vec<(T, u16)>) -> Vec<T> {
-    matches.sort_by(|left, right| right.1.cmp(&left.1));
+    matches.sort_by_key(|(_, score)| std::cmp::Reverse(*score));
     matches.into_iter().map(|(item, _)| item).collect()
 }
 
@@ -71,22 +71,22 @@ pub(crate) fn rank_by_fields<T>(
     candidates: Vec<(T, Vec<String>)>,
 ) -> Vec<T> {
     let mut fields = Vec::new();
-    let mut field_ranges = Vec::with_capacity(candidates.len());
+    let mut spans = Vec::with_capacity(candidates.len());
     for (item, item_fields) in candidates {
         let start = fields.len();
         fields.extend(item_fields);
-        field_ranges.push((item, start..fields.len()));
+        spans.push((item, start..fields.len()));
     }
 
     let scores = matcher.scores(&fields);
-    let matches = field_ranges
+    let ranked_items = spans
         .into_iter()
         .filter_map(|(item, range)| {
             let score = range.filter_map(|index| scores[index]).max()?;
             Some((item, score))
         })
         .collect();
-    rank_by_score(matches)
+    rank_by_score(ranked_items)
 }
 
 pub(crate) fn search_value(state: &Entity<TextBoxState>, cx: &gpui::App) -> SharedString {

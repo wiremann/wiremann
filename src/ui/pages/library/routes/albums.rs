@@ -169,7 +169,7 @@ impl Render for AlbumsSection {
             let mut ids = library.albums.keys().copied().collect::<Vec<_>>();
             match sort.field {
                 SortField::Artist => ids.sort_by_cached_key(|id| {
-                    let album = &library.albums[&id];
+                    let album = &library.albums[id];
                     let artists = album
                         .artists
                         .iter()

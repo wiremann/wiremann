@@ -838,7 +838,7 @@ impl Default for Theme {
             queue_search_focused_border: rgba(0xFFFFFF24),
             queue_search_text: rgb(0xFAFAFA),
             queue_search_placeholder: rgb(0x71717A),
-            queue_search_caret: rgba(0xFFFFFF24),
+            queue_search_caret: rgb(0xFFFFFF),
             queue_search_selection: rgba(0xFFFFFF14),
 
             lyrics_text_active: rgb(0xFFFFFF),

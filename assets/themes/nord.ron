@@ -376,7 +376,7 @@
         "queue_search_focused_border": "$surface_overlay_24",
         "queue_search_text": "$text_primary",
         "queue_search_placeholder": "$text_muted",
-        "queue_search_caret": "$surface_overlay_24",
+        "queue_search_caret": "$text_primary",
         "queue_search_selection": "$surface_overlay_14",
         "library_tracks_search_surface": "$background_base",
         "library_tracks_search_border": "$surface_overlay_22",

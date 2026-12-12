@@ -351,11 +351,11 @@ pub(super) fn placeholder_note(text: &'static str, theme: &Theme) -> impl IntoEl
 
 pub(super) fn search_input(
     settings: Entity<SettingsSection>,
-    search: Entity<TextBoxState>,
+    search: &Entity<TextBoxState>,
     theme: &Theme,
 ) -> TextBox {
     TextBox::new(
-        &search,
+        search,
         "settings_shortcut_search",
         TextBoxColors {
             surface: theme.settings_control_bg,

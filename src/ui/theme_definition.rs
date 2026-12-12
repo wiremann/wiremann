@@ -295,10 +295,10 @@ impl ThemeDefinition {
                 "library_tracks_section_bg_hover",
             ),
         ] {
-            if !self.colors.contains_key(field) {
-                if let Some(value) = self.colors.get(source).cloned() {
-                    self.colors.insert(field.to_string(), value);
-                }
+            if !self.colors.contains_key(field)
+                && let Some(value) = self.colors.get(source).cloned()
+            {
+                self.colors.insert(field.to_string(), value);
             }
         }
 

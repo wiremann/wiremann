@@ -1081,30 +1081,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cosmic-text"
-version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
-dependencies = [
- "bitflags 2.13.2",
- "fontdb",
- "harfrust",
- "linebender_resource_handle",
- "log",
- "rangemap",
- "rustc-hash 2.1.4",
- "self_cell",
- "skrifa 0.40.0",
- "smol_str 0.3.7",
- "swash",
- "sys-locale",
- "unicode-bidi",
- "unicode-linebreak",
- "unicode-script",
- "unicode-segmentation",
-]
-
-[[package]]
 name = "cpal"
 version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2255,7 +2231,7 @@ dependencies = [
  "bytemuck",
  "circular-buffer",
  "core-video",
- "cosmic-text 0.18.2",
+ "cosmic-text",
  "ctor",
  "derive_more 2.1.1",
  "device_query",
@@ -7965,7 +7941,6 @@ dependencies = [
  "anyhow",
  "bitcode",
  "color-eyre",
- "cosmic-text 0.19.0",
  "crossbeam-channel",
  "dashmap",
  "directories",
