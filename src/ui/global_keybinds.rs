@@ -95,7 +95,11 @@ pub fn rebuild_keybindings(cx: &mut App) {
         return;
     }
 
-    cx.bind_keys([KeyBinding::new("?", ToggleKeybinds, Some("!TextBox"))]);
+    cx.bind_keys([KeyBinding::new(
+        "?",
+        ToggleKeybinds,
+        Some("Wiremann && !TextBox"),
+    )]);
 
     let platform = if cfg!(target_os = "macos") {
         "cmd"
@@ -103,11 +107,15 @@ pub fn rebuild_keybindings(cx: &mut App) {
         "ctrl"
     };
     cx.bind_keys([
-        KeyBinding::new(&format!("{platform}-tab"), CycleNext, Some("!TextBox")),
+        KeyBinding::new(
+            &format!("{platform}-tab"),
+            CycleNext,
+            Some("Wiremann && !TextBox"),
+        ),
         KeyBinding::new(
             &format!("{platform}-shift-tab"),
             CyclePrev,
-            Some("!TextBox"),
+            Some("Wiremann && !TextBox"),
         ),
     ]);
 
@@ -163,23 +171,23 @@ pub fn default_bindings(id: &str) -> Vec<String> {
 
 fn bind_shortcut(cx: &mut App, id: &str, binding: &str) {
     let keybinding = match id {
-        "play_pause" => KeyBinding::new(binding, PlayPause, Some("!TextBox")),
-        "stop_playback" => KeyBinding::new(binding, Stop, Some("!TextBox")),
-        "next_track" => KeyBinding::new(binding, Next, Some("!TextBox")),
-        "previous_track" => KeyBinding::new(binding, Prev, Some("!TextBox")),
-        "seek_forward" => KeyBinding::new(binding, SeekForward, Some("!TextBox")),
-        "seek_back" => KeyBinding::new(binding, SeekBack, Some("!TextBox")),
-        "volume_up" => KeyBinding::new(binding, VolumeUp, Some("!TextBox")),
-        "volume_down" => KeyBinding::new(binding, VolumeDown, Some("!TextBox")),
-        "mute" => KeyBinding::new(binding, Mute, Some("!TextBox")),
-        "toggle_shuffle" => KeyBinding::new(binding, Shuffle, Some("!TextBox")),
-        "toggle_repeat" => KeyBinding::new(binding, Repeat, Some("!TextBox")),
-        "favorite" => KeyBinding::new(binding, Favorite, Some("!TextBox")),
-        "show_library" => KeyBinding::new(binding, Library, Some("!TextBox")),
-        "show_player" => KeyBinding::new(binding, Player, Some("!TextBox")),
-        "show_playlists" => KeyBinding::new(binding, Playlists, Some("!TextBox")),
-        "toggle_lyrics" => KeyBinding::new(binding, ToggleLyrics, Some("!TextBox")),
-        "toggle_queue" => KeyBinding::new(binding, ToggleQueue, Some("!TextBox")),
+        "play_pause" => KeyBinding::new(binding, PlayPause, Some("Wiremann && !TextBox")),
+        "stop_playback" => KeyBinding::new(binding, Stop, Some("Wiremann && !TextBox")),
+        "next_track" => KeyBinding::new(binding, Next, Some("Wiremann && !TextBox")),
+        "previous_track" => KeyBinding::new(binding, Prev, Some("Wiremann && !TextBox")),
+        "seek_forward" => KeyBinding::new(binding, SeekForward, Some("Wiremann && !TextBox")),
+        "seek_back" => KeyBinding::new(binding, SeekBack, Some("Wiremann && !TextBox")),
+        "volume_up" => KeyBinding::new(binding, VolumeUp, Some("Wiremann && !TextBox")),
+        "volume_down" => KeyBinding::new(binding, VolumeDown, Some("Wiremann && !TextBox")),
+        "mute" => KeyBinding::new(binding, Mute, Some("Wiremann && !TextBox")),
+        "toggle_shuffle" => KeyBinding::new(binding, Shuffle, Some("Wiremann && !TextBox")),
+        "toggle_repeat" => KeyBinding::new(binding, Repeat, Some("Wiremann && !TextBox")),
+        "favorite" => KeyBinding::new(binding, Favorite, Some("Wiremann && !TextBox")),
+        "show_library" => KeyBinding::new(binding, Library, Some("Wiremann && !TextBox")),
+        "show_player" => KeyBinding::new(binding, Player, Some("Wiremann && !TextBox")),
+        "show_playlists" => KeyBinding::new(binding, Playlists, Some("Wiremann && !TextBox")),
+        "toggle_lyrics" => KeyBinding::new(binding, ToggleLyrics, Some("Wiremann && !TextBox")),
+        "toggle_queue" => KeyBinding::new(binding, ToggleQueue, Some("Wiremann && !TextBox")),
         _ => return,
     };
     cx.bind_keys([keybinding]);

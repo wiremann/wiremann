@@ -29,8 +29,8 @@ use crate::{
 use components::{Page, image_cache::ImageCache, window_border::window_border};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, AppContext, BorrowAppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Render, Styled, Window, div, px,
+    App, AppContext, BorrowAppContext, Context, ElementId, Entity, FocusHandle, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Render, Styled, Window, div, px,
 };
 use std::time::Duration;
 use titlebar::Titlebar;
@@ -44,6 +44,7 @@ pub struct Wiremann {
     pub toast_manager: Entity<ToastManager>,
     pub keybinds_overlay: Entity<KeybindsOverlay>,
     pub popout_player: Entity<PopOutPlayer>,
+    shortcut_focus: FocusHandle,
     last_layout_snapshot: Option<(WindowGeometry, LayoutState)>,
     layout_save_generation: u64,
     base_rem_size: Option<Pixels>,
@@ -179,6 +180,7 @@ impl Wiremann {
         cx.set_global(ToastManagerHandle(toast_manager.clone()));
 
         let popout_player = cx.new(|_| PopOutPlayer::new(controlbar));
+        let shortcut_focus = cx.focus_handle();
 
         cx.set_global(PopOutState::default());
 
@@ -192,6 +194,7 @@ impl Wiremann {
             toast_manager,
             keybinds_overlay,
             popout_player,
+            shortcut_focus,
             last_layout_snapshot: None,
             layout_save_generation: 0,
             base_rem_size: None,
@@ -272,6 +275,9 @@ impl Wiremann {
 
 impl Render for Wiremann {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if window.focused(cx).is_none() {
+            window.focus(&self.shortcut_focus, cx);
+        }
         let theme = *cx.global::<Theme>();
         self.schedule_layout_save(window, cx);
 
@@ -367,6 +373,7 @@ impl Render for Wiremann {
         window_border().child(
             div()
                 .id("main_container")
+                .track_focus(&self.shortcut_focus)
                 .size_full()
                 .font_family("Space Grotesk")
                 .relative()
