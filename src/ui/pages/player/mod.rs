@@ -65,6 +65,15 @@ struct PanelTransitionState {
 }
 
 impl PlayerPage {
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !*self.show_panel.read(cx) || *self.current_panel.read(cx) != Panel::Queue {
+            return false;
+        }
+        self.queue
+            .update(cx, |queue, cx| queue.focus_search(window, cx));
+        true
+    }
+
     pub fn toggle_panel(&mut self, tab: PlayerPanelTab, cx: &mut Context<Self>) {
         let selected = match tab {
             PlayerPanelTab::Lyrics => Panel::Lyrics,

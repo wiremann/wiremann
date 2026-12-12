@@ -374,6 +374,22 @@ impl Render for Wiremann {
             div()
                 .id("main_container")
                 .track_focus(&self.shortcut_focus)
+                .on_action({
+                    let library_page = self.library_page.clone();
+                    let player_page = self.player_page.clone();
+                    move |_: &global_keybinds::FocusSearch, window, cx| match *cx.global::<Page>() {
+                        Page::Library => {
+                            library_page.update(cx, |library, cx| {
+                                library.focus_search(window, cx);
+                            });
+                        }
+                        Page::Player => {
+                            player_page.update(cx, |player, cx| {
+                                player.focus_search(window, cx);
+                            });
+                        }
+                    }
+                })
                 .size_full()
                 .font_family("Space Grotesk")
                 .relative()

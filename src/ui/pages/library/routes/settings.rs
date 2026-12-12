@@ -21,7 +21,6 @@ use gpui::{
 };
 use wgpui_motion::prelude::MotionExt;
 
-use super::search::focus_search_on_shortcut;
 use crate::audio::{Audio, AudioOutputDevice};
 use crate::controller::{Controller, MusicSourceScanState, commands::SystemIntegrationCommand};
 use crate::settings::{
@@ -325,6 +324,15 @@ pub struct SettingsSection {
 }
 
 impl SettingsSection {
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.selected != SettingsCategory::Keyboard {
+            return false;
+        }
+        self.search_input
+            .update(cx, |search, cx| search.focus(window, cx));
+        true
+    }
+
     pub(in crate::ui::pages::library) fn scroll_offset(&self) -> gpui::Pixels {
         self.scroll_handles[self.selected.index()].offset().y
     }
@@ -1030,13 +1038,12 @@ impl Render for SettingsSection {
 
         let recording_focus = self.recording_focus.clone();
         let recording_entity = entity.clone();
-        let search_input = self.search_input.clone();
 
         div()
             .id("settings_page")
             .relative()
             .track_focus(&recording_focus)
-            .on_key_down(move |event, window, cx| {
+            .on_key_down(move |event, _, cx| {
                 if event.is_held {
                     return;
                 }
@@ -1068,8 +1075,6 @@ impl Render for SettingsSection {
                 if recorded {
                     cx.stop_propagation();
                     crate::ui::global_keybinds::set_shortcut_recording(false, cx);
-                } else if selected == SettingsCategory::Keyboard {
-                    focus_search_on_shortcut(event, &search_input, window, cx);
                 }
             })
             .w_full()

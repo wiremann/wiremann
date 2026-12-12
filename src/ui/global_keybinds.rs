@@ -31,7 +31,17 @@ actions!(
         ToggleQueue
     ]
 );
-actions!(pages, [CycleNext, CyclePrev, Library, Player, Playlists]);
+actions!(
+    pages,
+    [
+        CycleNext,
+        CyclePrev,
+        Library,
+        Player,
+        Playlists,
+        FocusSearch
+    ]
+);
 actions!(help, [ToggleKeybinds]);
 
 #[derive(Default)]
@@ -55,6 +65,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("show_library", "Show Library"),
     ("show_player", "Show Player"),
     ("show_playlists", "Show Playlists"),
+    ("focus_search", "Focus search"),
     ("toggle_lyrics", "Toggle lyrics panel"),
     ("toggle_queue", "Toggle queue panel"),
 ];
@@ -163,6 +174,7 @@ pub fn default_bindings(id: &str) -> Vec<String> {
         "show_library" => vec![format!("{platform}-1")],
         "show_player" => vec![format!("{platform}-2")],
         "show_playlists" => vec![format!("{platform}-3")],
+        "focus_search" => vec![format!("{platform}-f"), "/".to_string()],
         "toggle_lyrics" => vec!["l".to_string()],
         "toggle_queue" => vec!["q".to_string()],
         _ => Vec::new(),
@@ -186,6 +198,7 @@ fn bind_shortcut(cx: &mut App, id: &str, binding: &str) {
         "show_library" => KeyBinding::new(binding, Library, Some("Wiremann && !TextBox")),
         "show_player" => KeyBinding::new(binding, Player, Some("Wiremann && !TextBox")),
         "show_playlists" => KeyBinding::new(binding, Playlists, Some("Wiremann && !TextBox")),
+        "focus_search" => KeyBinding::new(binding, FocusSearch, Some("Wiremann && !TextBox")),
         "toggle_lyrics" => KeyBinding::new(binding, ToggleLyrics, Some("Wiremann && !TextBox")),
         "toggle_queue" => KeyBinding::new(binding, ToggleQueue, Some("Wiremann && !TextBox")),
         _ => return,

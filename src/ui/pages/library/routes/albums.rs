@@ -15,9 +15,7 @@ use crate::{
             virtual_grid::{VirtualGridScrollController, vgrid},
         },
         pages::library::LibraryRoutes,
-        pages::library::routes::search::{
-            SearchMatcher, focus_search_on_shortcut, rank_by_fields, search_box, search_value,
-        },
+        pages::library::routes::search::{SearchMatcher, rank_by_fields, search_box, search_value},
         pages::library::sort::{
             SortCacheKey, SortControlsState, SortField, SortFingerprint, SortMenu, sort_controls,
         },
@@ -225,12 +223,6 @@ impl Render for AlbumsSection {
         };
         let len = album_ids.len();
         div()
-            .on_key_down({
-                let search = self.search.clone();
-                move |event, window, cx| {
-                    focus_search_on_shortcut(event, &search, window, cx);
-                }
-            })
             .w_full()
             .h_full()
             .relative()
