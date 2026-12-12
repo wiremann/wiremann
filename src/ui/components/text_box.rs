@@ -1,13 +1,21 @@
-use std::{ops::Range, rc::Rc};
+use std::{
+    ops::Range,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     App, Bounds, Context, Element, ElementId, Entity, GlobalElementId, InspectorElementId,
     InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Rgba, SharedString, Style, Styled,
-    TextColor, TextRun, Window, div, fill, point, px, relative, size,
+    Task, TextColor, TextRun, Window, div, fill, point, px, relative, size,
 };
 
 use crate::ui::components::icons::Icons;
+
+const CARET_BLINK_INTERVAL: Duration = Duration::from_millis(1200);
+const CARET_TYPING_PAUSE: Duration = Duration::from_millis(700);
+const CARET_FADE_TICK: Duration = Duration::from_millis(24);
 
 #[derive(Clone, Copy)]
 pub struct TextBoxColors {
@@ -31,6 +39,10 @@ pub struct TextBoxState {
     last_layout: Option<gpui::ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     scroll_offset: Pixels,
+    caret_opacity: f32,
+    last_activity: Instant,
+    blink_running: bool,
+    blink_task: Task<()>,
     on_change: Option<ChangeHandler>,
 }
 
@@ -45,6 +57,10 @@ impl TextBoxState {
             last_layout: None,
             last_bounds: None,
             scroll_offset: px(0.0),
+            caret_opacity: 1.0,
+            last_activity: Instant::now(),
+            blink_running: false,
+            blink_task: Task::ready(()),
             on_change: None,
         }
     }
@@ -59,7 +75,27 @@ impl TextBoxState {
         let end = self.content.len();
         self.selected_range = end..end;
         self.selection_reversed = false;
+        self.note_activity(cx);
         cx.notify();
+    }
+
+    fn note_activity(&mut self, cx: &mut Context<Self>) {
+        self.last_activity = Instant::now();
+        if self.caret_opacity != 1.0 {
+            self.caret_opacity = 1.0;
+            cx.notify();
+        }
+    }
+
+    fn caret_opacity_at(&self, now: Instant) -> f32 {
+        let elapsed = now.duration_since(self.last_activity);
+        if elapsed < CARET_TYPING_PAUSE {
+            return 1.0;
+        }
+
+        let phase =
+            (elapsed - CARET_TYPING_PAUSE).as_secs_f32() / CARET_BLINK_INTERVAL.as_secs_f32();
+        0.4 + 0.6 * (0.5 + 0.5 * (std::f32::consts::TAU * phase).cos())
     }
 
     fn cursor_offset(&self) -> usize {
@@ -141,6 +177,7 @@ impl TextBoxState {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle, cx);
+        self.note_activity(cx);
         self.is_selecting = true;
         let index = self.index_for_mouse_position(event.position);
         if event.modifiers.shift {
@@ -167,6 +204,7 @@ impl TextBoxState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (bool, bool) {
+        self.note_activity(cx);
         let original_content = self.content.clone();
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
@@ -184,9 +222,6 @@ impl TextBoxState {
                 let changed = self.replace_selection(text, cx);
                 return (true, changed);
             }
-        }
-        if event.is_held {
-            return (false, false);
         }
 
         let word_modifier =
@@ -442,6 +477,7 @@ impl RenderOnce for TextBox {
         let content = state.read(cx).content.clone();
         let selected_range = state.read(cx).selected_range.clone();
         let cursor_offset = state.read(cx).cursor_offset();
+        let caret_opacity = state.read(cx).caret_opacity;
         let last_bounds = state.read(cx).last_bounds;
         let current_scroll_offset = state.read(cx).scroll_offset;
         let focus_handle = state.read(cx).focus_handle.clone();
@@ -489,6 +525,50 @@ impl RenderOnce for TextBox {
                 cx.notify();
             }
         });
+        if focused {
+            let should_start_blink = state.update(cx, |state, _| {
+                if state.blink_running {
+                    false
+                } else {
+                    state.blink_running = true;
+                    state.last_activity = Instant::now();
+                    state.blink_task = Task::ready(());
+                    true
+                }
+            });
+            if should_start_blink {
+                let state_weak = self.state.downgrade();
+                let task = window.spawn(cx, async move |async_cx| {
+                    loop {
+                        async_cx.background_executor().timer(CARET_FADE_TICK).await;
+                        let keep_blinking = async_cx
+                            .update(|window, cx| {
+                                state_weak
+                                    .update(cx, |state, cx| {
+                                        if !state.focus_handle.is_focused(window) {
+                                            state.blink_running = false;
+                                            state.caret_opacity = 1.0;
+                                            cx.notify();
+                                            return false;
+                                        }
+                                        let opacity = state.caret_opacity_at(Instant::now());
+                                        if (opacity - state.caret_opacity).abs() >= 0.01 {
+                                            state.caret_opacity = opacity;
+                                            cx.notify();
+                                        }
+                                        true
+                                    })
+                                    .unwrap_or(false)
+                            })
+                            .unwrap_or(false);
+                        if !keep_blinking {
+                            break;
+                        }
+                    }
+                });
+                state.update(cx, |state, _| state.blink_task = task);
+            }
+        }
         let state_for_key = self.state.clone();
         let change_handler = self.on_change.clone();
 
@@ -571,6 +651,7 @@ impl RenderOnce for TextBox {
                     scroll_offset,
                     cursor_offset,
                     focused,
+                    caret_opacity,
                     color: if content.is_empty() {
                         self.colors.placeholder
                     } else {
@@ -590,6 +671,7 @@ struct TextContent {
     scroll_offset: Pixels,
     cursor_offset: usize,
     focused: bool,
+    caret_opacity: f32,
     color: Rgba,
     caret_color: Rgba,
     selection_color: Rgba,
@@ -681,7 +763,10 @@ impl Element for TextContent {
                     point(bounds.left() + x - self.scroll_offset, bounds.top()),
                     size(px(1.5), bounds.size.height),
                 ),
-                self.caret_color,
+                Rgba {
+                    a: self.caret_color.a * self.caret_opacity,
+                    ..self.caret_color
+                },
             )
         });
         TextContentPrepaint {
