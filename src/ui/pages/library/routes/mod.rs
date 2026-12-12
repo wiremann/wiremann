@@ -7,6 +7,7 @@ pub mod home;
 pub mod playlist;
 pub mod playlists;
 pub mod plugins;
+pub(crate) mod search;
 pub mod settings;
 pub mod stats;
 pub mod tracks;

@@ -658,7 +658,6 @@ impl Render for HomeSection {
         let album_count = state.library.albums.len();
         let artist_count = state.library.artists.len();
         let playlist_count = state.library.playlists.len();
-
         let top_track_ids = controller.top_tracks(cx, ROW_COUNT);
         let recent_track_ids = controller.recently_played(cx, ROW_COUNT);
         let top_artist_ids = controller.top_artists(cx, ROW_COUNT);

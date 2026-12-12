@@ -13,8 +13,10 @@ use crate::{
             icons::{Icons, icon},
             image_cache::{ImageCache, image_with_loader},
             scrollbar::{RightPad, floating_scrollbar},
+            text_box::{TextBoxColors, TextBoxState},
             uniform_list::uniform_list_with_scroll_past,
         },
+        pages::library::routes::search::{SearchMatcher, rank_by_fields, search_box, search_value},
         theme::Theme,
     },
 };
@@ -23,6 +25,7 @@ const THUMBNAIL_MARGIN: usize = 16;
 
 pub struct FavoritesSection {
     pub scroll_handle: UniformListScrollHandle,
+    pub search: gpui::Entity<TextBoxState>,
 }
 
 impl FavoritesSection {
@@ -225,12 +228,38 @@ impl Render for FavoritesSection {
         let controller = cx.global::<Controller>().clone();
 
         let state = controller.state.read(cx);
-        let favorite_ids = state
-            .favorites
-            .iter()
-            .filter(|id| state.library.tracks.contains_key(id))
-            .copied()
-            .collect::<Vec<_>>();
+        let query = search_value(&self.search, cx);
+        let mut matcher = SearchMatcher::new(&query);
+        let favorite_ids = if query.trim().is_empty() {
+            state
+                .favorites
+                .iter()
+                .filter(|id| state.library.tracks.contains_key(id))
+                .copied()
+                .collect()
+        } else {
+            let candidates = state
+                .favorites
+                .iter()
+                .filter(|id| state.library.tracks.contains_key(id))
+                .map(|id| {
+                    let track = &state.library.tracks[id];
+                    let artists = track
+                        .artists(&state.library)
+                        .map(|artist| artist.name.to_string())
+                        .collect::<Vec<_>>();
+                    let album = track
+                        .album(&state.library)
+                        .map_or_else(|| "Unknown".to_string(), |album| album.name.to_string());
+                    let fields = std::iter::once(track.title.to_string())
+                        .chain(artists)
+                        .chain(std::iter::once(album))
+                        .collect();
+                    (*id, fields)
+                })
+                .collect::<Vec<_>>();
+            rank_by_fields(&mut matcher, candidates)
+        };
         let len = favorite_ids.len();
         let _ = state;
 
@@ -242,21 +271,41 @@ impl Render for FavoritesSection {
             .flex()
             .flex_col()
             .child(
-                div().py_4().px_12().flex().flex_col().child(
-                    div()
-                        .text_size(rems(2.0))
-                        .font_weight(FontWeight::BOLD)
-                        .tracking_tight()
-                        .text_color(theme.library_favorites_section_title)
-                        .child("Favorites")
-                        .child(
-                            div()
-                                .h(px(2.0))
-                                .w_16()
-                                .mt_1()
-                                .bg(theme.library_favorites_section_title),
-                        ),
-                ),
+                div()
+                    .py_4()
+                    .px_12()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(rems(2.0))
+                            .font_weight(FontWeight::BOLD)
+                            .tracking_tight()
+                            .text_color(theme.library_favorites_section_title)
+                            .child("Favorites")
+                            .child(
+                                div()
+                                    .h(px(2.0))
+                                    .w_16()
+                                    .mt_1()
+                                    .bg(theme.library_favorites_section_title),
+                            ),
+                    )
+                    .child(search_box(
+                        &self.search,
+                        "favorites_search",
+                        "Search favorites",
+                        TextBoxColors {
+                            surface: theme.library_favorites_search_surface,
+                            border: theme.library_favorites_search_border,
+                            focused_border: theme.library_favorites_search_focused_border,
+                            text: theme.library_favorites_search_text,
+                            placeholder: theme.library_favorites_search_placeholder,
+                            caret: theme.library_favorites_search_caret,
+                            selection: theme.library_favorites_search_selection,
+                        },
+                    )),
             )
             .child(
                 div()
@@ -373,7 +422,11 @@ impl Render for FavoritesSection {
                     .justify_center()
                     .text_base()
                     .text_color(theme.library_tracks_section_table_header_text)
-                    .child("No favorites yet — hit the heart on the player to add some")
+                    .child(if query.trim().is_empty() {
+                        "No favorites yet — hit the heart on the player to add some"
+                    } else {
+                        "No matching favorites"
+                    })
             })
             .when(len > 0, |this| {
                 this.child(floating_scrollbar(

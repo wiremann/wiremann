@@ -9,7 +9,11 @@ use crate::ui::{
     animations::snappy_interaction_transition,
     components::bounds_observer::observe_bounds,
     components::slider::{Slider, SliderState},
-    components::{checkbox, dropdown, toggle},
+    components::{
+        checkbox, dropdown,
+        text_box::{TextBox, TextBoxColors, TextBoxState},
+        toggle,
+    },
     theme::Theme,
 };
 
@@ -347,49 +351,33 @@ pub(super) fn placeholder_note(text: &'static str, theme: &Theme) -> impl IntoEl
 
 pub(super) fn search_input(
     settings: Entity<SettingsSection>,
-    query: &str,
+    search: &Entity<TextBoxState>,
     theme: &Theme,
-) -> impl IntoElement {
-    div()
-        .id("settings_shortcut_search")
-        .w_full()
-        .px_3()
-        .py_2()
-        .rounded_md()
-        .border_1()
-        .border_color(theme.settings_border)
-        .bg(theme.settings_control_bg)
-        .text_sm()
-        .text_color(if query.is_empty() {
-            theme.settings_muted
-        } else {
-            theme.settings_text
-        })
-        .cursor_text()
-        .tab_index(0)
-        .on_key_down(move |event, _, cx| {
-            if event.is_held {
-                return;
-            }
-            if settings.read(cx).recording_shortcut.is_some() {
-                return;
-            }
-            settings.update(cx, |state, cx| {
-                match event.keystroke.key.as_str() {
-                    "backspace" | "delete" => {
-                        state.search.pop();
-                    }
-                    key if key.chars().count() == 1 => state.search.push_str(key),
-                    _ => {}
-                }
-                cx.notify();
-            });
-        })
-        .child(if query.is_empty() {
-            "Search shortcuts…".to_string()
-        } else {
-            query.to_string()
-        })
+) -> TextBox {
+    TextBox::new(
+        search,
+        "settings_shortcut_search",
+        TextBoxColors {
+            surface: theme.settings_control_bg,
+            border: theme.settings_border,
+            focused_border: theme.settings_accent,
+            text: theme.settings_text,
+            placeholder: theme.settings_muted,
+            caret: theme.settings_accent,
+            selection: theme.settings_control_bg_hover,
+        },
+    )
+    .icon(crate::ui::components::icons::Icons::Search)
+    .placeholder("Search shortcuts")
+    .on_change(move |value, _, cx| {
+        if settings.read(cx).recording_shortcut.is_some() {
+            return;
+        }
+        settings.update(cx, |state, cx| {
+            state.search = value.to_string();
+            cx.notify();
+        });
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

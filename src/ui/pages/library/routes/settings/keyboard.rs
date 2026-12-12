@@ -1,6 +1,7 @@
 use gpui::{AnyElement, Entity, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder};
 
 use crate::ui::global_keybinds::{self, SHORTCUTS};
+use crate::ui::pages::library::routes::search::SearchMatcher;
 use crate::ui::theme::Theme;
 
 use super::{
@@ -13,10 +14,15 @@ pub(super) fn render(
     entity: &Entity<SettingsSection>,
     theme: &Theme,
 ) -> Vec<AnyElement> {
-    let query = settings.search.to_lowercase();
-    let filtered = SHORTCUTS
+    let query = settings.search.trim();
+    let mut matcher = SearchMatcher::new(query);
+    let matching_shortcuts = SHORTCUTS
         .iter()
-        .filter(|(_, action)| action.to_lowercase().contains(&query))
+        .filter(|(_, action)| matcher.matches(action))
+        .collect::<Vec<_>>();
+    let no_matching_shortcuts = matching_shortcuts.is_empty();
+    let filtered = matching_shortcuts
+        .into_iter()
         .map(|&(id, action)| {
             let bindings = current_bindings(settings, id);
             let conflict = SHORTCUTS
@@ -49,7 +55,7 @@ pub(super) fn render(
         .collect::<Vec<_>>();
 
     let mut rows = vec![
-        search_input(entity.clone(), &settings.search, theme).into_any_element(),
+        search_input(entity.clone(), &settings.search_input, theme).into_any_element(),
         action_row_with_click(
             "restore_shortcut_defaults",
             "Shortcut bindings",
@@ -96,11 +102,7 @@ pub(super) fn render(
             .into_any_element(),
     ];
 
-    if !query.is_empty()
-        && !SHORTCUTS
-            .iter()
-            .any(|(_, action)| action.to_lowercase().contains(&query))
-    {
+    if !query.is_empty() && no_matching_shortcuts {
         rows.push(
             div()
                 .py_4()

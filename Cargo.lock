@@ -1081,30 +1081,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cosmic-text"
-version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
-dependencies = [
- "bitflags 2.13.2",
- "fontdb",
- "harfrust",
- "linebender_resource_handle",
- "log",
- "rangemap",
- "rustc-hash 2.1.4",
- "self_cell",
- "skrifa 0.40.0",
- "smol_str 0.3.7",
- "swash",
- "sys-locale",
- "unicode-bidi",
- "unicode-linebreak",
- "unicode-script",
- "unicode-segmentation",
-]
-
-[[package]]
 name = "cpal"
 version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1961,6 +1937,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "frizbee"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19435f276a44d90570cb403d22fbe4b20c80eabc134f718d6ec0ae888eb47edc"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "fs_extra"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2246,7 +2231,7 @@ dependencies = [
  "bytemuck",
  "circular-buffer",
  "core-video",
- "cosmic-text 0.18.2",
+ "cosmic-text",
  "ctor",
  "derive_more 2.1.1",
  "device_query",
@@ -7956,10 +7941,10 @@ dependencies = [
  "anyhow",
  "bitcode",
  "color-eyre",
- "cosmic-text 0.19.0",
  "crossbeam-channel",
  "dashmap",
  "directories",
+ "frizbee",
  "garb",
  "gpui-ce",
  "hex",

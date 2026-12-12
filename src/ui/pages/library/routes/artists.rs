@@ -11,9 +11,11 @@ use crate::{
         components::{
             image_cache::{ImageCache, image_with_loader},
             scrollbar::{RightPad, floating_scrollbar},
+            text_box::{TextBoxColors, TextBoxState},
             virtual_grid::{VirtualGridScrollController, vgrid},
         },
         pages::library::LibraryRoutes,
+        pages::library::routes::search::{SearchMatcher, rank_by_fields, search_box, search_value},
         pages::library::sort::{
             SortCacheKey, SortControlsState, SortField, SortFingerprint, SortMenu, sort_controls,
         },
@@ -23,6 +25,7 @@ use crate::{
 
 pub struct ArtistsSection {
     pub scroll_handle: ScrollHandle,
+    pub search: Entity<TextBoxState>,
     pub grid_controller: VirtualGridScrollController,
     pub sort: Entity<SortControlsState>,
     pub sort_menu: Entity<SortMenu>,
@@ -173,7 +176,19 @@ impl Render for ArtistsSection {
             self.sorted_ids = Arc::new(ids);
             self.sort_cache_key = Some(cache_key);
         }
-        let artist_ids = self.sorted_ids.clone();
+        let query = search_value(&self.search, cx);
+        let mut matcher = SearchMatcher::new(&query);
+        let artist_ids = if query.trim().is_empty() {
+            self.sorted_ids.as_ref().clone()
+        } else {
+            let candidates = self
+                .sorted_ids
+                .iter()
+                .copied()
+                .map(|id| (id, vec![library.artists[&id].name.to_string()]))
+                .collect::<Vec<_>>();
+            rank_by_fields(&mut matcher, candidates)
+        };
         let len = artist_ids.len();
         div()
             .w_full()
@@ -203,12 +218,32 @@ impl Render for ArtistsSection {
                                     .bg(theme.library_artists_section_title),
                             ),
                     )
-                    .child(sort_controls(
-                        "artists_sort",
-                        &self.sort,
-                        &self.sort_menu,
-                        cx,
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(search_box(
+                                &self.search,
+                                "artists_search",
+                                "Search artists",
+                                TextBoxColors {
+                                    surface: theme.library_artists_search_surface,
+                                    border: theme.library_artists_search_border,
+                                    focused_border: theme.library_artists_search_focused_border,
+                                    text: theme.library_artists_search_text,
+                                    placeholder: theme.library_artists_search_placeholder,
+                                    caret: theme.library_artists_search_caret,
+                                    selection: theme.library_artists_search_selection,
+                                },
+                            ))
+                            .child(sort_controls(
+                                "artists_sort",
+                                &self.sort,
+                                &self.sort_menu,
+                                cx,
+                            )),
+                    ),
             )
             .child(div().flex_1().relative().px_8().pb_4().child(if len == 0 {
                 div()
@@ -219,13 +254,20 @@ impl Render for ArtistsSection {
                     .justify_center()
                     .text_base()
                     .text_color(theme.library_artists_section_empty_text)
-                    .child(div().text_size(rems(1.4)).child("No artists yet"))
                     .child(
                         div()
-                            .mt_2()
-                            .text_sm()
-                            .child("Add some tracks to create artists."),
+                            .text_size(rems(1.4))
+                            .child(if query.trim().is_empty() {
+                                "No artists yet"
+                            } else {
+                                "No matching artists"
+                            }),
                     )
+                    .child(div().mt_2().text_sm().child(if query.trim().is_empty() {
+                        "Add some tracks to create artists."
+                    } else {
+                        "Try a different search."
+                    }))
             } else {
                 div().size_full().child(
                     vgrid(

@@ -155,6 +155,152 @@ impl ThemeDefinition {
                 .entry(field.to_string())
                 .or_insert_with(|| value.to_string());
         }
+        for (field, source) in [
+            ("queue_search_surface", "player_panel_bg"),
+            ("queue_search_border", "border"),
+            ("queue_search_focused_border", "player_panel_tab_bg_active"),
+            ("queue_search_text", "queue_item_title_text"),
+            ("queue_search_placeholder", "queue_item_artist_text"),
+            ("queue_search_caret", "player_panel_tab_bg_active"),
+            ("queue_search_selection", "queue_item_bg_hover"),
+            ("library_tracks_search_surface", "library_sort_controls_bg"),
+            (
+                "library_tracks_search_border",
+                "library_sort_controls_border",
+            ),
+            (
+                "library_tracks_search_focused_border",
+                "library_tracks_section_title",
+            ),
+            (
+                "library_tracks_search_text",
+                "library_tracks_section_table_title",
+            ),
+            (
+                "library_tracks_search_placeholder",
+                "library_tracks_section_table_header_text",
+            ),
+            (
+                "library_tracks_search_caret",
+                "library_tracks_section_title",
+            ),
+            (
+                "library_tracks_search_selection",
+                "library_tracks_section_bg_hover",
+            ),
+            ("library_albums_search_surface", "library_albums_section_bg"),
+            (
+                "library_albums_search_border",
+                "library_sort_controls_border",
+            ),
+            (
+                "library_albums_search_focused_border",
+                "library_albums_section_title",
+            ),
+            (
+                "library_albums_search_text",
+                "library_albums_section_title_text",
+            ),
+            (
+                "library_albums_search_placeholder",
+                "library_albums_section_meta_text",
+            ),
+            (
+                "library_albums_search_caret",
+                "library_albums_section_title",
+            ),
+            (
+                "library_albums_search_selection",
+                "library_albums_section_bg_hover",
+            ),
+            (
+                "library_artists_search_surface",
+                "library_artists_section_bg",
+            ),
+            (
+                "library_artists_search_border",
+                "library_sort_controls_border",
+            ),
+            (
+                "library_artists_search_focused_border",
+                "library_artists_section_title",
+            ),
+            (
+                "library_artists_search_text",
+                "library_artists_section_title_text",
+            ),
+            (
+                "library_artists_search_placeholder",
+                "library_artists_section_meta_text",
+            ),
+            (
+                "library_artists_search_caret",
+                "library_artists_section_title",
+            ),
+            (
+                "library_artists_search_selection",
+                "library_artists_section_bg_hover",
+            ),
+            (
+                "library_playlists_search_surface",
+                "library_playlists_section_bg",
+            ),
+            (
+                "library_playlists_search_border",
+                "library_sort_controls_border",
+            ),
+            (
+                "library_playlists_search_focused_border",
+                "library_playlists_section_title",
+            ),
+            (
+                "library_playlists_search_text",
+                "library_playlists_section_title_text",
+            ),
+            (
+                "library_playlists_search_placeholder",
+                "library_playlists_section_meta_text",
+            ),
+            (
+                "library_playlists_search_caret",
+                "library_playlists_section_title",
+            ),
+            (
+                "library_playlists_search_selection",
+                "library_playlists_section_bg_hover",
+            ),
+            ("library_favorites_search_surface", "library_bg"),
+            (
+                "library_favorites_search_border",
+                "library_tracks_section_table_header_border",
+            ),
+            (
+                "library_favorites_search_focused_border",
+                "library_favorites_section_title",
+            ),
+            (
+                "library_favorites_search_text",
+                "library_tracks_section_table_title",
+            ),
+            (
+                "library_favorites_search_placeholder",
+                "library_tracks_section_table_header_text",
+            ),
+            (
+                "library_favorites_search_caret",
+                "library_favorites_section_title",
+            ),
+            (
+                "library_favorites_search_selection",
+                "library_tracks_section_bg_hover",
+            ),
+        ] {
+            if !self.colors.contains_key(field)
+                && let Some(value) = self.colors.get(source).cloned()
+            {
+                self.colors.insert(field.to_string(), value);
+            }
+        }
 
         let expected: std::collections::BTreeSet<_> = THEME_COLOR_FIELDS.iter().copied().collect();
         for field in &expected {

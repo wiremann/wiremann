@@ -8,6 +8,7 @@ pub mod keybinds_overlay;
 pub mod resize_handle;
 pub mod scrollbar;
 pub mod slider;
+pub mod text_box;
 pub mod toasts;
 pub mod toggle;
 pub mod uniform_list;
