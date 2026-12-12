@@ -13,9 +13,10 @@ use gpui::{
 
 use crate::ui::components::icons::Icons;
 
-const CARET_BLINK_INTERVAL: Duration = Duration::from_millis(1200);
-const CARET_TYPING_PAUSE: Duration = Duration::from_millis(700);
+const CARET_BLINK_INTERVAL: Duration = Duration::from_millis(1000);
+const CARET_TYPING_PAUSE: Duration = Duration::from_millis(400);
 const CARET_FADE_TICK: Duration = Duration::from_millis(24);
+const CARET_MIN_OPACITY: f32 = 0.08;
 
 #[derive(Clone, Copy)]
 pub struct TextBoxColors {
@@ -95,7 +96,8 @@ impl TextBoxState {
 
         let phase =
             (elapsed - CARET_TYPING_PAUSE).as_secs_f32() / CARET_BLINK_INTERVAL.as_secs_f32();
-        0.4 + 0.6 * (0.5 + 0.5 * (std::f32::consts::TAU * phase).cos())
+        CARET_MIN_OPACITY
+            + (1.0 - CARET_MIN_OPACITY) * (0.5 + 0.5 * (std::f32::consts::TAU * phase).cos())
     }
 
     fn cursor_offset(&self) -> usize {
