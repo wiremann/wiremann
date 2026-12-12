@@ -203,6 +203,11 @@ impl Queue {
                 .scroll_to_item(idx, ScrollStrategy::Nearest);
         }
     }
+
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |search, cx| search.focus(window, cx));
+    }
 }
 
 impl Render for Queue {

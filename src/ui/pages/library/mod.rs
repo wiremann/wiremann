@@ -181,6 +181,55 @@ fn observe_sort_preferences<T: 'static>(
 }
 
 impl LibraryPage {
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match *cx.global::<LibraryRoutes>() {
+            LibraryRoutes::Tracks => {
+                self.tracks.update(cx, |section, cx| {
+                    section
+                        .search
+                        .update(cx, |search, cx| search.focus(window, cx));
+                });
+                true
+            }
+            LibraryRoutes::Albums => {
+                self.albums.update(cx, |section, cx| {
+                    section
+                        .search
+                        .update(cx, |search, cx| search.focus(window, cx));
+                });
+                true
+            }
+            LibraryRoutes::Artists => {
+                self.artists.update(cx, |section, cx| {
+                    section
+                        .search
+                        .update(cx, |search, cx| search.focus(window, cx));
+                });
+                true
+            }
+            LibraryRoutes::Playlists => {
+                self.playlists.update(cx, |section, cx| {
+                    section
+                        .search
+                        .update(cx, |search, cx| search.focus(window, cx));
+                });
+                true
+            }
+            LibraryRoutes::Favorites => {
+                self.favorites.update(cx, |section, cx| {
+                    section
+                        .search
+                        .update(cx, |search, cx| search.focus(window, cx));
+                });
+                true
+            }
+            LibraryRoutes::Settings => self
+                .settings
+                .update(cx, |settings, cx| settings.focus_search(window, cx)),
+            _ => false,
+        }
+    }
+
     pub fn restore_output_device(&mut self, device_id: Option<String>, cx: &mut Context<Self>) {
         self.settings.update(cx, |settings, cx| {
             settings.restore_output_device(device_id, cx);

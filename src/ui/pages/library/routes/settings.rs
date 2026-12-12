@@ -324,6 +324,15 @@ pub struct SettingsSection {
 }
 
 impl SettingsSection {
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.selected != SettingsCategory::Keyboard {
+            return false;
+        }
+        self.search_input
+            .update(cx, |search, cx| search.focus(window, cx));
+        true
+    }
+
     pub(in crate::ui::pages::library) fn scroll_offset(&self) -> gpui::Pixels {
         self.scroll_handles[self.selected.index()].offset().y
     }
