@@ -1,11 +1,10 @@
 use std::{ops::Range, rc::Rc};
 
 use gpui::{
-    App, Bounds, Context, Element, ElementId, ElementInputHandler, Entity, EntityInputHandler,
-    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Rgba,
-    SharedString, Style, Styled, TextColor, TextRun, UTF16Selection, Window, div, fill, point, px,
-    relative, size,
+    App, Bounds, Context, Element, ElementId, Entity, GlobalElementId, InspectorElementId,
+    InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, Rgba, SharedString, Style, Styled,
+    TextColor, TextRun, Window, div, fill, point, px, relative, size,
 };
 
 use crate::ui::components::icons::Icons;
@@ -124,66 +123,6 @@ impl TextBoxState {
         changed
     }
 
-    fn replace_range(
-        &mut self,
-        range: Range<usize>,
-        value: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let value = value.replace(['\r', '\n'], " ");
-        let content = format!(
-            "{}{}{}",
-            &self.content[..range.start],
-            value,
-            &self.content[range.end..]
-        );
-        let cursor = range.start + value.len();
-        let changed = content != self.content.as_ref();
-        self.content = content.into();
-        self.selected_range = cursor..cursor;
-        self.selection_reversed = false;
-        cx.notify();
-
-        if changed && let Some(on_change) = &self.on_change {
-            on_change(self.content.clone(), window, cx);
-        }
-    }
-
-    fn offset_from_utf16(&self, offset: usize) -> usize {
-        let mut utf8_offset = 0;
-        let mut utf16_offset = 0;
-        for character in self.content.chars() {
-            if utf16_offset >= offset {
-                break;
-            }
-            utf16_offset += character.len_utf16();
-            utf8_offset += character.len_utf8();
-        }
-        utf8_offset
-    }
-
-    fn offset_to_utf16(&self, offset: usize) -> usize {
-        let mut utf16_offset = 0;
-        let mut utf8_offset = 0;
-        for character in self.content.chars() {
-            if utf8_offset >= offset {
-                break;
-            }
-            utf8_offset += character.len_utf8();
-            utf16_offset += character.len_utf16();
-        }
-        utf16_offset
-    }
-
-    fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
-        self.offset_from_utf16(range.start)..self.offset_from_utf16(range.end)
-    }
-
-    fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
-        self.offset_to_utf16(range.start)..self.offset_to_utf16(range.end)
-    }
-
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
         if self.content.is_empty() {
             return 0;
@@ -228,13 +167,28 @@ impl TextBoxState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (bool, bool) {
+        let original_content = self.content.clone();
+        let key = event.keystroke.key.as_str();
+        let modifiers = event.keystroke.modifiers;
+        if let Some(text) = event.keystroke.key_char.as_deref() {
+            let alt_graph = modifiers.control && modifiers.alt;
+            let can_insert = event.prefer_character_input
+                || (!modifiers.platform
+                    && !modifiers.function
+                    && (!modifiers.control || alt_graph)
+                    && (!modifiers.alt || alt_graph));
+            if can_insert
+                && !text.is_empty()
+                && text.chars().all(|character| !character.is_control())
+            {
+                let changed = self.replace_selection(text, cx);
+                return (true, changed);
+            }
+        }
         if event.is_held {
             return (false, false);
         }
 
-        let original_content = self.content.clone();
-        let key = event.keystroke.key.as_str();
-        let modifiers = event.keystroke.modifiers;
         let word_modifier =
             (modifiers.control || modifiers.platform) && !event.prefer_character_input;
         let cursor = self.cursor_offset();
@@ -342,107 +296,6 @@ impl TextBoxState {
         let changed = self.content != original_content;
         let _ = window;
         (handled, changed)
-    }
-}
-
-impl EntityInputHandler for TextBoxState {
-    fn text_for_range(
-        &mut self,
-        range_utf16: Range<usize>,
-        actual_range: &mut Option<Range<usize>>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<String> {
-        let range = self.range_from_utf16(&range_utf16);
-        *actual_range = Some(self.range_to_utf16(&range));
-        Some(self.content[range].to_string())
-    }
-
-    fn selected_text_range(
-        &mut self,
-        _: bool,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<UTF16Selection> {
-        Some(UTF16Selection {
-            range: self.range_to_utf16(&self.selected_range),
-            reversed: self.selection_reversed,
-        })
-    }
-
-    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        None
-    }
-
-    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {}
-
-    fn replace_text_in_range(
-        &mut self,
-        range_utf16: Option<Range<usize>>,
-        text: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let range = range_utf16
-            .as_ref()
-            .map(|range| self.range_from_utf16(range))
-            .unwrap_or_else(|| self.selected_range.clone());
-        self.replace_range(range, text, window, cx);
-    }
-
-    fn replace_and_mark_text_in_range(
-        &mut self,
-        range_utf16: Option<Range<usize>>,
-        new_text: &str,
-        new_selected_range_utf16: Option<Range<usize>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let range = range_utf16
-            .as_ref()
-            .map(|range| self.range_from_utf16(range))
-            .unwrap_or_else(|| self.selected_range.clone());
-        self.replace_range(range.clone(), new_text, window, cx);
-        if let Some(selected_range) = new_selected_range_utf16 {
-            let selected_range = self.range_from_utf16(&selected_range);
-            self.selected_range =
-                range.start + selected_range.start..range.start + selected_range.end;
-        }
-    }
-
-    fn bounds_for_range(
-        &mut self,
-        range_utf16: Range<usize>,
-        element_bounds: Bounds<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<Bounds<Pixels>> {
-        let line = self.last_layout.as_ref()?;
-        let range = self.range_from_utf16(&range_utf16);
-        Some(Bounds::from_corners(
-            point(
-                element_bounds.left() + line.x_for_index(range.start) - self.scroll_offset,
-                element_bounds.top(),
-            ),
-            point(
-                element_bounds.left() + line.x_for_index(range.end) - self.scroll_offset,
-                element_bounds.bottom(),
-            ),
-        ))
-    }
-
-    fn character_index_for_point(
-        &mut self,
-        point: Point<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<usize> {
-        let bounds = self.last_bounds?;
-        let line = self.last_layout.as_ref()?;
-        let index = line
-            .closest_index_for_x(point.x - bounds.left() + self.scroll_offset)
-            .min(self.content.len());
-        Some(self.offset_to_utf16(index))
     }
 }
 
@@ -848,12 +701,6 @@ impl Element for TextContent {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let focus_handle = self.state.read(cx).focus_handle.clone();
-        window.handle_input(
-            &focus_handle,
-            ElementInputHandler::new(bounds, self.state.clone()),
-            cx,
-        );
         if let Some(selection) = prepaint.selection.take() {
             window.paint_quad(selection);
         }

@@ -78,6 +78,7 @@ impl RenderOnce for WindowBorder {
 
         div()
             .id("window-backdrop")
+            .key_context("Wiremann")
             .bg(transparent_black())
             .map(|div| match decorations {
                 Decorations::Server => div,
