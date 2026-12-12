@@ -4,6 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     App, Bounds, Context, Element, ElementId, Entity, GlobalElementId, InspectorElementId,
     InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -11,7 +12,9 @@ use gpui::{
     Task, TextColor, TextRun, Window, div, fill, point, px, relative, size,
 };
 
+use crate::ui::animations::snappy_interaction_transition;
 use crate::ui::components::icons::Icons;
+use wgpui_motion::prelude::MotionExt;
 
 const CARET_BLINK_INTERVAL: Duration = Duration::from_millis(1000);
 const CARET_TYPING_PAUSE: Duration = Duration::from_millis(400);
@@ -575,7 +578,7 @@ impl RenderOnce for TextBox {
         let change_handler = self.on_change.clone();
         let focus_handle_for_events = focus_handle.clone();
 
-        let mut field = div()
+        let field = div()
             .id(self.id.clone())
             .relative()
             .w_full()
@@ -587,7 +590,10 @@ impl RenderOnce for TextBox {
             .rounded_lg()
             .border_1()
             .border_color(if focused {
-                self.colors.focused_border
+                Rgba {
+                    a: self.colors.focused_border.a.max(0.65),
+                    ..self.colors.focused_border
+                }
             } else {
                 self.colors.border
             })
@@ -644,6 +650,10 @@ impl RenderOnce for TextBox {
                 }
             });
 
+        let mut field = field
+            .motion(format!("text_box_{}", self.id))
+            .transition(snappy_interaction_transition());
+
         if let Some(icon) = self.icon {
             field = field.child(
                 icon.icon()
@@ -659,6 +669,7 @@ impl RenderOnce for TextBox {
                 .min_w_0()
                 .h(px(24.0))
                 .overflow_hidden()
+                .when(content.is_empty(), |element| element.text_sm())
                 .child(TextContent {
                     state: self.state,
                     display_text,
@@ -768,7 +779,10 @@ impl Element for TextContent {
                         bounds.bottom(),
                     ),
                 ),
-                self.selection_color,
+                Rgba {
+                    a: self.selection_color.a.max(0.3),
+                    ..self.selection_color
+                },
             )
         });
         let caret = (self.focused && self.selection.is_empty()).then(|| {

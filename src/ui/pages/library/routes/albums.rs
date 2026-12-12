@@ -15,7 +15,7 @@ use crate::{
             virtual_grid::{VirtualGridScrollController, vgrid},
         },
         pages::library::LibraryRoutes,
-        pages::library::routes::search::{SearchMatcher, rank_by_score, search_box, search_value},
+        pages::library::routes::search::{SearchMatcher, rank_by_fields, search_box, search_value},
         pages::library::sort::{
             SortCacheKey, SortControlsState, SortField, SortFingerprint, SortMenu, sort_controls,
         },
@@ -209,23 +209,17 @@ impl Render for AlbumsSection {
                         .artists
                         .iter()
                         .filter_map(|id| library.artist(*id))
-                        .map(|artist| artist.name.as_ref())
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    (id, format!("{} {artists}", album.name))
+                        .map(|artist| artist.name.to_string())
+                        .collect::<Vec<_>>();
+                    (
+                        id,
+                        std::iter::once(album.name.to_string())
+                            .chain(artists)
+                            .collect(),
+                    )
                 })
                 .collect::<Vec<_>>();
-            let haystacks = candidates
-                .iter()
-                .map(|(_, text)| text.as_str())
-                .collect::<Vec<_>>();
-            let scores = matcher.scores(&haystacks);
-            let matches = candidates
-                .into_iter()
-                .zip(scores)
-                .filter_map(|((id, _), score)| score.map(|score| (id, score)))
-                .collect();
-            rank_by_score(matches)
+            rank_by_fields(&mut matcher, candidates)
         };
         let len = album_ids.len();
         div()

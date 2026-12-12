@@ -4,7 +4,7 @@ use crate::ui::animations::page_transition;
 use crate::ui::components::icons::Icons;
 use crate::ui::components::image_cache::{ImageCache, image_with_loader};
 use crate::ui::components::text_box::{TextBox, TextBoxColors, TextBoxState};
-use crate::ui::pages::library::search::{SearchMatcher, rank_by_score, search_value};
+use crate::ui::pages::library::search::{SearchMatcher, rank_by_fields, search_value};
 use crate::ui::theme::Theme;
 use ahash::AHashMap;
 use gpui::{
@@ -259,23 +259,15 @@ impl Render for Queue {
                     let track = state.library.tracks.get(&tracks[track_index])?;
                     let artists = track
                         .artists(&state.library)
-                        .map(|artist| artist.name.as_ref())
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    Some((position, format!("{} {artists}", track.title)))
+                        .map(|artist| artist.name.to_string())
+                        .collect::<Vec<_>>();
+                    let fields = std::iter::once(track.title.to_string())
+                        .chain(artists)
+                        .collect();
+                    Some((position, fields))
                 })
                 .collect::<Vec<_>>();
-            let haystacks = candidates
-                .iter()
-                .map(|(_, text)| text.as_str())
-                .collect::<Vec<_>>();
-            let scores = matcher.scores(&haystacks);
-            let visible_matches = candidates
-                .into_iter()
-                .zip(scores)
-                .filter_map(|((position, _), score)| score.map(|score| (position, score)))
-                .collect();
-            rank_by_score(visible_matches)
+            rank_by_fields(&mut matcher, candidates)
         };
         let len = visible_order.len();
         let scroll_handle = self.scroll_handle.clone();

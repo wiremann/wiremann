@@ -15,7 +15,7 @@ use crate::{
             virtual_grid::{VirtualGridScrollController, vgrid},
         },
         pages::library::LibraryRoutes,
-        pages::library::routes::search::{SearchMatcher, rank_by_score, search_box, search_value},
+        pages::library::routes::search::{SearchMatcher, rank_by_fields, search_box, search_value},
         pages::library::sort::{
             SortCacheKey, SortControlsState, SortField, SortFingerprint, SortMenu, sort_controls,
         },
@@ -185,16 +185,9 @@ impl Render for ArtistsSection {
                 .sorted_ids
                 .iter()
                 .copied()
-                .map(|id| (id, library.artists[&id].name.as_ref()))
+                .map(|id| (id, vec![library.artists[&id].name.to_string()]))
                 .collect::<Vec<_>>();
-            let haystacks = candidates.iter().map(|(_, name)| *name).collect::<Vec<_>>();
-            let scores = matcher.scores(&haystacks);
-            let artist_matches = candidates
-                .into_iter()
-                .zip(scores)
-                .filter_map(|((id, _), score)| score.map(|score| (id, score)))
-                .collect();
-            rank_by_score(artist_matches)
+            rank_by_fields(&mut matcher, candidates)
         };
         let len = artist_ids.len();
         div()

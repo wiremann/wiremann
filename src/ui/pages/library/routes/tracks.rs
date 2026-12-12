@@ -15,7 +15,7 @@ use crate::{
             text_box::{TextBoxColors, TextBoxState},
             uniform_list::uniform_list_with_scroll_past,
         },
-        pages::library::routes::search::{SearchMatcher, rank_by_score, search_box, search_value},
+        pages::library::routes::search::{SearchMatcher, rank_by_fields, search_box, search_value},
         pages::library::sort::{
             SortCacheKey, SortControlsState, SortField, SortFingerprint, SortMenu, sort_controls,
         },
@@ -316,35 +316,30 @@ impl Render for TracksSection {
                 .sorted_ids
                 .iter()
                 .copied()
-                .filter_map(|id| {
+                .map(|id| {
                     let track = &state.library.tracks[&id];
                     let artists = track
                         .artists(&state.library)
-                        .map(|artist| artist.name.as_ref())
-                        .collect::<Vec<_>>()
-                        .join(" ");
+                        .map(|artist| artist.name.to_string())
+                        .collect::<Vec<_>>();
                     let album = track
                         .album(&state.library)
-                        .map_or("Unknown", |album| album.name.as_ref());
+                        .map_or_else(|| "Unknown".to_string(), |album| album.name.to_string());
                     let file_name = track
                         .sources
                         .first()
                         .and_then(|source| source.path.file_name())
                         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-                    Some((id, format!("{} {artists} {album} {file_name}", track.title)))
+                    (
+                        id,
+                        std::iter::once(track.title.to_string())
+                            .chain(artists)
+                            .chain([album, file_name])
+                            .collect(),
+                    )
                 })
                 .collect::<Vec<_>>();
-            let haystacks = candidates
-                .iter()
-                .map(|(_, text)| text.as_str())
-                .collect::<Vec<_>>();
-            let scores = matcher.scores(&haystacks);
-            let matches = candidates
-                .into_iter()
-                .zip(scores)
-                .filter_map(|((id, _), score)| score.map(|score| (id, score)))
-                .collect();
-            rank_by_score(matches)
+            rank_by_fields(&mut matcher, candidates)
         };
         let len = track_ids.len();
         let scroll_handle = self.scroll_handle.clone();
