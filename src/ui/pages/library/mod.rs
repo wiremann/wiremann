@@ -1,6 +1,7 @@
 pub(crate) mod dock;
 mod helpers;
 mod routes;
+pub(crate) use routes::search;
 mod sidebar;
 mod sort;
 
@@ -275,9 +276,12 @@ impl LibraryPage {
             }),
             albums: cx.new(|cx| {
                 let sort = cx.new(|_| albums_sort);
+                let search = cx.new(TextBoxState::new);
+                cx.observe(&search, |_, _, cx| cx.notify()).detach();
                 observe_sort_preferences(cx, &sort, LibrarySortCollection::Albums);
                 AlbumsSection {
                     scroll_handle: ScrollHandle::new(),
+                    search,
                     grid_controller: VirtualGridScrollController::new(),
                     sort_menu: cx.new(|_| {
                         SortMenu::new(
@@ -300,9 +304,12 @@ impl LibraryPage {
             }),
             artists: cx.new(|cx| {
                 let sort = cx.new(|_| artists_sort);
+                let search = cx.new(TextBoxState::new);
+                cx.observe(&search, |_, _, cx| cx.notify()).detach();
                 observe_sort_preferences(cx, &sort, LibrarySortCollection::Artists);
                 ArtistsSection {
                     scroll_handle: ScrollHandle::new(),
+                    search,
                     grid_controller: VirtualGridScrollController::new(),
                     sort_menu: cx.new(|_| {
                         SortMenu::new(
@@ -328,9 +335,12 @@ impl LibraryPage {
             }),
             playlists: cx.new(|cx| {
                 let sort = cx.new(|_| playlists_sort);
+                let search = cx.new(TextBoxState::new);
+                cx.observe(&search, |_, _, cx| cx.notify()).detach();
                 observe_sort_preferences(cx, &sort, LibrarySortCollection::Playlists);
                 PlaylistsSection {
                     scroll_handle: ScrollHandle::new(),
+                    search,
                     grid_controller: VirtualGridScrollController::new(),
                     sort_menu: cx.new(|_| {
                         SortMenu::new(
@@ -347,8 +357,13 @@ impl LibraryPage {
                     sort_cache_key: None,
                 }
             }),
-            favorites: cx.new(|_| FavoritesSection {
-                scroll_handle: UniformListScrollHandle::new(),
+            favorites: cx.new(|cx| {
+                let search = cx.new(TextBoxState::new);
+                cx.observe(&search, |_, _, cx| cx.notify()).detach();
+                FavoritesSection {
+                    scroll_handle: UniformListScrollHandle::new(),
+                    search,
+                }
             }),
             home: cx.new(|cx| {
                 let search = cx.new(TextBoxState::new);
@@ -361,9 +376,12 @@ impl LibraryPage {
             }),
             tracks: cx.new(|cx| {
                 let sort = cx.new(|_| tracks_sort);
+                let search = cx.new(TextBoxState::new);
+                cx.observe(&search, |_, _, cx| cx.notify()).detach();
                 observe_sort_preferences(cx, &sort, LibrarySortCollection::Tracks);
                 TracksSection {
                     scroll_handle: UniformListScrollHandle::new(),
+                    search,
                     sort_menu: cx.new(|_| {
                         SortMenu::new(
                             "tracks_sort",

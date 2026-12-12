@@ -2,8 +2,7 @@ use crate::ui::components::bounds_observer::observe_bounds;
 use gpui::{
     App, Context, Div, Entity, FontWeight, ImageSource, InteractiveElement, IntoElement, ObjectFit,
     ParentElement, Pixels, Render, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage,
-    Window, div, gradient_color_stop, img, linear_gradient, prelude::FluentBuilder, px, rems, rgb,
-    rgba,
+    Window, div, gradient_color_stop, img, linear_gradient, prelude::FluentBuilder, px, rems,
 };
 
 use crate::{
@@ -20,6 +19,7 @@ use crate::{
             text_box::{TextBox, TextBoxColors, TextBoxState},
         },
         pages::library::LibraryRoutes,
+        pages::library::routes::search::{matches_query, search_value},
         theme::Theme,
     },
 };
@@ -662,6 +662,7 @@ impl Render for HomeSection {
         let album_count = state.library.albums.len();
         let artist_count = state.library.artists.len();
         let playlist_count = state.library.playlists.len();
+        let query = search_value(&self.search, cx);
 
         let top_track_ids = controller.top_tracks(cx, ROW_COUNT);
         let recent_track_ids = controller.recently_played(cx, ROW_COUNT);
@@ -779,19 +780,200 @@ impl Render for HomeSection {
                     &self.search,
                     "library_home_search",
                     TextBoxColors {
-                        surface: rgb(0x15151E),
-                        border: rgba(0x8B82AA3D),
-                        focused_border: rgb(0xB49AFF),
-                        text: rgb(0xF5F2FF),
-                        placeholder: rgb(0x9B95AC),
-                        caret: rgb(0xD5C2FF),
-                        selection: rgba(0x8866FF66),
+                        surface: theme.library_home_section_card_bg,
+                        border: theme.library_home_section_card_border,
+                        focused_border: theme.library_home_section_title,
+                        text: theme.library_home_section_card_title,
+                        placeholder: theme.library_home_section_card_meta,
+                        caret: theme.library_home_section_title,
+                        selection: theme.library_home_section_card_bg_hover,
                     },
                 )
                 .icon(Icons::Search)
                 .placeholder("Search your library"),
             ),
         );
+
+        if !query.trim().is_empty() {
+            let mut matching_tracks = state
+                .library
+                .tracks
+                .values()
+                .filter_map(|track| {
+                    let artists = track
+                        .artists(&state.library)
+                        .map(|artist| artist.name.as_ref())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let album = track
+                        .album(&state.library)
+                        .map_or("Unknown", |album| album.name.as_ref());
+                    matches_query(&query, &format!("{} {artists} {album}", track.title))
+                        .then_some((track.id, track.title.to_string()))
+                })
+                .collect::<Vec<_>>();
+            matching_tracks.sort_by_key(|(_, title)| title.to_lowercase());
+            let track_results = matching_tracks
+                .into_iter()
+                .take(ROW_COUNT)
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>();
+            let mut has_results = false;
+            if !track_results.is_empty() {
+                has_results = true;
+                rows.push(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(Self::section_header(
+                            "Tracks",
+                            Some(LibraryRoutes::Tracks),
+                            cx,
+                        ))
+                        .child(Self::responsive_grid(
+                            track_results
+                                .into_iter()
+                                .map(|id| Self::render_track_card("search_track", id, cx))
+                                .collect(),
+                            px(_avail_width),
+                            px(168.0),
+                        )),
+                );
+            }
+
+            let mut matching_albums = state
+                .library
+                .albums
+                .values()
+                .filter(|album| {
+                    let artists = album
+                        .artists
+                        .iter()
+                        .filter_map(|id| state.library.artist(*id))
+                        .map(|artist| artist.name.as_ref())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    matches_query(&query, &format!("{} {artists}", album.name))
+                })
+                .map(|album| (album.id, album.name.to_string()))
+                .collect::<Vec<_>>();
+            matching_albums.sort_by_key(|(_, name)| name.to_lowercase());
+            let album_results = matching_albums
+                .into_iter()
+                .take(ROW_COUNT)
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>();
+            if !album_results.is_empty() {
+                has_results = true;
+                rows.push(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(Self::section_header(
+                            "Albums",
+                            Some(LibraryRoutes::Albums),
+                            cx,
+                        ))
+                        .child(Self::responsive_grid(
+                            album_results
+                                .into_iter()
+                                .map(|id| Self::render_album_card(id, cx))
+                                .collect(),
+                            px(_avail_width),
+                            px(168.0),
+                        )),
+                );
+            }
+
+            let mut matching_artists = state
+                .library
+                .artists
+                .values()
+                .filter(|artist| matches_query(&query, &artist.name))
+                .map(|artist| (artist.id, artist.name.to_string()))
+                .collect::<Vec<_>>();
+            matching_artists.sort_by_key(|(_, name)| name.to_lowercase());
+            let artist_results = matching_artists
+                .into_iter()
+                .take(ROW_COUNT)
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>();
+            if !artist_results.is_empty() {
+                has_results = true;
+                rows.push(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(Self::section_header(
+                            "Artists",
+                            Some(LibraryRoutes::Artists),
+                            cx,
+                        ))
+                        .child(Self::responsive_grid(
+                            artist_results
+                                .into_iter()
+                                .map(|id| Self::render_artist_card(id, cx))
+                                .collect(),
+                            px(_avail_width),
+                            px(168.0),
+                        )),
+                );
+            }
+
+            let mut matching_playlists = state
+                .library
+                .playlists
+                .values()
+                .filter(|playlist| matches_query(&query, &playlist.name))
+                .map(|playlist| (playlist.id, playlist.name.to_string()))
+                .collect::<Vec<_>>();
+            matching_playlists.sort_by_key(|(_, name)| name.to_lowercase());
+            let playlist_results = matching_playlists
+                .into_iter()
+                .take(ROW_COUNT)
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>();
+            if !playlist_results.is_empty() {
+                has_results = true;
+                rows.push(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(Self::section_header(
+                            "Playlists",
+                            Some(LibraryRoutes::Playlists),
+                            cx,
+                        ))
+                        .child(Self::responsive_grid(
+                            playlist_results
+                                .into_iter()
+                                .map(|id| Self::render_playlist_card(id, cx))
+                                .collect(),
+                            px(_avail_width),
+                            px(168.0),
+                        )),
+                );
+            }
+
+            if !has_results {
+                rows.push(
+                    div()
+                        .w_full()
+                        .py_8()
+                        .text_sm()
+                        .text_color(theme.library_home_section_meta)
+                        .child("No matching library items"),
+                );
+            }
+        }
 
         let scroll_handle = self.scroll_handle.clone();
 

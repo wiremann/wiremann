@@ -12,8 +12,10 @@ use crate::{
             Page,
             image_cache::{ImageCache, image_with_loader},
             scrollbar::{RightPad, floating_scrollbar},
+            text_box::{TextBoxColors, TextBoxState},
             uniform_list::uniform_list_with_scroll_past,
         },
+        pages::library::routes::search::{matches_query, search_box, search_value},
         pages::library::sort::{
             SortCacheKey, SortControlsState, SortField, SortFingerprint, SortMenu, sort_controls,
         },
@@ -25,6 +27,7 @@ const THUMBNAIL_MARGIN: usize = 16;
 
 pub struct TracksSection {
     pub scroll_handle: UniformListScrollHandle,
+    pub search: Entity<TextBoxState>,
     pub sort: Entity<SortControlsState>,
     pub sort_menu: Entity<SortMenu>,
     pub(in crate::ui::pages::library) sorted_ids: Arc<Vec<TrackId>>,
@@ -304,7 +307,35 @@ impl Render for TracksSection {
             self.sorted_ids = Arc::new(ids);
             self.sort_cache_key = Some(cache_key);
         }
-        let track_ids = self.sorted_ids.clone();
+        let query = search_value(&self.search, cx);
+        let track_ids = self
+            .sorted_ids
+            .iter()
+            .copied()
+            .filter(|id| {
+                if query.trim().is_empty() {
+                    return true;
+                }
+                let track = &state.library.tracks[id];
+                let artists = track
+                    .artists(&state.library)
+                    .map(|artist| artist.name.as_ref())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let album = track
+                    .album(&state.library)
+                    .map_or("Unknown", |album| album.name.as_ref());
+                let file_name = track
+                    .sources
+                    .first()
+                    .and_then(|source| source.path.file_name())
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                matches_query(
+                    &query,
+                    &format!("{} {artists} {album} {file_name}", track.title),
+                )
+            })
+            .collect::<Vec<_>>();
         let len = track_ids.len();
         let scroll_handle = self.scroll_handle.clone();
 
@@ -336,12 +367,32 @@ impl Render for TracksSection {
                                     .bg(theme.library_tracks_section_title),
                             ),
                     )
-                    .child(sort_controls(
-                        "tracks_sort",
-                        &self.sort,
-                        &self.sort_menu,
-                        cx,
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(search_box(
+                                &self.search,
+                                "tracks_search",
+                                "Search tracks",
+                                TextBoxColors {
+                                    surface: theme.library_sort_controls_bg,
+                                    border: theme.library_sort_controls_border,
+                                    focused_border: theme.library_tracks_section_title,
+                                    text: theme.library_tracks_section_table_title,
+                                    placeholder: theme.library_tracks_section_table_header_text,
+                                    caret: theme.library_tracks_section_title,
+                                    selection: theme.library_tracks_section_bg_hover,
+                                },
+                            ))
+                            .child(sort_controls(
+                                "tracks_sort",
+                                &self.sort,
+                                &self.sort_menu,
+                                cx,
+                            )),
+                    ),
             )
             .child(
                 div()
@@ -410,7 +461,20 @@ impl Render for TracksSection {
                             .child("DURATION"),
                     ),
             )
-            .child(
+            .child(if len == 0 {
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_sm()
+                    .text_color(theme.library_tracks_section_table_header_text)
+                    .child(if query.trim().is_empty() {
+                        "No tracks yet"
+                    } else {
+                        "No matching tracks"
+                    })
+            } else {
                 div().flex_1().relative().px_12().pb_2().child(
                     div().id("tracks_list_container").size_full().child(
                         uniform_list_with_scroll_past(
@@ -438,8 +502,8 @@ impl Render for TracksSection {
                         .flex_col()
                         .track_scroll(&scroll_handle),
                     ),
-                ),
-            )
+                )
+            })
             .child(floating_scrollbar(
                 "tracks_section_scrollbar",
                 scroll_handle,

@@ -1,7 +1,10 @@
 use crate::controller::state::{ArtistId, TrackId};
 use crate::controller::{Controller, state::Track};
 use crate::ui::animations::page_transition;
+use crate::ui::components::icons::Icons;
 use crate::ui::components::image_cache::{ImageCache, image_with_loader};
+use crate::ui::components::text_box::{TextBox, TextBoxColors, TextBoxState};
+use crate::ui::pages::library::search::{matches_query, search_value};
 use crate::ui::theme::Theme;
 use ahash::AHashMap;
 use gpui::{
@@ -141,6 +144,7 @@ pub struct Queue {
     pub views: Entity<AHashMap<(TrackId, usize), Entity<Item>>>,
     pub scroll_handle: UniformListScrollHandle,
     pub stop_auto_scroll: Entity<bool>,
+    search: Entity<TextBoxState>,
 
     last_tracks: Vec<TrackId>,
     last_order: Vec<usize>,
@@ -149,14 +153,19 @@ pub struct Queue {
 
 impl Queue {
     pub fn new(cx: &mut App, scroll_handle: UniformListScrollHandle) -> Entity<Self> {
-        cx.new(|cx| Self {
-            views: cx.new(|_| AHashMap::new()),
-            scroll_handle,
-            stop_auto_scroll: cx.new(|_| false),
+        cx.new(|cx| {
+            let search = cx.new(TextBoxState::new);
+            cx.observe(&search, |_, _, cx| cx.notify()).detach();
+            Self {
+                views: cx.new(|_| AHashMap::new()),
+                scroll_handle,
+                stop_auto_scroll: cx.new(|_| false),
+                search,
 
-            last_tracks: vec![],
-            last_order: vec![],
-            last_current: None,
+                last_tracks: vec![],
+                last_order: vec![],
+                last_current: None,
+            }
         })
     }
 
@@ -208,6 +217,7 @@ impl Render for Queue {
         let tracks = state.queue.tracks.clone();
         let order = state.queue.order.clone();
         let current = state.playback.current;
+        let query = search_value(&self.search, cx);
 
         let queue_changed = self.last_tracks != tracks || self.last_order != order;
         let current_changed = self.last_current != current;
@@ -238,23 +248,64 @@ impl Render for Queue {
 
         let tracks = self.last_tracks.clone();
         let queue_order = self.last_order.clone();
-        let len = queue_order.len();
+        let visible_order = queue_order
+            .iter()
+            .enumerate()
+            .filter_map(|(position, &track_index)| {
+                if query.trim().is_empty() {
+                    return Some(position);
+                }
+                let track = state.library.tracks.get(&tracks[track_index])?;
+                let artists = track
+                    .artists(&state.library)
+                    .map(|artist| artist.name.as_ref())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                matches_query(&query, &format!("{} {artists}", track.title)).then_some(position)
+            })
+            .collect::<Vec<_>>();
+        let len = visible_order.len();
         let scroll_handle = self.scroll_handle.clone();
+        let theme = *cx.global::<Theme>();
 
         div()
             .id("queue_container")
             .on_hover(move |hovered, _, cx| stop_auto_scroll.update(cx, |this, _| *this = *hovered))
             .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div().px_3().py_2().child(
+                    TextBox::new(
+                        &self.search,
+                        "queue_search",
+                        TextBoxColors {
+                            surface: theme.player_panel_bg,
+                            border: theme.border,
+                            focused_border: theme.player_panel_tab_bg_active,
+                            text: theme.queue_item_title_text,
+                            placeholder: theme.queue_item_artist_text,
+                            caret: theme.player_panel_tab_bg_active,
+                            selection: theme.queue_item_bg_hover,
+                        },
+                    )
+                    .icon(Icons::Search)
+                    .placeholder("Search queue"),
+                ),
+            )
             .child(
                 uniform_list("queue", len, move |range, _, cx| {
-                    let visible_tracks: Vec<TrackId> =
-                        range.clone().map(|i| tracks[queue_order[i]]).collect();
+                    let visible_tracks: Vec<TrackId> = range
+                        .clone()
+                        .map(|i| tracks[queue_order[visible_order[i]]])
+                        .collect();
 
                     let start = range.start.saturating_sub(THUMBNAIL_MARGIN);
                     let end = (range.end + THUMBNAIL_MARGIN).min(len);
 
-                    let thumb_tracks: Vec<TrackId> =
-                        (start..end).map(|i| tracks[queue_order[i]]).collect();
+                    let thumb_tracks: Vec<TrackId> = (start..end)
+                        .map(|i| tracks[queue_order[visible_order[i]]])
+                        .collect();
 
                     controller.request_track_thumbnails(&thumb_tracks, cx);
 
@@ -267,7 +318,7 @@ impl Render for Queue {
                             let state = cx.global::<Controller>().state.read(cx).clone();
                             let theme = *cx.global::<Theme>();
 
-                            let real_index = &tracks[queue_order[i]];
+                            let real_index = &tracks[queue_order[visible_order[i]]];
 
                             if let Some(track) = state.library.tracks.get(real_index) {
                                 let is_current = Some(&track.id) == state.playback.current.as_ref();

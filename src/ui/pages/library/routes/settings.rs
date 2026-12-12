@@ -36,6 +36,7 @@ use crate::ui::{
         image_cache::ImageCache,
         scrollbar::{RightPad, floating_scrollbar},
         slider::{SliderEvent, SliderState},
+        text_box::TextBoxState,
     },
     theme::Theme,
     theme_manager::ThemeManager,
@@ -310,6 +311,7 @@ pub struct SettingsSection {
     pub(super) text_size: Entity<SliderState>,
     pub(super) lyrics_sync: Entity<SliderState>,
     pub(super) search: String,
+    pub(super) search_input: Entity<TextBoxState>,
     recording_shortcut: Option<&'static str>,
     recording_focus: FocusHandle,
     scroll_handles: [ScrollHandle; 11],
@@ -357,6 +359,8 @@ impl SettingsSection {
         .detach();
 
         let preferences = cx.global::<SettingsStore>().settings.clone();
+        let search_input = cx.new(TextBoxState::new);
+        cx.observe(&search_input, |_, _, cx| cx.notify()).detach();
         let text_size = cx.new(|_| {
             SliderState::new()
                 .min(75.0)
@@ -543,6 +547,7 @@ impl SettingsSection {
             text_size,
             lyrics_sync,
             search: String::new(),
+            search_input,
             recording_shortcut: None,
             recording_focus: cx.focus_handle(),
             scroll_handles: std::array::from_fn(|_| ScrollHandle::new()),

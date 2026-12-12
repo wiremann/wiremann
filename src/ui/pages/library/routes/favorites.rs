@@ -13,8 +13,10 @@ use crate::{
             icons::{Icons, icon},
             image_cache::{ImageCache, image_with_loader},
             scrollbar::{RightPad, floating_scrollbar},
+            text_box::{TextBoxColors, TextBoxState},
             uniform_list::uniform_list_with_scroll_past,
         },
+        pages::library::routes::search::{matches_query, search_box, search_value},
         theme::Theme,
     },
 };
@@ -23,6 +25,7 @@ const THUMBNAIL_MARGIN: usize = 16;
 
 pub struct FavoritesSection {
     pub scroll_handle: UniformListScrollHandle,
+    pub search: gpui::Entity<TextBoxState>,
 }
 
 impl FavoritesSection {
@@ -225,10 +228,26 @@ impl Render for FavoritesSection {
         let controller = cx.global::<Controller>().clone();
 
         let state = controller.state.read(cx);
+        let query = search_value(&self.search, cx);
         let favorite_ids = state
             .favorites
             .iter()
             .filter(|id| state.library.tracks.contains_key(id))
+            .filter(|id| {
+                if query.trim().is_empty() {
+                    return true;
+                }
+                let track = &state.library.tracks[id];
+                let artists = track
+                    .artists(&state.library)
+                    .map(|artist| artist.name.as_ref())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let album = track
+                    .album(&state.library)
+                    .map_or("Unknown", |album| album.name.as_ref());
+                matches_query(&query, &format!("{} {artists} {album}", track.title))
+            })
             .copied()
             .collect::<Vec<_>>();
         let len = favorite_ids.len();
@@ -242,21 +261,41 @@ impl Render for FavoritesSection {
             .flex()
             .flex_col()
             .child(
-                div().py_4().px_12().flex().flex_col().child(
-                    div()
-                        .text_size(rems(2.0))
-                        .font_weight(FontWeight::BOLD)
-                        .tracking_tight()
-                        .text_color(theme.library_favorites_section_title)
-                        .child("Favorites")
-                        .child(
-                            div()
-                                .h(px(2.0))
-                                .w_16()
-                                .mt_1()
-                                .bg(theme.library_favorites_section_title),
-                        ),
-                ),
+                div()
+                    .py_4()
+                    .px_12()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(rems(2.0))
+                            .font_weight(FontWeight::BOLD)
+                            .tracking_tight()
+                            .text_color(theme.library_favorites_section_title)
+                            .child("Favorites")
+                            .child(
+                                div()
+                                    .h(px(2.0))
+                                    .w_16()
+                                    .mt_1()
+                                    .bg(theme.library_favorites_section_title),
+                            ),
+                    )
+                    .child(search_box(
+                        &self.search,
+                        "favorites_search",
+                        "Search favorites",
+                        TextBoxColors {
+                            surface: theme.library_bg,
+                            border: theme.library_tracks_section_table_header_border,
+                            focused_border: theme.library_favorites_section_title,
+                            text: theme.library_tracks_section_table_title,
+                            placeholder: theme.library_tracks_section_table_header_text,
+                            caret: theme.library_favorites_section_title,
+                            selection: theme.library_tracks_section_bg_hover,
+                        },
+                    )),
             )
             .child(
                 div()
@@ -373,7 +412,11 @@ impl Render for FavoritesSection {
                     .justify_center()
                     .text_base()
                     .text_color(theme.library_tracks_section_table_header_text)
-                    .child("No favorites yet — hit the heart on the player to add some")
+                    .child(if query.is_empty() {
+                        "No favorites yet — hit the heart on the player to add some"
+                    } else {
+                        "No matching favorites"
+                    })
             })
             .when(len > 0, |this| {
                 this.child(floating_scrollbar(
