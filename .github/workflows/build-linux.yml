@@ -23,7 +23,7 @@ jobs:
             elf_machine: "Advanced Micro Devices X86-64"
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
-            arch: aarch64
+            arch: arm64
             appimage_arch: aarch64
             elf_machine: AArch64
     runs-on: ${{ matrix.os }}
