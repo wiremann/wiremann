@@ -7,11 +7,12 @@ use wgpui_motion::prelude::MotionExt;
 use crate::ui::{animations::snappy_interaction_transition, theme::Theme};
 
 pub fn toggle(
-    id: &'static str,
+    id: impl AsRef<str>,
     value: bool,
     theme: &Theme,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+    let id = id.as_ref();
     div()
         .id(format!("toggle_{id}"))
         .relative()

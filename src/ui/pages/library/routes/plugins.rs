@@ -1,37 +1,232 @@
 use gpui::{
-    Context, FontWeight, IntoElement, ParentElement, Render, Styled, Window, div, px, rems,
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, ScrollHandle,
+    StatefulInteractiveElement, Styled, Window, div, px, rems,
 };
 
-use crate::ui::theme::Theme;
+use crate::{
+    plugins::{PluginManagerHandle, PluginRuntimeState, PluginStatus},
+    settings::SettingsStore,
+    ui::{
+        components::{
+            icons::{Icons, icon},
+            toggle::toggle,
+        },
+        theme::Theme,
+    },
+};
 
-pub struct PluginsSection;
+pub struct PluginsSection {
+    scroll_handle: ScrollHandle,
+}
+
+impl PluginsSection {
+    pub fn new(_cx: &mut Context<Self>) -> Self {
+        Self {
+            scroll_handle: ScrollHandle::new(),
+        }
+    }
+
+    fn refresh(cx: &mut Context<Self>) {
+        let manager = cx.global::<PluginManagerHandle>().0.clone();
+        let _ = manager.refresh();
+        cx.notify();
+    }
+
+    fn set_enabled(plugin_id: &str, enabled: bool, cx: &mut Context<Self>) {
+        let manager = cx.global::<PluginManagerHandle>().0.clone();
+        let changed = if enabled {
+            manager.enable(plugin_id)
+        } else {
+            manager.disable_plugin(plugin_id)
+        };
+        if changed {
+            let store = cx.global_mut::<SettingsStore>();
+            if enabled {
+                store.settings.plugins.disabled.remove(plugin_id);
+            } else {
+                store.settings.plugins.disabled.insert(plugin_id.to_owned());
+            }
+            if let Err(error) = store.save() {
+                tracing::error!(%error, plugin = plugin_id, "failed to persist plugin state");
+            }
+        }
+        cx.notify();
+    }
+
+    fn plugin_row(plugin: PluginStatus, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let plugin_id = plugin.id.clone();
+        let enabled = plugin.state == PluginRuntimeState::Enabled;
+        let toggle_id = plugin.id.replace('.', "-");
+        let state_label = match plugin.state {
+            PluginRuntimeState::Enabled => "Enabled",
+            PluginRuntimeState::Disabled => "Disabled",
+            PluginRuntimeState::Failed => "Failed",
+        };
+        let state_color = match plugin.state {
+            PluginRuntimeState::Enabled => theme.settings_accent,
+            PluginRuntimeState::Disabled => theme.settings_muted,
+            PluginRuntimeState::Failed => theme.settings_destructive,
+        };
+        let author = plugin.author.unwrap_or_else(|| "Unknown author".to_owned());
+        let description = plugin
+            .description
+            .unwrap_or_else(|| "No description provided".to_owned());
+        let error = plugin.error.clone();
+        let entity = cx.entity();
+
+        let mut left = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.settings_text)
+                            .child(plugin.name),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.settings_muted)
+                            .child(plugin.version),
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.settings_muted)
+                    .child(format!("{author} — {description}")),
+            );
+        if let Some(error) = error {
+            left = left.child(
+                div()
+                    .mt_1()
+                    .text_xs()
+                    .text_color(theme.settings_destructive)
+                    .child(error),
+            );
+        }
+
+        div()
+            .w_full()
+            .px_4()
+            .py_3()
+            .border_b_1()
+            .border_color(theme.settings_border)
+            .flex()
+            .items_center()
+            .gap_4()
+            .child(left)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(div().text_xs().text_color(state_color).child(state_label))
+                    .child(toggle(&toggle_id, enabled, theme, {
+                        let plugin_id = plugin_id.clone();
+                        move |_, _, app_cx| {
+                            let should_enable = !enabled;
+                            entity.update(app_cx, |_, cx| {
+                                Self::set_enabled(&plugin_id, should_enable, cx);
+                            });
+                        }
+                    })),
+            )
+    }
+}
 
 impl Render for PluginsSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<Theme>();
+        let manager = cx.global::<PluginManagerHandle>().0.clone();
+        let plugins = manager.plugins();
 
-        div().w_full().h_full().flex().flex_col().child(
-            div()
-                .py_4()
-                .px_8()
-                .flex()
-                .flex_col()
-                .justify_center()
-                .child(
-                    div()
-                        .text_size(rems(2.0))
-                        .font_weight(FontWeight::BOLD)
-                        .tracking_tight()
-                        .text_color(theme.library_plugins_section_title)
-                        .child("Plugins")
-                        .child(
+        div()
+            .w_full()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .py_4()
+                    .px_8()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div().flex().flex_col().justify_center().child(
                             div()
-                                .h(px(2.0))
-                                .w_16()
-                                .mt_1()
-                                .bg(theme.library_plugins_section_title),
+                                .text_size(rems(2.0))
+                                .font_weight(FontWeight::BOLD)
+                                .tracking_tight()
+                                .text_color(theme.library_plugins_section_title)
+                                .child("Plugins")
+                                .child(
+                                    div()
+                                        .h(px(2.0))
+                                        .w_16()
+                                        .mt_1()
+                                        .bg(theme.library_plugins_section_title),
+                                ),
                         ),
-                ),
-        )
+                    )
+                    .child(
+                        div()
+                            .id("refresh_plugins")
+                            .size(px(32.0))
+                            .rounded_md()
+                            .border_1()
+                            .border_color(theme.settings_border)
+                            .bg(theme.settings_control_bg)
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.settings_control_bg_hover))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)))
+                            .child(icon(Icons::Scan).size_4().text_color(theme.settings_text)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .px_8()
+                    .pb_4()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll_handle)
+                    .child(
+                        div()
+                            .w_full()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(theme.settings_border)
+                            .bg(theme.settings_control_bg)
+                            .children(if plugins.is_empty() {
+                                vec![
+                                    div()
+                                        .w_full()
+                                        .px_4()
+                                        .py_5()
+                                        .text_sm()
+                                        .text_color(theme.settings_muted)
+                                        .child("No plugins discovered"),
+                                ]
+                            } else {
+                                plugins
+                                    .into_iter()
+                                    .map(|plugin| Self::plugin_row(plugin, &theme, cx))
+                                    .collect()
+                            }),
+                    ),
+            )
     }
 }
