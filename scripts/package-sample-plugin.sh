@@ -24,6 +24,8 @@ cat > "$package_dir/wiremann-plugin.toml" <<EOF
 id = "$plugin_id"
 name = "Wiremann logging example"
 version = "$plugin_version"
+author = "Wiremann"
+description = "Logs track and playback events for plugin-system testing"
 api_version = 1
 abi_revision = 1
 target = "$target"

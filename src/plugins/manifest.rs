@@ -15,6 +15,8 @@ struct RawManifest {
     id: String,
     name: String,
     version: String,
+    author: Option<String>,
+    description: Option<String>,
     api_version: u32,
     abi_revision: u32,
     target: String,
@@ -34,6 +36,8 @@ pub(super) struct PluginManifest {
     pub id: String,
     pub name: String,
     pub version: String,
+    pub author: Option<String>,
+    pub description: Option<String>,
     pub events: Vec<EventTopic>,
     pub library_path: PathBuf,
 }
@@ -57,6 +61,20 @@ pub(super) fn read_and_validate(package_dir: &Path) -> Result<PluginManifest, Pl
         PluginLoadFailure::new(manifest_path.clone(), format!("invalid plugin id: {error}"))
     })?;
     validate_text("name", &raw.name)
+        .map_err(|error| PluginLoadFailure::new(manifest_path.clone(), error))?;
+    let author = raw
+        .author
+        .as_deref()
+        .map(|author| validate_text("author", author).map(|()| author.to_owned()))
+        .transpose()
+        .map_err(|error| PluginLoadFailure::new(manifest_path.clone(), error))?;
+    let description = raw
+        .description
+        .as_deref()
+        .map(|description| {
+            validate_text("description", description).map(|()| description.to_owned())
+        })
+        .transpose()
         .map_err(|error| PluginLoadFailure::new(manifest_path.clone(), error))?;
     validate_version(&raw.version)
         .map_err(|error| PluginLoadFailure::new(manifest_path.clone(), error))?;
@@ -132,6 +150,8 @@ pub(super) fn read_and_validate(package_dir: &Path) -> Result<PluginManifest, Pl
         id: raw.id,
         name: raw.name,
         version: raw.version,
+        author,
+        description,
         events,
         library_path: raw.library,
     })
@@ -218,6 +238,8 @@ mod tests {
 id = "org.example.logger"
 name = "Logger"
 version = "1.0.0"
+author = "Wiremann"
+description = "Test plugin"
 api_version = 1
 abi_revision = 1
 target = "{}"
@@ -241,6 +263,8 @@ events = ["track_changed", "playback_state_changed"]
         let parsed = read_and_validate(&package_dir).unwrap();
         assert_eq!(parsed.id, "org.example.logger");
         assert_eq!(parsed.events.len(), 2);
+        assert_eq!(parsed.author.as_deref(), Some("Wiremann"));
+        assert_eq!(parsed.description.as_deref(), Some("Test plugin"));
         fs::remove_dir_all(root).unwrap();
     }
 

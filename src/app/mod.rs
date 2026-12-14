@@ -7,7 +7,7 @@ mod workers;
 use crate::cacher::Cacher;
 use crate::image_processor::ImageProcessor;
 use crate::lyrics_manager::LyricsManager;
-use crate::plugins::{PluginManager, plugin_roots};
+use crate::plugins::{PluginManager, PluginManagerHandle, plugin_roots};
 use crate::system_integration::SystemIntegration;
 use crate::{
     audio::Audio,
@@ -35,18 +35,18 @@ use workers::{WorkerConfig, calculate_worker_config, spawn_worker};
 static ICON_PNG: &[u8] = include_bytes!("../../assets/logos/logo.png");
 
 pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
-    let plugin_manager = Arc::new(PluginManager::load_from_roots(&plugin_roots(
-        &app_paths.data,
-    )));
+    let assets = Assets {};
+    let mut settings =
+        SettingsStore::load(app_paths.config.join("settings.ron")).map_err(anyhow::Error::from)?;
+    let plugin_manager = Arc::new(PluginManager::load_from_roots_with_disabled(
+        &plugin_roots(&app_paths.data),
+        &settings.settings.plugins.disabled,
+    ));
     let plugin_events = plugin_manager.publisher();
     info!(
         loaded_plugins = plugin_manager.loaded_plugin_count(),
         "initialized native plugin manager"
     );
-
-    let assets = Assets {};
-    let mut settings =
-        SettingsStore::load(app_paths.config.join("settings.ron")).map_err(anyhow::Error::from)?;
     let theme_manager =
         ThemeManager::load(app_paths.data.join("themes")).map_err(anyhow::Error::from)?;
     let active_theme =
@@ -88,6 +88,7 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
             cx.set_global(theme_manager.clone());
             cx.set_global(active_theme);
             cx.set_global(keyboard_bindings.clone());
+            cx.set_global(PluginManagerHandle(plugin_manager.clone()));
 
             let WorkerConfig {
                 metadata: metadata_workers,

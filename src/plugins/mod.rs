@@ -1,9 +1,20 @@
 mod manager;
 mod manifest;
 
-pub use manager::{PluginEventPublisher, PluginLoadFailure, PluginManager};
+pub use manager::{
+    PluginEventPublisher, PluginLoadFailure, PluginManager, PluginRuntimeState, PluginStatus,
+};
 
-use std::path::{Path, PathBuf};
+use gpui::Global;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+#[derive(Clone)]
+pub struct PluginManagerHandle(pub Arc<PluginManager>);
+
+impl Global for PluginManagerHandle {}
 
 /// User-installed plugin directory; overridable for development and testing.
 #[must_use]
@@ -26,6 +37,7 @@ pub fn plugin_roots(data_dir: &Path) -> Vec<PathBuf> {
         }
         Err(error) => tracing::warn!(%error, "cannot locate bundled plugin directory"),
     }
+
     roots
 }
 
