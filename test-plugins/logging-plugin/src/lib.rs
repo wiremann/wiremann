@@ -92,6 +92,7 @@ pub extern "C" fn wiremann_plugin_abi() -> PluginAbiInfo {
 
 #[unsafe(no_mangle)]
 #[cfg(not(feature = "missing-create"))]
+#[allow(improper_ctypes_definitions)]
 pub extern "C" fn wiremann_plugin_create() -> Option<&'static dyn Plugin> {
     match std::panic::catch_unwind(|| {
         let plugin = Box::leak(Box::new(LoggingPlugin {

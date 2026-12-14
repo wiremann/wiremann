@@ -30,7 +30,7 @@ pub fn spawn_event_loop(
             while let Ok(e) = controller.audio_rx.try_recv() {
                 match &e {
                     crate::controller::events::AudioEvent::TrackLoaded(track_id, _) => {
-                        plugin_events.publish(PluginEvent::TrackChanged {
+                        let _ = plugin_events.publish(PluginEvent::TrackChanged {
                             track: TrackKey(track_id.0),
                         });
                     }
@@ -46,7 +46,7 @@ pub fn spawn_event_loop(
                                 PlaybackState::Stopped
                             }
                         };
-                        plugin_events.publish(PluginEvent::PlaybackStateChanged { state });
+                        let _ = plugin_events.publish(PluginEvent::PlaybackStateChanged { state });
                     }
                     _ => {}
                 }

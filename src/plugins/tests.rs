@@ -10,6 +10,8 @@ use std::{
 use super::PluginManager;
 use wiremann_plugin_api::{PlaybackState, PluginEvent, TrackKey};
 
+const _: () = assert!(cfg!(panic = "unwind"), "panic test requires unwind mode");
+
 static NEXT_TEST: AtomicU64 = AtomicU64::new(0);
 
 struct TestDir(PathBuf);
@@ -133,12 +135,6 @@ fn read_log(path: &Path) -> String {
 
 #[test]
 fn dynamic_plugin_lifecycle_and_failure_isolation() {
-    assert_eq!(
-        cfg!(panic = "unwind"),
-        true,
-        "panic test requires unwind mode"
-    );
-
     let temp = TestDir::new();
     let target_dir = temp.path().join("cargo-target");
     let plugin_root = temp.path().join("plugins");
@@ -243,6 +239,22 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
             .any(|failure| failure.message.contains("missing required ABI symbol"))
     );
     missing_symbol_manager.shutdown();
+
+    let missing_create_root = temp.path().join("missing-create");
+    build_fixture(
+        &target_dir,
+        Some("missing-create"),
+        "org.wiremann.example.logger",
+        &package(&missing_create_root),
+    );
+    let missing_create_manager = PluginManager::load_from_root(&missing_create_root);
+    assert!(
+        missing_create_manager
+            .failures()
+            .iter()
+            .any(|failure| failure.message.contains("missing required create symbol"))
+    );
+    missing_create_manager.shutdown();
 
     let mismatch_root = temp.path().join("abi-mismatch");
     let mismatch_log = temp.path().join("abi-mismatch.log");

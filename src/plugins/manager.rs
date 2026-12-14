@@ -45,6 +45,7 @@ pub struct PluginEventPublisher {
 
 impl PluginEventPublisher {
     /// Queue an event without blocking the caller (including GPUI event-drain).
+    #[must_use]
     pub fn publish(&self, event: PluginEvent) -> bool {
         if !self.accepting.load(Ordering::Acquire) {
             return false;
@@ -60,6 +61,7 @@ impl PluginEventPublisher {
         }
     }
 
+    #[must_use]
     pub fn dropped_events(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
     }
@@ -102,6 +104,7 @@ impl PluginManager {
     /// Discover and load packages under `<root>/<plugin-id>/<version>`.
     ///
     /// Each invalid package is recorded and skipped; it does not fail host startup.
+    #[must_use]
     pub fn load_from_root(root: &Path) -> Self {
         let failures = Arc::new(Mutex::new(Vec::new()));
         let mut package_dirs = discover_packages(root, &failures);
@@ -142,7 +145,7 @@ impl PluginManager {
                 continue;
             }
 
-            match load_plugin(&package_dir, manifest, Arc::clone(&failures)) {
+            match load_plugin(&package_dir, manifest, &failures) {
                 Ok((worker, route)) => {
                     workers.push(worker);
                     routes.push(route);
@@ -159,7 +162,12 @@ impl PluginManager {
         let dispatcher_join = match thread::Builder::new()
             .name("plugin-event-dispatch".to_owned())
             .spawn(move || {
-                dispatch_events(event_rx, dispatcher_control_rx, routes, dispatcher_dropped);
+                dispatch_events(
+                    &event_rx,
+                    &dispatcher_control_rx,
+                    &routes,
+                    &dispatcher_dropped,
+                );
                 let _ = dispatcher_done_tx.send(());
             }) {
             Ok(join) => Some(join),
@@ -353,7 +361,7 @@ fn discover_packages(root: &Path, failures: &Arc<Mutex<Vec<PluginLoadFailure>>>)
 fn load_plugin(
     package_dir: &Path,
     manifest: PluginManifest,
-    failures: Arc<Mutex<Vec<PluginLoadFailure>>>,
+    failures: &Arc<Mutex<Vec<PluginLoadFailure>>>,
 ) -> Result<(PluginWorker, PluginRoute), PluginLoadFailure> {
     let library_path = package_dir.join(&manifest.library_path);
     let package_root = package_dir.canonicalize().map_err(|error| {
@@ -426,7 +434,7 @@ fn load_plugin(
     let worker_stopping = Arc::clone(&stopping);
     let plugin_id = manifest.id.clone();
     let failure_path = canonical_library.clone();
-    let worker_failures = Arc::clone(&failures);
+    let worker_failures = Arc::clone(failures);
     // The leaked plugin instance owns vtables and any callbacks into this image.
     let library = ManuallyDrop::new(library);
     let join = thread::Builder::new()
@@ -434,10 +442,10 @@ fn load_plugin(
         .spawn(move || {
             run_plugin_worker(
                 plugin,
-                event_rx,
-                control_rx,
-                Arc::clone(&worker_active),
-                worker_stopping,
+                &event_rx,
+                &control_rx,
+                &worker_active,
+                &worker_stopping,
                 &worker_failures,
                 &failure_path,
             );
@@ -477,10 +485,10 @@ fn load_plugin(
 
 fn run_plugin_worker(
     plugin: &'static dyn Plugin,
-    events: Receiver<PluginEvent>,
-    control: Receiver<WorkerControl>,
-    active: Arc<AtomicBool>,
-    stopping: Arc<AtomicBool>,
+    events: &Receiver<PluginEvent>,
+    control: &Receiver<WorkerControl>,
+    active: &AtomicBool,
+    stopping: &AtomicBool,
     failures: &Arc<Mutex<Vec<PluginLoadFailure>>>,
     failure_path: &Path,
 ) {
@@ -557,24 +565,22 @@ fn run_plugin_worker(
     }
 
     active.store(false, Ordering::Release);
-    if orderly_shutdown {
-        if let Err(error) = plugin.shutdown() {
-            record_failure(
-                failures,
-                PluginLoadFailure::new(
-                    failure_path.to_path_buf(),
-                    format!("plugin shutdown failed: {error}"),
-                ),
-            );
-        }
+    if orderly_shutdown && let Err(error) = plugin.shutdown() {
+        record_failure(
+            failures,
+            PluginLoadFailure::new(
+                failure_path.to_path_buf(),
+                format!("plugin shutdown failed: {error}"),
+            ),
+        );
     }
 }
 
 fn dispatch_events(
-    events: Receiver<PluginEvent>,
-    stop: Receiver<()>,
-    routes: Vec<PluginRoute>,
-    dropped: Arc<AtomicU64>,
+    events: &Receiver<PluginEvent>,
+    stop: &Receiver<()>,
+    routes: &[PluginRoute],
+    dropped: &AtomicU64,
 ) {
     loop {
         select! {
@@ -584,7 +590,7 @@ fn dispatch_events(
                     break;
                 };
                 let topic = event.topic();
-                for route in &routes {
+                for route in routes {
                     if route.active.load(Ordering::Acquire) && route.topics.contains(&topic) {
                         match route.sender.try_send(event.clone()) {
                             Err(TrySendError::Full(_)) => {
@@ -644,7 +650,7 @@ fn wait_and_join(
                     failures,
                     PluginLoadFailure::new(
                         path,
-                        format!("{label} thread panicked: {}", panic_message(panic)),
+                        format!("{label} thread panicked: {}", panic_message(panic.as_ref())),
                     ),
                 );
                 return false;
@@ -686,7 +692,7 @@ fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn panic_message(panic: Box<dyn std::any::Any + Send>) -> String {
+fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
     if let Some(message) = panic.downcast_ref::<&str>() {
         (*message).to_owned()
     } else if let Some(message) = panic.downcast_ref::<String>() {

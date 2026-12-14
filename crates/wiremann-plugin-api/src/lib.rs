@@ -137,11 +137,14 @@ pub fn catch_plugin_panic<T>(
     callback: impl FnOnce() -> T,
 ) -> Result<T, PluginError> {
     catch_unwind(AssertUnwindSafe(callback)).map_err(|panic| {
-        PluginError::new(format!("{operation} panicked: {}", panic_message(panic)))
+        PluginError::new(format!(
+            "{operation} panicked: {}",
+            panic_message(panic.as_ref())
+        ))
     })
 }
 
-fn panic_message(panic: Box<dyn Any + Send>) -> String {
+fn panic_message(panic: &(dyn Any + Send)) -> String {
     if let Some(message) = panic.downcast_ref::<&str>() {
         (*message).to_owned()
     } else if let Some(message) = panic.downcast_ref::<String>() {
