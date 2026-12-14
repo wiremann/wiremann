@@ -106,9 +106,22 @@ impl PluginManager {
     /// Each invalid package is recorded and skipped; it does not fail host startup.
     #[must_use]
     pub fn load_from_root(root: &Path) -> Self {
+        Self::load_from_roots(&[root.to_path_buf()])
+    }
+
+    /// Load plugin packages from roots in priority order.
+    ///
+    /// If multiple roots contain the same plugin ID, the first successfully
+    /// loaded package wins and later copies are reported as duplicates.
+    #[must_use]
+    pub fn load_from_roots(roots: &[PathBuf]) -> Self {
         let failures = Arc::new(Mutex::new(Vec::new()));
-        let mut package_dirs = discover_packages(root, &failures);
-        package_dirs.sort();
+        let mut package_dirs = Vec::new();
+        for root in roots {
+            let mut found = discover_packages(root, &failures);
+            found.sort();
+            package_dirs.extend(found);
+        }
 
         if package_dirs.len() > MAX_PLUGINS {
             for path in package_dirs.drain(MAX_PLUGINS..) {
@@ -134,7 +147,7 @@ impl PluginManager {
                     continue;
                 }
             };
-            if !seen_ids.insert(manifest.id.clone()) {
+            if seen_ids.contains(&manifest.id) {
                 record_failure(
                     &failures,
                     PluginLoadFailure::new(
@@ -147,6 +160,7 @@ impl PluginManager {
 
             match load_plugin(&package_dir, manifest, &failures) {
                 Ok((worker, route)) => {
+                    seen_ids.insert(worker.id.clone());
                     workers.push(worker);
                     routes.push(route);
                 }
@@ -175,7 +189,7 @@ impl PluginManager {
                 record_failure(
                     &failures,
                     PluginLoadFailure::new(
-                        root.to_path_buf(),
+                        PathBuf::from("<plugin roots>"),
                         format!("failed to start plugin event dispatcher: {error}"),
                     ),
                 );

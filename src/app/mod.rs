@@ -7,7 +7,7 @@ mod workers;
 use crate::cacher::Cacher;
 use crate::image_processor::ImageProcessor;
 use crate::lyrics_manager::LyricsManager;
-use crate::plugins::{PluginManager, plugin_root};
+use crate::plugins::{PluginManager, plugin_roots};
 use crate::system_integration::SystemIntegration;
 use crate::{
     audio::Audio,
@@ -35,7 +35,9 @@ use workers::{WorkerConfig, calculate_worker_config, spawn_worker};
 static ICON_PNG: &[u8] = include_bytes!("../../assets/logos/logo.png");
 
 pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
-    let plugin_manager = Arc::new(PluginManager::load_from_root(&plugin_root(&app_paths.data)));
+    let plugin_manager = Arc::new(PluginManager::load_from_roots(&plugin_roots(
+        &app_paths.data,
+    )));
     let plugin_events = plugin_manager.publisher();
     info!(
         loaded_plugins = plugin_manager.loaded_plugin_count(),

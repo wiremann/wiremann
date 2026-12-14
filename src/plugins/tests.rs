@@ -184,6 +184,32 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
         Some(wiremann_plugin_api::PluginAbiInfo::current())
     );
 
+    let user_root = temp.path().join("user-plugins");
+    let bundled_root = temp.path().join("bundled-plugins");
+    build_fixture(
+        &target_dir,
+        None,
+        "org.wiremann.example.logger",
+        &package(&user_root),
+    );
+    build_fixture(
+        &target_dir,
+        None,
+        "org.wiremann.example.logger",
+        &package(&bundled_root),
+    );
+    set_plugin_environment("", &temp.path().join("duplicate.log"));
+    let duplicate_manager = PluginManager::load_from_roots(&[user_root.clone(), bundled_root]);
+    assert_eq!(duplicate_manager.loaded_plugin_count(), 1);
+    assert!(
+        duplicate_manager
+            .failures()
+            .iter()
+            .any(|failure| failure.message.contains("duplicate plugin id"))
+    );
+    wait_for(|| duplicate_manager.is_active("org.wiremann.example.logger"));
+    duplicate_manager.shutdown();
+
     let bad_manifest_root = temp.path().join("bad-manifest");
     let bad_manifest_dir = package(&bad_manifest_root);
     fs::create_dir_all(&bad_manifest_dir).unwrap();
