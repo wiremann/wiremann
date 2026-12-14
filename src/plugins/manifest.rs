@@ -241,11 +241,12 @@ version = "1.0.0"
 author = "Wiremann"
 description = "Test plugin"
 api_version = 1
-abi_revision = 1
+abi_revision = {}
 target = "{}"
 library = "lib/logger.{}"
 events = ["track_changed", "playback_state_changed"]
 "#,
+            wiremann_plugin_api::ABI_REVISION,
             wiremann_plugin_api::TARGET_TRIPLE,
             std::env::consts::DLL_EXTENSION
         )
@@ -286,7 +287,10 @@ events = ["track_changed", "playback_state_changed"]
         let package_dir = root.join("org.example.logger/1.0.0");
         for contents in [
             manifest().replace("api_version = 1", "api_version = 2"),
-            manifest().replace("abi_revision = 1", "abi_revision = 2"),
+            manifest().replace(
+                &format!("abi_revision = {}", wiremann_plugin_api::ABI_REVISION),
+                &format!("abi_revision = {}", wiremann_plugin_api::ABI_REVISION + 1),
+            ),
             manifest().replace(
                 &format!("target = \"{}\"", wiremann_plugin_api::TARGET_TRIPLE),
                 "target = \"aarch64-unknown-linux-gnu\"",
