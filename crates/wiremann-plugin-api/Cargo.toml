@@ -1,0 +1,9 @@
+[package]
+name = "wiremann-plugin-api"
+version = "0.1.0"
+edition = "2024"
+description = "Source-level API for linked Wiremann plugins"
+license = "MIT"
+
+[lib]
+path = "src/lib.rs"
