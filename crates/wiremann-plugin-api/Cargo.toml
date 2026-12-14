@@ -3,8 +3,14 @@ name = "wiremann-plugin-api"
 version = "0.1.0"
 edition = "2024"
 build = "build.rs"
-description = "Rust ABI and event API for native Wiremann plugins"
+description = "Rust ABI, event, and GPUI view API for native Wiremann plugins"
 license = "MIT"
 
 [lib]
 path = "src/lib.rs"
+
+[features]
+gpui-test-support = ["gpui-ce/test-support"]
+
+[dependencies]
+gpui-ce = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI", rev = "afcb6bf3c73ed5a33077dc8544d7b6db9cb90619" }

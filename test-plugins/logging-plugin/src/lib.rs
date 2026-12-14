@@ -6,7 +6,13 @@ use std::{
     time::Duration,
 };
 
-use wiremann_plugin_api::{Plugin, PluginAbiInfo, PluginError, PluginEvent, catch_plugin_panic};
+use wiremann_plugin_api::{
+    Plugin, PluginAbiInfo, PluginError, PluginEvent, catch_plugin_panic,
+    gpui::{
+        App, AppContext, Context, InteractiveElement, IntoElement, ParentElement, Render,
+        StatefulInteractiveElement, Styled, Window, div,
+    },
+};
 
 struct LoggingPlugin {
     mode: String,
@@ -69,6 +75,72 @@ impl Plugin for LoggingPlugin {
             }
             self.record("shutdown");
         })
+    }
+
+    fn create_ui(
+        &self,
+        cx: &mut App,
+    ) -> Result<Option<wiremann_plugin_api::gpui::AnyView>, PluginError> {
+        catch_plugin_panic("view creation", || {
+            Some(
+                cx.new(|_| PluginDemoView {
+                    clicks: 0,
+                    log_path: self.log_path.clone(),
+                })
+                .into(),
+            )
+        })
+    }
+}
+
+struct PluginDemoView {
+    clicks: usize,
+    log_path: Option<PathBuf>,
+}
+
+impl PluginDemoView {
+    fn record(&self, message: &str) {
+        if let Some(path) = &self.log_path
+            && let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path)
+        {
+            let _ = writeln!(file, "{message}");
+            let _ = file.flush();
+        }
+    }
+}
+
+impl Drop for PluginDemoView {
+    fn drop(&mut self) {
+        self.record("view dropped");
+    }
+}
+
+impl Render for PluginDemoView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.record(&format!("view rendered clicks: {}", self.clicks));
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_4()
+            .child(format!("Plugin view button clicks: {}", self.clicks))
+            .child(
+                div()
+                    .id("plugin-demo-button")
+                    .debug_selector(|| "plugin-demo-button".to_owned())
+                    .cursor_pointer()
+                    .px_3()
+                    .py_2()
+                    .border_1()
+                    .rounded_md()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.clicks += 1;
+                        this.record("view button clicked");
+                        cx.notify();
+                    }))
+                    .child("Click plugin button"),
+            )
     }
 }
 

@@ -15,7 +15,10 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/plugin_build_info.rs"));
 }
 
-pub use generated::{ABI_REVISION, API_VERSION, BUILD_HASH, RUSTC_VERSION, TARGET_TRIPLE};
+pub use generated::{
+    ABI_REVISION, API_VERSION, BUILD_HASH, GPUI_BUILD_ID, RUSTC_VERSION, TARGET_TRIPLE,
+};
+pub use gpui;
 
 /// Required dynamic-library entry points.
 pub const ABI_SYMBOL: &[u8] = b"wiremann_plugin_abi\0";
@@ -92,7 +95,8 @@ impl PluginEvent {
     }
 }
 
-/// A plugin implementation. All methods are invoked on its host-managed worker.
+/// A plugin implementation. Lifecycle and event methods run on a host-managed
+/// worker; [`Plugin::create_ui`] runs on the GPUI thread.
 pub trait Plugin: Send + Sync + 'static {
     /// Called once on the worker before events are dispatched.
     fn initialize(&self) -> Result<(), PluginError>;
@@ -102,6 +106,14 @@ pub trait Plugin: Send + Sync + 'static {
 
     /// Called on the worker during orderly shutdown.
     fn shutdown(&self) -> Result<(), PluginError>;
+
+    /// Create an optional plugin-owned view. Called only on Wiremann's GPUI
+    /// thread. The returned view and all callbacks into this DSO must be
+    /// dropped on that thread; the host keeps the library mapped for process
+    /// lifetime.
+    fn create_ui(&self, _cx: &mut gpui::App) -> Result<Option<gpui::AnyView>, PluginError> {
+        Ok(None)
+    }
 }
 
 /// Initialization failure reported by a plugin.

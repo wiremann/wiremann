@@ -59,6 +59,9 @@ sqlx = { version = "0.8", default-features = false, features = [
 ] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
 
+[dev-dependencies]
+wiremann-plugin-api = { path = "crates/wiremann-plugin-api", features = ["gpui-test-support"] }
+
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1.12"
 

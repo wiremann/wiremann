@@ -16,7 +16,7 @@ use semver::Version;
 use tracing::{error, info, warn};
 use wiremann_plugin_api::{
     ABI_SYMBOL, CREATE_SYMBOL, EventTopic, Plugin, PluginAbiFn, PluginAbiInfo, PluginCreateFn,
-    PluginEvent,
+    PluginError, PluginEvent,
 };
 
 use super::manifest::{PluginManifest, read_and_validate};
@@ -85,6 +85,7 @@ struct PluginWorker {
     active: Arc<AtomicBool>,
     stopping: Arc<AtomicBool>,
     failed: Arc<AtomicBool>,
+    instance: &'static dyn Plugin,
     #[cfg(test)]
     abi_fn: PluginAbiFn,
     control: Sender<WorkerControl>,
@@ -357,6 +358,26 @@ impl PluginManager {
             });
         }
         plugins
+    }
+
+    /// Ask an enabled plugin to create its view on the GPUI thread.
+    pub fn create_plugin_view(
+        &self,
+        plugin_id: &str,
+        cx: &mut gpui::App,
+    ) -> Result<Option<gpui::AnyView>, PluginError> {
+        let workers = lock_unpoisoned(&self.workers);
+        let worker = workers
+            .iter()
+            .find(|worker| worker.id == plugin_id)
+            .ok_or_else(|| PluginError::new("plugin is not loaded"))?;
+        if !worker.active.load(Ordering::Acquire) {
+            return Err(PluginError::new("plugin is not enabled"));
+        }
+        let instance = worker.instance;
+        drop(workers);
+
+        instance.create_ui(cx)
     }
 
     pub fn enable(&self, plugin_id: &str) -> bool {
@@ -697,6 +718,7 @@ fn load_plugin(
         active: Arc::clone(&active),
         stopping,
         failed,
+        instance: plugin,
         #[cfg(test)]
         abi_fn,
         control: control_tx,

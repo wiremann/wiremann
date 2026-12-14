@@ -12,6 +12,7 @@ default = []
 abi-mismatch = []
 missing-abi = []
 missing-create = []
+gpui-test-support = ["wiremann-plugin-api/gpui-test-support"]
 
 [dependencies]
 wiremann-plugin-api = { path = "../../crates/wiremann-plugin-api" }

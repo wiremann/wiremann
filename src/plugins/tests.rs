@@ -9,11 +9,13 @@ use std::{
 
 use super::PluginManager;
 use crate::plugins::PluginRuntimeState;
+use gpui::ParentElement;
 use wiremann_plugin_api::{PlaybackState, PluginEvent, TrackKey};
 
 const _: () = assert!(cfg!(panic = "unwind"), "panic test requires unwind mode");
 
 static NEXT_TEST: AtomicU64 = AtomicU64::new(0);
+static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 struct TestDir(PathBuf);
 
@@ -83,7 +85,9 @@ fn build_fixture(target_dir: &Path, feature: Option<&str>, plugin_id: &str, dest
         command
             .arg("--no-default-features")
             .arg("--features")
-            .arg(feature);
+            .arg(format!("gpui-test-support,{feature}"));
+    } else {
+        command.arg("--features").arg("gpui-test-support");
     }
     let output = command
         .output()
@@ -142,8 +146,9 @@ fn read_log(path: &Path) -> String {
 
 #[test]
 fn dynamic_plugin_lifecycle_and_failure_isolation() {
+    let _env_lock = TEST_ENV_LOCK.lock().unwrap();
     let temp = TestDir::new();
-    let target_dir = temp.path().join("cargo-target");
+    let target_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/plugin-test-build");
     let plugin_root = temp.path().join("plugins");
     let package_dir = package(&plugin_root);
 
@@ -496,5 +501,80 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
             .failures()
             .iter()
             .any(|failure| failure.message.contains("shutdown deadline exceeded"))
+    );
+}
+
+struct PluginViewHost(Option<gpui::AnyView>);
+
+impl gpui::Render for PluginViewHost {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let mut root = gpui::div();
+        if let Some(view) = &self.0 {
+            root = root.child(view.clone());
+        }
+        root
+    }
+}
+
+#[gpui::test]
+fn independently_built_plugin_view_renders_and_invalidates(cx: &mut gpui::TestAppContext) {
+    let _env_lock = TEST_ENV_LOCK.lock().unwrap();
+    let temp = TestDir::new();
+    let target_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/plugin-test-build");
+    let plugin_root = temp.path().join("plugins");
+    let package_dir = package(&plugin_root);
+    let log_path = temp.path().join("view.log");
+
+    build_fixture(
+        &target_dir,
+        None,
+        "org.wiremann.example.logger",
+        &package_dir,
+    );
+    set_plugin_environment("", &log_path);
+    let manager = PluginManager::load_from_root(&plugin_root);
+    wait_for(|| manager.is_active("org.wiremann.example.logger"));
+    let view = cx.update(|app| {
+        manager
+            .create_plugin_view("org.wiremann.example.logger", app)
+            .unwrap()
+            .expect("fixture provides a view")
+    });
+
+    let (root, visual) = cx.add_window_view(|_, _| PluginViewHost(Some(view)));
+    visual.run_until_parked();
+    let bounds = visual
+        .debug_bounds("plugin-demo-button")
+        .expect("plugin button rendered in the host window");
+    visual.simulate_click(
+        gpui::Point {
+            x: bounds.origin.x + bounds.size.width / 2.0,
+            y: bounds.origin.y + bounds.size.height / 2.0,
+        },
+        gpui::Modifiers::none(),
+    );
+    visual.run_until_parked();
+    wait_for(|| read_log(&log_path).contains("view rendered clicks: 1"));
+    assert!(manager.disable_plugin("org.wiremann.example.logger"));
+    wait_for(|| !manager.is_active("org.wiremann.example.logger"));
+    assert!(visual.update(|_, app| {
+        manager
+            .create_plugin_view("org.wiremann.example.logger", app)
+            .is_err()
+    }));
+    root.update(visual, |host, cx| {
+        host.0 = None;
+        cx.notify();
+    });
+    visual.run_until_parked();
+    assert!(read_log(&log_path).contains("view dropped"));
+    manager.shutdown();
+    assert_eq!(
+        manager.plugin_abi_after_shutdown("org.wiremann.example.logger"),
+        Some(wiremann_plugin_api::PluginAbiInfo::current())
     );
 }

@@ -1,7 +1,8 @@
 use std::{env, fs, hash::Hasher, path::PathBuf, process::Command};
 
 const API_VERSION: u32 = 1;
-const ABI_REVISION: u32 = 1;
+const ABI_REVISION: u32 = 2;
+const GPUI_REVISION: &str = "afcb6bf3c73ed5a33077dc8544d7b6db9cb90619";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -27,10 +28,17 @@ fn main() {
 
     let target = env::var("TARGET").expect("Cargo must provide TARGET");
     let profile = env::var("PROFILE").expect("Cargo must provide PROFILE");
+    let gpui_features = if env::var_os("CARGO_FEATURE_GPUI_TEST_SUPPORT").is_some() {
+        "default,test-support"
+    } else {
+        "default"
+    };
+    let gpui_build_id = format!("gpui-ce@{GPUI_REVISION};features={gpui_features}");
     let mut fingerprint_inputs = vec![
         format!("api-version={API_VERSION}"),
         format!("abi-revision={ABI_REVISION}"),
         format!("package-version={}", env!("CARGO_PKG_VERSION")),
+        format!("gpui-build={gpui_build_id}"),
         format!("rustc={rustc_version}"),
         format!("target={target}"),
         format!("profile={profile}"),
@@ -62,9 +70,11 @@ fn main() {
     let generated = format!(
         "pub const API_VERSION: u32 = {API_VERSION};\n\
          pub const ABI_REVISION: u32 = {ABI_REVISION};\n\
+         pub const GPUI_BUILD_ID: &str = {:?};\n\
          pub const BUILD_HASH: u64 = {:#018x};\n\
          pub const RUSTC_VERSION: &str = {:?};\n\
          pub const TARGET_TRIPLE: &str = {:?};\n",
+        gpui_build_id,
         hash.finish(),
         rustc_version,
         target,
