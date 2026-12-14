@@ -1,0 +1,26 @@
+[package]
+name = "wiremann-test-plugin"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+name = "wiremann_test_plugin"
+crate-type = ["cdylib"]
+
+[features]
+default = []
+abi-mismatch = []
+missing-abi = []
+missing-create = []
+
+[dependencies]
+wiremann-plugin-api = { path = "../../crates/wiremann-plugin-api" }
+
+# Match the host's default profile so the API crate computes the same ABI tag.
+[profile.dev]
+opt-level = 0
+debug = 0
+incremental = true
+codegen-units = 256
+lto = false
+panic = "unwind"

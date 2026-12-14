@@ -1,6 +1,5 @@
 use std::{
     mem::ManuallyDrop,
-    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -75,7 +74,9 @@ struct PluginRoute {
 struct PluginWorker {
     id: String,
     active: Arc<AtomicBool>,
-    stopping: AtomicBool,
+    stopping: Arc<AtomicBool>,
+    #[cfg(test)]
+    abi_fn: PluginAbiFn,
     control: Sender<WorkerControl>,
     done: Receiver<()>,
     join: Mutex<Option<JoinHandle<()>>>,
@@ -103,13 +104,7 @@ impl PluginManager {
     /// Each invalid package is recorded and skipped; it does not fail host startup.
     pub fn load_from_root(root: &Path) -> Self {
         let failures = Arc::new(Mutex::new(Vec::new()));
-        let mut package_dirs = match discover_packages(root) {
-            Ok(packages) => packages,
-            Err(error) => {
-                record_failure(&failures, PluginLoadFailure::new(root.to_path_buf(), error));
-                Vec::new()
-            }
-        };
+        let mut package_dirs = discover_packages(root, &failures);
         package_dirs.sort();
 
         if package_dirs.len() > MAX_PLUGINS {
@@ -159,10 +154,12 @@ impl PluginManager {
         let (event_tx, event_rx) = bounded(DISPATCH_QUEUE_CAPACITY);
         let (dispatcher_control, dispatcher_control_rx) = bounded(1);
         let (dispatcher_done_tx, dispatcher_done) = bounded(1);
+        let dropped = Arc::new(AtomicU64::new(0));
+        let dispatcher_dropped = Arc::clone(&dropped);
         let dispatcher_join = match thread::Builder::new()
             .name("plugin-event-dispatch".to_owned())
             .spawn(move || {
-                dispatch_events(event_rx, dispatcher_control_rx, routes);
+                dispatch_events(event_rx, dispatcher_control_rx, routes, dispatcher_dropped);
                 let _ = dispatcher_done_tx.send(());
             }) {
             Ok(join) => Some(join),
@@ -182,7 +179,7 @@ impl PluginManager {
         let publisher = PluginEventPublisher {
             sender: event_tx,
             accepting,
-            dropped: Arc::new(AtomicU64::new(0)),
+            dropped,
         };
 
         Self {
@@ -215,6 +212,13 @@ impl PluginManager {
         self.workers.len()
     }
 
+    #[cfg(test)]
+    pub(super) fn plugin_abi_after_shutdown(&self, plugin_id: &str) -> Option<PluginAbiInfo> {
+        let worker = self.workers.iter().find(|worker| worker.id == plugin_id)?;
+        // SAFETY: the manager deliberately retains this library for process lifetime.
+        Some(unsafe { (worker.abi_fn)() })
+    }
+
     /// Disable a plugin permanently for this process and wait only to the deadline.
     pub fn disable(&self, plugin_id: &str) -> bool {
         let Some(worker) = self.workers.iter().find(|worker| worker.id == plugin_id) else {
@@ -231,6 +235,10 @@ impl PluginManager {
         self.publisher.accepting.store(false, Ordering::Release);
         let deadline = Instant::now() + SHUTDOWN_TIMEOUT;
 
+        for worker in &self.workers {
+            request_worker_stop(worker);
+        }
+
         let _ = self.dispatcher_control.try_send(());
         wait_and_join(
             &self.dispatcher_done,
@@ -242,7 +250,14 @@ impl PluginManager {
         );
 
         for worker in &self.workers {
-            stop_worker(worker, deadline, &self.failures);
+            wait_and_join(
+                &worker.done,
+                &worker.join,
+                deadline,
+                &format!("plugin {}", worker.id),
+                &self.failures,
+                PathBuf::from(format!("<plugin:{}>", worker.id)),
+            );
         }
 
         let dropped = self.publisher.dropped_events();
@@ -258,37 +273,81 @@ impl Drop for PluginManager {
     }
 }
 
-fn discover_packages(root: &Path) -> Result<Vec<PathBuf>, String> {
+fn discover_packages(root: &Path, failures: &Arc<Mutex<Vec<PluginLoadFailure>>>) -> Vec<PathBuf> {
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(format!("cannot scan plugin directory: {error}")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(error) => {
+            record_failure(
+                failures,
+                PluginLoadFailure::new(
+                    root.to_path_buf(),
+                    format!("cannot scan plugin directory: {error}"),
+                ),
+            );
+            return Vec::new();
+        }
     };
 
     let mut packages = Vec::new();
     for plugin_entry in entries {
-        let plugin_entry = plugin_entry.map_err(|error| error.to_string())?;
-        if !plugin_entry
-            .file_type()
-            .map_err(|error| error.to_string())?
-            .is_dir()
-        {
+        let plugin_entry = match plugin_entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                record_failure(
+                    failures,
+                    PluginLoadFailure::new(root.to_path_buf(), error.to_string()),
+                );
+                continue;
+            }
+        };
+        let is_directory = match plugin_entry.file_type() {
+            Ok(file_type) => file_type.is_dir(),
+            Err(error) => {
+                record_failure(
+                    failures,
+                    PluginLoadFailure::new(plugin_entry.path(), error.to_string()),
+                );
+                continue;
+            }
+        };
+        if !is_directory {
             continue;
         }
-        for version_entry in
-            std::fs::read_dir(plugin_entry.path()).map_err(|error| error.to_string())?
-        {
-            let version_entry = version_entry.map_err(|error| error.to_string())?;
-            if version_entry
-                .file_type()
-                .map_err(|error| error.to_string())?
-                .is_dir()
-            {
-                packages.push(version_entry.path());
+        let versions = match std::fs::read_dir(plugin_entry.path()) {
+            Ok(versions) => versions,
+            Err(error) => {
+                record_failure(
+                    failures,
+                    PluginLoadFailure::new(plugin_entry.path(), error.to_string()),
+                );
+                continue;
+            }
+        };
+        for version_entry in versions {
+            let version_entry = match version_entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    record_failure(
+                        failures,
+                        PluginLoadFailure::new(plugin_entry.path(), error.to_string()),
+                    );
+                    continue;
+                }
+            };
+            match version_entry.file_type() {
+                Ok(file_type) if file_type.is_dir() => {
+                    packages.push(version_entry.path());
+                }
+                Ok(_) => {}
+                Err(error) => record_failure(
+                    failures,
+                    PluginLoadFailure::new(version_entry.path(), error.to_string()),
+                ),
             }
         }
     }
-    Ok(packages)
+    packages
 }
 
 fn load_plugin(
@@ -351,25 +410,20 @@ fn load_plugin(
     let create_fn = *create_fn;
     // SAFETY: ABI info matched; the plugin contract requires this entry point to
     // catch its own panics and return a process-lifetime instance.
-    let plugin = catch_unwind(AssertUnwindSafe(|| unsafe { create_fn() }))
-        .map_err(|panic| {
-            PluginLoadFailure::new(
-                canonical_library.clone(),
-                format!("plugin factory panicked: {}", panic_message(panic)),
-            )
-        })?
-        .ok_or_else(|| {
-            PluginLoadFailure::new(
-                canonical_library.clone(),
-                "plugin factory returned no instance".to_owned(),
-            )
-        })?;
+    let plugin = unsafe { create_fn() }.ok_or_else(|| {
+        PluginLoadFailure::new(
+            canonical_library.clone(),
+            "plugin factory returned no instance".to_owned(),
+        )
+    })?;
 
     let (event_tx, event_rx) = bounded(EVENT_QUEUE_CAPACITY);
     let (control_tx, control_rx) = bounded(1);
     let (done_tx, done) = bounded(1);
     let active = Arc::new(AtomicBool::new(false));
     let worker_active = Arc::clone(&active);
+    let stopping = Arc::new(AtomicBool::new(false));
+    let worker_stopping = Arc::clone(&stopping);
     let plugin_id = manifest.id.clone();
     let failure_path = canonical_library.clone();
     let worker_failures = Arc::clone(&failures);
@@ -378,26 +432,15 @@ fn load_plugin(
     let join = thread::Builder::new()
         .name(format!("plugin-{}", manifest.id))
         .spawn(move || {
-            let result = catch_unwind(AssertUnwindSafe(|| {
-                run_plugin_worker(
-                    plugin,
-                    event_rx,
-                    control_rx,
-                    Arc::clone(&worker_active),
-                    &worker_failures,
-                    &failure_path,
-                );
-            }));
-            if let Err(panic) = result {
-                worker_active.store(false, Ordering::Release);
-                record_failure(
-                    &worker_failures,
-                    PluginLoadFailure::new(
-                        failure_path,
-                        format!("plugin worker panicked: {}", panic_message(panic)),
-                    ),
-                );
-            }
+            run_plugin_worker(
+                plugin,
+                event_rx,
+                control_rx,
+                Arc::clone(&worker_active),
+                worker_stopping,
+                &worker_failures,
+                &failure_path,
+            );
             let _ = done_tx.send(());
         })
         .map_err(|error| {
@@ -410,7 +453,9 @@ fn load_plugin(
     let worker = PluginWorker {
         id: plugin_id,
         active: Arc::clone(&active),
-        stopping: AtomicBool::new(false),
+        stopping,
+        #[cfg(test)]
+        abi_fn,
         control: control_tx,
         done,
         join: Mutex::new(Some(join)),
@@ -435,12 +480,26 @@ fn run_plugin_worker(
     events: Receiver<PluginEvent>,
     control: Receiver<WorkerControl>,
     active: Arc<AtomicBool>,
+    stopping: Arc<AtomicBool>,
     failures: &Arc<Mutex<Vec<PluginLoadFailure>>>,
     failure_path: &Path,
 ) {
-    match catch_unwind(AssertUnwindSafe(|| plugin.initialize())) {
-        Ok(Ok(())) => active.store(true, Ordering::Release),
-        Ok(Err(error)) => {
+    match plugin.initialize() {
+        Ok(()) if !stopping.load(Ordering::Acquire) => active.store(true, Ordering::Release),
+        Ok(()) => {
+            active.store(false, Ordering::Release);
+            if let Err(error) = plugin.shutdown() {
+                record_failure(
+                    failures,
+                    PluginLoadFailure::new(
+                        failure_path.to_path_buf(),
+                        format!("plugin shutdown failed: {error}"),
+                    ),
+                );
+            }
+            return;
+        }
+        Err(error) => {
             active.store(false, Ordering::Release);
             record_failure(
                 failures,
@@ -449,18 +508,17 @@ fn run_plugin_worker(
                     format!("plugin initialization failed: {error}"),
                 ),
             );
-            let _ = catch_unwind(AssertUnwindSafe(|| plugin.shutdown()));
-            return;
-        }
-        Err(panic) => {
-            active.store(false, Ordering::Release);
-            record_failure(
-                failures,
-                PluginLoadFailure::new(
-                    failure_path.to_path_buf(),
-                    format!("plugin initialization panicked: {}", panic_message(panic)),
-                ),
-            );
+            if let Err(shutdown_error) = plugin.shutdown() {
+                record_failure(
+                    failures,
+                    PluginLoadFailure::new(
+                        failure_path.to_path_buf(),
+                        format!(
+                            "plugin cleanup after initialization failure failed: {shutdown_error}"
+                        ),
+                    ),
+                );
+            }
             return;
         }
     }
@@ -479,18 +537,19 @@ fn run_plugin_worker(
                     orderly_shutdown = true;
                     break;
                 };
-                if !active.load(Ordering::Acquire) {
+                if stopping.load(Ordering::Acquire) || !active.load(Ordering::Acquire) {
                     continue;
                 }
-                if let Err(panic) = catch_unwind(AssertUnwindSafe(|| plugin.on_event(event))) {
+                if let Err(error) = plugin.on_event(event) {
                     active.store(false, Ordering::Release);
                     record_failure(
                         failures,
                         PluginLoadFailure::new(
                             failure_path.to_path_buf(),
-                            format!("plugin event callback panicked: {}", panic_message(panic)),
+                            format!("plugin event callback failed: {error}"),
                         ),
                     );
+                    orderly_shutdown = true;
                     break;
                 }
             }
@@ -499,19 +558,24 @@ fn run_plugin_worker(
 
     active.store(false, Ordering::Release);
     if orderly_shutdown {
-        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| plugin.shutdown())) {
+        if let Err(error) = plugin.shutdown() {
             record_failure(
                 failures,
                 PluginLoadFailure::new(
                     failure_path.to_path_buf(),
-                    format!("plugin shutdown panicked: {}", panic_message(panic)),
+                    format!("plugin shutdown failed: {error}"),
                 ),
             );
         }
     }
 }
 
-fn dispatch_events(events: Receiver<PluginEvent>, stop: Receiver<()>, routes: Vec<PluginRoute>) {
+fn dispatch_events(
+    events: Receiver<PluginEvent>,
+    stop: Receiver<()>,
+    routes: Vec<PluginRoute>,
+    dropped: Arc<AtomicU64>,
+) {
     loop {
         select! {
             recv(stop) -> _ => break,
@@ -522,8 +586,15 @@ fn dispatch_events(events: Receiver<PluginEvent>, stop: Receiver<()>, routes: Ve
                 let topic = event.topic();
                 for route in &routes {
                     if route.active.load(Ordering::Acquire) && route.topics.contains(&topic) {
-                        if let Err(TrySendError::Full(_)) = route.sender.try_send(event.clone()) {
-                            warn!(topic = ?topic, "plugin event queue is full; dropping event");
+                        match route.sender.try_send(event.clone()) {
+                            Err(TrySendError::Full(_)) => {
+                                dropped.fetch_add(1, Ordering::Relaxed);
+                                warn!(topic = ?topic, "plugin event queue is full; dropping event");
+                            }
+                            Err(TrySendError::Disconnected(_)) => {
+                                route.active.store(false, Ordering::Release);
+                            }
+                            Ok(()) => {}
                         }
                     }
                 }
@@ -537,10 +608,7 @@ fn stop_worker(
     deadline: Instant,
     failures: &Arc<Mutex<Vec<PluginLoadFailure>>>,
 ) -> bool {
-    worker.active.store(false, Ordering::Release);
-    if !worker.stopping.swap(true, Ordering::AcqRel) {
-        let _ = worker.control.try_send(WorkerControl::Shutdown);
-    }
+    request_worker_stop(worker);
     wait_and_join(
         &worker.done,
         &worker.join,
@@ -549,6 +617,13 @@ fn stop_worker(
         failures,
         PathBuf::from(format!("<plugin:{}>", worker.id)),
     )
+}
+
+fn request_worker_stop(worker: &PluginWorker) {
+    worker.active.store(false, Ordering::Release);
+    if !worker.stopping.swap(true, Ordering::AcqRel) {
+        let _ = worker.control.try_send(WorkerControl::Shutdown);
+    }
 }
 
 fn wait_and_join(
@@ -580,6 +655,13 @@ fn wait_and_join(
             if let Some(join) = lock_unpoisoned(join).take() {
                 drop(join);
             }
+            record_failure(
+                failures,
+                PluginLoadFailure::new(
+                    path,
+                    format!("{label} shutdown deadline exceeded; worker detached"),
+                ),
+            );
             warn!(
                 plugin = label,
                 "plugin shutdown deadline exceeded; worker detached"

@@ -4,7 +4,12 @@
 //! fingerprint; see [`PluginAbiInfo`] and the plugin-system implementation
 //! specification.
 
-use std::{error::Error, fmt};
+use std::{
+    any::Any,
+    error::Error,
+    fmt,
+    panic::{AssertUnwindSafe, catch_unwind},
+};
 
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/plugin_build_info.rs"));
@@ -92,14 +97,11 @@ pub trait Plugin: Send + Sync + 'static {
     /// Called once on the worker before events are dispatched.
     fn initialize(&self) -> Result<(), PluginError>;
 
-    /// Return the event topics this plugin wants to receive.
-    fn subscriptions(&self) -> &'static [EventTopic];
-
     /// Handle one event. Must not assume it runs on GPUI or an audio thread.
-    fn on_event(&self, event: PluginEvent);
+    fn on_event(&self, event: PluginEvent) -> Result<(), PluginError>;
 
     /// Called on the worker during orderly shutdown.
-    fn shutdown(&self);
+    fn shutdown(&self) -> Result<(), PluginError>;
 }
 
 /// Initialization failure reported by a plugin.
@@ -124,6 +126,30 @@ impl fmt::Display for PluginError {
 }
 
 impl Error for PluginError {}
+
+/// Catch a panic inside the plugin DSO and convert it into an API error.
+///
+/// The host cannot reliably catch a Rust unwind that crosses independently
+/// linked dynamic libraries. Plugin implementations should wrap each exported
+/// trait method with this helper when built with `panic = "unwind"`.
+pub fn catch_plugin_panic<T>(
+    operation: &str,
+    callback: impl FnOnce() -> T,
+) -> Result<T, PluginError> {
+    catch_unwind(AssertUnwindSafe(callback)).map_err(|panic| {
+        PluginError::new(format!("{operation} panicked: {}", panic_message(panic)))
+    })
+}
+
+fn panic_message(panic: Box<dyn Any + Send>) -> String {
+    if let Some(message) = panic.downcast_ref::<&str>() {
+        (*message).to_owned()
+    } else if let Some(message) = panic.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "non-string panic payload".to_owned()
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -3,6 +3,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use semver::Version;
 use serde::Deserialize;
 use wiremann_plugin_api::{ABI_REVISION, API_VERSION, EventTopic, TARGET_TRIPLE};
 
@@ -165,17 +166,9 @@ fn validate_text(field: &str, value: &str) -> Result<(), String> {
 }
 
 fn validate_version(version: &str) -> Result<(), String> {
-    let parts: Vec<_> = version.split('.').collect();
-    if parts.len() != 3
-        || parts
-            .iter()
-            .any(|part| part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()))
-    {
-        return Err(format!(
-            "plugin version {version:?} must be numeric major.minor.patch"
-        ));
-    }
-    Ok(())
+    Version::parse(version)
+        .map(|_| ())
+        .map_err(|error| format!("invalid plugin SemVer {version:?}: {error}"))
 }
 
 fn validate_library_path(path: &Path) -> Result<(), String> {
@@ -204,9 +197,15 @@ fn validate_library_path(path: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, path::Path};
+    use std::{
+        fs,
+        path::Path,
+        sync::atomic::{AtomicU64, Ordering},
+    };
 
     use super::read_and_validate;
+
+    static NEXT_TEST: AtomicU64 = AtomicU64::new(0);
 
     fn write_manifest(package_dir: &Path, contents: &str) {
         fs::create_dir_all(package_dir).unwrap();
@@ -232,10 +231,10 @@ events = ["track_changed", "playback_state_changed"]
 
     #[test]
     fn validates_manifest_before_library_loading() {
+        let id = NEXT_TEST.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!(
-            "wiremann-manifest-test-{}-{}",
-            std::process::id(),
-            std::thread::current().name().unwrap_or("test")
+            "wiremann-manifest-test-{}-{id}",
+            std::process::id()
         ));
         let package_dir = root.join("org.example.logger/1.0.0");
         write_manifest(&package_dir, &manifest());

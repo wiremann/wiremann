@@ -29,6 +29,7 @@ walkdir = "2.5.0"
 ahash = "0.8.12"
 num_cpus = "1.17.0"
 rand = "0.10.0"
+semver = "1.0.28"
 bitcode = "0.6.9"
 directories = "6.0.0"
 uuid = { version = "1.22.0", features = ["serde", "v4"] }
