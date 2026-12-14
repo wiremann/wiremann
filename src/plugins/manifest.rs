@@ -260,14 +260,40 @@ events = ["track_changed", "playback_state_changed"]
         let root =
             std::env::temp_dir().join(format!("wiremann-invalid-manifest-{}", std::process::id()));
         let package_dir = root.join("org.example.logger/1.0.0");
-        let mut contents = manifest();
-        contents = contents.replace("abi_revision = 1", "abi_revision = 2");
-        write_manifest(&package_dir, &contents);
-        assert!(read_and_validate(&package_dir).is_err());
+        for contents in [
+            manifest().replace("api_version = 1", "api_version = 2"),
+            manifest().replace("abi_revision = 1", "abi_revision = 2"),
+            manifest().replace(
+                &format!("target = \"{}\"", wiremann_plugin_api::TARGET_TRIPLE),
+                "target = \"aarch64-unknown-linux-gnu\"",
+            ),
+            manifest().replace("lib/logger.", "../logger."),
+            format!("{}\nunknown = true", manifest()),
+        ] {
+            write_manifest(&package_dir, &contents);
+            assert!(read_and_validate(&package_dir).is_err());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 
-        contents = manifest().replace("lib/logger.", "../logger.");
-        write_manifest(&package_dir, &contents);
-        assert!(read_and_validate(&package_dir).is_err());
+    #[test]
+    fn rejects_invalid_ids_versions_and_package_directory_names() {
+        let root = std::env::temp_dir().join(format!(
+            "wiremann-invalid-plugin-metadata-{}",
+            std::process::id()
+        ));
+        let package_dir = root.join("org.example.logger/1.0.0");
+        for contents in [
+            manifest().replace("org.example.logger", "Org.example.logger"),
+            manifest().replace("version = \"1.0.0\"", "version = \"1.0\""),
+        ] {
+            write_manifest(&package_dir, &contents);
+            assert!(read_and_validate(&package_dir).is_err());
+        }
+
+        let mismatched_package = root.join("org.example.logger/2.0.0");
+        write_manifest(&mismatched_package, &manifest());
+        assert!(read_and_validate(&mismatched_package).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 }

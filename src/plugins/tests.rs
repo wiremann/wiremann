@@ -236,6 +236,35 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
     wait_for(|| duplicate_manager.is_active("org.wiremann.example.logger"));
     duplicate_manager.shutdown();
 
+    let broken_user_root = temp.path().join("broken-user-plugins");
+    let fallback_bundled_root = temp.path().join("fallback-bundled-plugins");
+    let broken_package = package(&broken_user_root);
+    build_fixture(
+        &target_dir,
+        None,
+        "org.wiremann.example.logger",
+        &broken_package,
+    );
+    fs::remove_file(broken_package.join("lib").join(library_filename())).unwrap();
+    build_fixture(
+        &target_dir,
+        None,
+        "org.wiremann.example.logger",
+        &package(&fallback_bundled_root),
+    );
+    set_plugin_environment("", &temp.path().join("fallback.log"));
+    let fallback_manager =
+        PluginManager::load_from_roots(&[broken_user_root, fallback_bundled_root]);
+    assert_eq!(fallback_manager.loaded_plugin_count(), 1);
+    assert!(
+        fallback_manager
+            .failures()
+            .iter()
+            .any(|failure| failure.message.contains("cannot resolve plugin library"))
+    );
+    wait_for(|| fallback_manager.is_active("org.wiremann.example.logger"));
+    fallback_manager.shutdown();
+
     let bad_manifest_root = temp.path().join("bad-manifest");
     let bad_manifest_dir = package(&bad_manifest_root);
     fs::create_dir_all(&bad_manifest_dir).unwrap();
