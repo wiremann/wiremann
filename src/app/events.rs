@@ -10,16 +10,46 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use wiremann_plugin_api::{PlaybackState, PluginEvent, TrackKey};
+
+use crate::plugins::PluginEventPublisher;
 
 const MAX_IMAGE_EVENTS_PER_TICK: usize = 8;
 
-pub fn spawn_event_loop(cx: &mut App, controller: Controller, arc_res: Arc<Entity<ResHandler>>) {
+pub fn spawn_event_loop(
+    cx: &mut App,
+    controller: Controller,
+    arc_res: Arc<Entity<ResHandler>>,
+    plugin_events: PluginEventPublisher,
+) {
     cx.spawn(async move |cx| {
         let mut last_pos_request = Instant::now();
         let mut last_track_ended_request = Instant::now();
 
         loop {
             while let Ok(e) = controller.audio_rx.try_recv() {
+                match &e {
+                    crate::controller::events::AudioEvent::TrackLoaded(track_id, _) => {
+                        plugin_events.publish(PluginEvent::TrackChanged {
+                            track: TrackKey(track_id.0),
+                        });
+                    }
+                    crate::controller::events::AudioEvent::PlaybackStatus(status) => {
+                        let state = match status {
+                            crate::controller::state::PlaybackStatus::Playing => {
+                                PlaybackState::Playing
+                            }
+                            crate::controller::state::PlaybackStatus::Paused => {
+                                PlaybackState::Paused
+                            }
+                            crate::controller::state::PlaybackStatus::Stopped => {
+                                PlaybackState::Stopped
+                            }
+                        };
+                        plugin_events.publish(PluginEvent::PlaybackStateChanged { state });
+                    }
+                    _ => {}
+                }
                 arc_res.update(cx, |res_handler, cx| {
                     res_handler.handle(cx, Event::Audio(e));
                 });
