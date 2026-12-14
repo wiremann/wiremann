@@ -1,0 +1,274 @@
+use std::{
+    fs,
+    path::{Component, Path, PathBuf},
+};
+
+use serde::Deserialize;
+use wiremann_plugin_api::{ABI_REVISION, API_VERSION, EventTopic, TARGET_TRIPLE};
+
+use super::manager::PluginLoadFailure;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawManifest {
+    id: String,
+    name: String,
+    version: String,
+    api_version: u32,
+    abi_revision: u32,
+    target: String,
+    library: PathBuf,
+    events: Vec<RawEventTopic>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RawEventTopic {
+    TrackChanged,
+    PlaybackStateChanged,
+}
+
+#[derive(Debug)]
+pub(super) struct PluginManifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub events: Vec<EventTopic>,
+    pub library_path: PathBuf,
+}
+
+pub(super) fn read_and_validate(package_dir: &Path) -> Result<PluginManifest, PluginLoadFailure> {
+    let manifest_path = package_dir.join("wiremann-plugin.toml");
+    let raw = fs::read_to_string(&manifest_path).map_err(|error| {
+        PluginLoadFailure::new(
+            manifest_path.clone(),
+            format!("cannot read plugin manifest: {error}"),
+        )
+    })?;
+    let raw: RawManifest = toml::from_str(&raw).map_err(|error| {
+        PluginLoadFailure::new(
+            manifest_path.clone(),
+            format!("invalid plugin manifest: {error}"),
+        )
+    })?;
+
+    validate_id(&raw.id).map_err(|error| {
+        PluginLoadFailure::new(manifest_path.clone(), format!("invalid plugin id: {error}"))
+    })?;
+    validate_text("name", &raw.name)
+        .map_err(|error| PluginLoadFailure::new(manifest_path.clone(), error))?;
+    validate_version(&raw.version)
+        .map_err(|error| PluginLoadFailure::new(manifest_path.clone(), error))?;
+
+    let directory_id = package_dir
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|name| name.to_str());
+    if directory_id != Some(raw.id.as_str()) {
+        return Err(PluginLoadFailure::new(
+            manifest_path.clone(),
+            "plugin ID must match its parent directory".to_owned(),
+        ));
+    }
+    if package_dir.file_name().and_then(|name| name.to_str()) != Some(raw.version.as_str()) {
+        return Err(PluginLoadFailure::new(
+            manifest_path.clone(),
+            "plugin version must match its package directory".to_owned(),
+        ));
+    }
+
+    if raw.api_version != API_VERSION {
+        return Err(PluginLoadFailure::new(
+            manifest_path.clone(),
+            format!(
+                "unsupported plugin API version {}; host supports {}",
+                raw.api_version, API_VERSION
+            ),
+        ));
+    }
+    if raw.abi_revision != ABI_REVISION {
+        return Err(PluginLoadFailure::new(
+            manifest_path.clone(),
+            format!(
+                "plugin ABI revision {} does not match host revision {}",
+                raw.abi_revision, ABI_REVISION
+            ),
+        ));
+    }
+    if raw.target != TARGET_TRIPLE {
+        return Err(PluginLoadFailure::new(
+            manifest_path.clone(),
+            format!(
+                "plugin target {} does not match host target {}",
+                raw.target, TARGET_TRIPLE
+            ),
+        ));
+    }
+
+    validate_library_path(&raw.library).map_err(|error| {
+        PluginLoadFailure::new(
+            manifest_path.clone(),
+            format!("invalid library path: {error}"),
+        )
+    })?;
+
+    if raw.events.is_empty() {
+        return Err(PluginLoadFailure::new(
+            manifest_path,
+            "plugin must declare at least one event topic".to_owned(),
+        ));
+    }
+    let events = raw
+        .events
+        .into_iter()
+        .map(|event| match event {
+            RawEventTopic::TrackChanged => EventTopic::TrackChanged,
+            RawEventTopic::PlaybackStateChanged => EventTopic::PlaybackStateChanged,
+        })
+        .collect();
+
+    Ok(PluginManifest {
+        id: raw.id,
+        name: raw.name,
+        version: raw.version,
+        events,
+        library_path: raw.library,
+    })
+}
+
+fn validate_id(id: &str) -> Result<(), String> {
+    let segments = id.split('.');
+    let segments: Vec<_> = segments.collect();
+    if segments.len() < 2
+        || segments.iter().any(|segment| {
+            segment.is_empty()
+                || !segment.as_bytes()[0].is_ascii_lowercase()
+                || !segment
+                    .as_bytes()
+                    .last()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+                || !segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
+    {
+        return Err("expected a reverse-DNS identifier using lowercase ASCII".to_owned());
+    }
+    Ok(())
+}
+
+fn validate_text(field: &str, value: &str) -> Result<(), String> {
+    if value.trim().is_empty() || value.chars().any(char::is_control) {
+        return Err(format!("plugin {field} must be non-empty printable text"));
+    }
+    Ok(())
+}
+
+fn validate_version(version: &str) -> Result<(), String> {
+    let parts: Vec<_> = version.split('.').collect();
+    if parts.len() != 3
+        || parts
+            .iter()
+            .any(|part| part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return Err(format!(
+            "plugin version {version:?} must be numeric major.minor.patch"
+        ));
+    }
+    Ok(())
+}
+
+fn validate_library_path(path: &Path) -> Result<(), String> {
+    let components: Vec<_> = path.components().collect();
+    if components.len() != 2
+        || components[0] != Component::Normal("lib".as_ref())
+        || !matches!(components[1], Component::Normal(_))
+    {
+        return Err("expected a package-relative lib/<filename> path".to_owned());
+    }
+
+    let filename = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "library filename must be UTF-8".to_owned())?;
+    if Path::new(filename).extension().and_then(|ext| ext.to_str())
+        != Some(std::env::consts::DLL_EXTENSION)
+    {
+        return Err(format!(
+            "library filename must use the current platform extension .{}",
+            std::env::consts::DLL_EXTENSION
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::Path};
+
+    use super::read_and_validate;
+
+    fn write_manifest(package_dir: &Path, contents: &str) {
+        fs::create_dir_all(package_dir).unwrap();
+        fs::write(package_dir.join("wiremann-plugin.toml"), contents).unwrap();
+    }
+
+    fn manifest() -> String {
+        format!(
+            r#"
+id = "org.example.logger"
+name = "Logger"
+version = "1.0.0"
+api_version = 1
+abi_revision = 1
+target = "{}"
+library = "lib/logger.{}"
+events = ["track_changed", "playback_state_changed"]
+"#,
+            wiremann_plugin_api::TARGET_TRIPLE,
+            std::env::consts::DLL_EXTENSION
+        )
+    }
+
+    #[test]
+    fn validates_manifest_before_library_loading() {
+        let root = std::env::temp_dir().join(format!(
+            "wiremann-manifest-test-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        let package_dir = root.join("org.example.logger/1.0.0");
+        write_manifest(&package_dir, &manifest());
+        let parsed = read_and_validate(&package_dir).unwrap();
+        assert_eq!(parsed.id, "org.example.logger");
+        assert_eq!(parsed.events.len(), 2);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_missing_or_malformed_manifest() {
+        let root =
+            std::env::temp_dir().join(format!("wiremann-missing-manifest-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        assert!(read_and_validate(&root).is_err());
+        fs::write(root.join("wiremann-plugin.toml"), "id = [").unwrap();
+        assert!(read_and_validate(&root).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_abi_target_and_path_mismatches() {
+        let root =
+            std::env::temp_dir().join(format!("wiremann-invalid-manifest-{}", std::process::id()));
+        let package_dir = root.join("org.example.logger/1.0.0");
+        let mut contents = manifest();
+        contents = contents.replace("abi_revision = 1", "abi_revision = 2");
+        write_manifest(&package_dir, &contents);
+        assert!(read_and_validate(&package_dir).is_err());
+
+        contents = manifest().replace("lib/logger.", "../logger.");
+        write_manifest(&package_dir, &contents);
+        assert!(read_and_validate(&package_dir).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+}

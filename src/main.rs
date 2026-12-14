@@ -18,6 +18,7 @@ pub mod errors;
 pub mod image_processor;
 pub mod logging;
 pub mod lyrics_manager;
+pub mod plugins;
 pub mod scanner;
 pub mod settings;
 pub mod system_integration;

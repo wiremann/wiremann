@@ -8,6 +8,9 @@ authors = ["Anant Narayan"]
 [dependencies]
 anyhow = "1.0.102"
 crossbeam-channel = "0.5.15"
+libloading = "0.8.9"
+toml = "0.5.11"
+wiremann-plugin-api = { path = "crates/wiremann-plugin-api" }
 frizbee = "0.13.0"
 gpui-ce = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI", rev = "afcb6bf3c73ed5a33077dc8544d7b6db9cb90619" }
 wgpui-motion = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI-Motion", rev = "7e8a5dadd0247d7dbea5ccdd5f5846afbcc86b8a" }

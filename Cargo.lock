@@ -7949,6 +7949,7 @@ dependencies = [
  "gpui-ce",
  "hex",
  "image",
+ "libloading",
  "lofty",
  "lru",
  "num_cpus",
@@ -7970,6 +7971,7 @@ dependencies = [
  "symphonia-opus",
  "thiserror 2.0.21",
  "tokio",
+ "toml",
  "tracing",
  "tracing-appender",
  "tracing-error",
@@ -7979,8 +7981,13 @@ dependencies = [
  "walkdir",
  "wgpui-motion",
  "winres",
+ "wiremann-plugin-api",
  "zstd",
 ]
+
+[[package]]
+name = "wiremann-plugin-api"
+version = "0.1.0"
 
 [[package]]
 name = "writeable"

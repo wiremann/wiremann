@@ -2,7 +2,8 @@
 name = "wiremann-plugin-api"
 version = "0.1.0"
 edition = "2024"
-description = "Source-level API for linked Wiremann plugins"
+build = "build.rs"
+description = "Rust ABI and event API for native Wiremann plugins"
 license = "MIT"
 
 [lib]
