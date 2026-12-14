@@ -56,6 +56,16 @@ events = ["track_changed", "playback_state_changed"]
     )
 }
 
+fn library_filename() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "wiremann_test_plugin.dll"
+    } else if cfg!(target_os = "macos") {
+        "libwiremann_test_plugin.dylib"
+    } else {
+        "libwiremann_test_plugin.so"
+    }
+}
+
 fn build_fixture(target_dir: &Path, feature: Option<&str>, plugin_id: &str, destination: &Path) {
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let manifest = repo_root.join("test-plugins/logging-plugin/Cargo.toml");
@@ -81,13 +91,7 @@ fn build_fixture(target_dir: &Path, feature: Option<&str>, plugin_id: &str, dest
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let library_name = if cfg!(target_os = "windows") {
-        "wiremann_test_plugin.dll"
-    } else if cfg!(target_os = "macos") {
-        "libwiremann_test_plugin.dylib"
-    } else {
-        "libwiremann_test_plugin.so"
-    };
+    let library_name = library_filename();
     fs::create_dir_all(destination.join("lib")).unwrap();
     fs::copy(
         target_dir.join("debug").join(library_name),
@@ -192,6 +196,28 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
         "org.wiremann.example.logger",
         &package(&user_root),
     );
+    let newer_package = user_root.join("org.wiremann.example.logger/2.0.0");
+    fs::create_dir_all(newer_package.join("lib")).unwrap();
+    fs::copy(
+        package(&user_root).join("lib").join(library_filename()),
+        newer_package.join("lib").join(library_filename()),
+    )
+    .unwrap();
+    let newer_manifest = fixture_manifest("org.wiremann.example.logger", library_filename())
+        .replace("version = \"1.0.0\"", "version = \"2.0.0\"");
+    fs::write(newer_package.join("wiremann-plugin.toml"), newer_manifest).unwrap();
+    set_plugin_environment("", &temp.path().join("versioned.log"));
+    let versioned_manager = PluginManager::load_from_root(&user_root);
+    assert_eq!(versioned_manager.loaded_plugin_count(), 1);
+    assert!(
+        !versioned_manager
+            .failures()
+            .iter()
+            .any(|failure| failure.message.contains("duplicate plugin id"))
+    );
+    wait_for(|| versioned_manager.is_active("org.wiremann.example.logger"));
+    versioned_manager.shutdown();
+
     build_fixture(
         &target_dir,
         None,

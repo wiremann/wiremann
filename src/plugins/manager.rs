@@ -1,4 +1,5 @@
 use std::{
+    collections::{BTreeMap, HashSet},
     mem::ManuallyDrop,
     path::{Path, PathBuf},
     sync::{
@@ -11,6 +12,7 @@ use std::{
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded, select};
 use libloading::Library;
+use semver::Version;
 use tracing::{error, info, warn};
 use wiremann_plugin_api::{
     ABI_SYMBOL, CREATE_SYMBOL, EventTopic, Plugin, PluginAbiFn, PluginAbiInfo, PluginCreateFn,
@@ -116,55 +118,67 @@ impl PluginManager {
     #[must_use]
     pub fn load_from_roots(roots: &[PathBuf]) -> Self {
         let failures = Arc::new(Mutex::new(Vec::new()));
-        let mut package_dirs = Vec::new();
-        for root in roots {
-            let mut found = discover_packages(root, &failures);
-            found.sort();
-            package_dirs.extend(found);
-        }
-
-        if package_dirs.len() > MAX_PLUGINS {
-            for path in package_dirs.drain(MAX_PLUGINS..) {
-                record_failure(
-                    &failures,
-                    PluginLoadFailure::new(
-                        path,
-                        format!("plugin limit of {MAX_PLUGINS} packages exceeded"),
-                    ),
-                );
-            }
-        }
-
+        let mut package_count = 0;
         let mut workers = Vec::new();
         let mut routes = Vec::new();
-        let mut seen_ids = std::collections::HashSet::new();
+        let mut seen_ids = HashSet::new();
 
-        for package_dir in package_dirs {
-            let manifest = match read_and_validate(&package_dir) {
-                Ok(manifest) => manifest,
-                Err(failure) => {
-                    record_failure(&failures, failure);
-                    continue;
+        for root in roots {
+            let mut package_dirs = discover_packages(root, &failures);
+            package_dirs.sort();
+            let remaining = MAX_PLUGINS.saturating_sub(package_count);
+            if package_dirs.len() > remaining {
+                for path in package_dirs.drain(remaining..) {
+                    record_failure(
+                        &failures,
+                        PluginLoadFailure::new(
+                            path,
+                            format!("plugin limit of {MAX_PLUGINS} packages exceeded"),
+                        ),
+                    );
                 }
-            };
-            if seen_ids.contains(&manifest.id) {
-                record_failure(
-                    &failures,
-                    PluginLoadFailure::new(
-                        package_dir,
-                        format!("duplicate plugin id {:?}", manifest.id),
-                    ),
-                );
-                continue;
+            }
+            package_count += package_dirs.len();
+
+            let mut candidates = BTreeMap::<String, Vec<(PathBuf, PluginManifest)>>::new();
+            for package_dir in package_dirs {
+                match read_and_validate(&package_dir) {
+                    Ok(manifest) => candidates
+                        .entry(manifest.id.clone())
+                        .or_default()
+                        .push((package_dir, manifest)),
+                    Err(failure) => record_failure(&failures, failure),
+                }
             }
 
-            match load_plugin(&package_dir, manifest, &failures) {
-                Ok((worker, route)) => {
-                    seen_ids.insert(worker.id.clone());
-                    workers.push(worker);
-                    routes.push(route);
+            for (id, mut versions) in candidates {
+                if seen_ids.contains(&id) {
+                    record_failure(
+                        &failures,
+                        PluginLoadFailure::new(
+                            versions[0].0.clone(),
+                            format!("duplicate plugin id {id:?} in a lower-priority root"),
+                        ),
+                    );
+                    continue;
                 }
-                Err(failure) => record_failure(&failures, failure),
+
+                versions.sort_by(|(_, left), (_, right)| {
+                    Version::parse(&right.version)
+                        .expect("validated plugin version")
+                        .cmp(&Version::parse(&left.version).expect("validated plugin version"))
+                });
+                for (package_dir, manifest) in versions {
+                    match load_plugin(&package_dir, manifest, &failures) {
+                        Ok((worker, route)) => {
+                            seen_ids.insert(worker.id.clone());
+                            workers.push(worker);
+                            routes.push(route);
+                            break;
+                        }
+                        Err(failure) => record_failure(&failures, failure),
+                    }
+                }
             }
         }
 
