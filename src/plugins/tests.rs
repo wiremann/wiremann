@@ -8,6 +8,7 @@ use std::{
 };
 
 use super::PluginManager;
+use crate::plugins::PluginRuntimeState;
 use wiremann_plugin_api::{PlaybackState, PluginEvent, TrackKey};
 
 const _: () = assert!(cfg!(panic = "unwind"), "panic test requires unwind mode");
@@ -44,6 +45,8 @@ fn fixture_manifest(plugin_id: &str, library_name: &str) -> String {
 id = "{plugin_id}"
 name = "Wiremann test plugin"
 version = "1.0.0"
+author = "Wiremann test"
+description = "Fixture plugin used for lifecycle tests"
 api_version = {}
 abi_revision = {}
 target = "{}"
@@ -169,6 +172,17 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
         log.contains("track changed: 2a2a") && log.contains("playback state changed: Playing")
     });
 
+    let refresh_id = "org.wiremann.example.refreshed";
+    build_fixture(
+        &target_dir,
+        None,
+        refresh_id,
+        &package_with_id(&plugin_root, refresh_id),
+    );
+    set_plugin_environment("", &temp.path().join("refresh.log"));
+    assert!(manager.refresh() >= 1);
+    wait_for(|| manager.is_active(refresh_id));
+
     let before_disable = read_log(&log_path);
     assert!(manager.disable("org.wiremann.example.logger"));
     assert!(!manager.is_active("org.wiremann.example.logger"));
@@ -177,12 +191,25 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
     }));
     thread::sleep(Duration::from_millis(100));
     assert_eq!(read_log(&log_path), before_disable + "shutdown\n");
-    assert_eq!(manager.loaded_plugin_count(), 1);
+    assert!(manager.enable("org.wiremann.example.logger"));
+    wait_for(|| manager.is_active("org.wiremann.example.logger"));
+    assert!(
+        manager
+            .plugins()
+            .iter()
+            .any(|plugin| plugin.id == "org.wiremann.example.logger"
+                && plugin.state == PluginRuntimeState::Enabled)
+    );
+    assert!(publisher.publish(PluginEvent::TrackChanged {
+        track: TrackKey([0x44; 16]),
+    }));
+    wait_for(|| read_log(&log_path).contains("track changed: 444444"));
+    assert_eq!(manager.loaded_plugin_count(), 2);
     manager.shutdown();
     assert!(!publisher.publish(PluginEvent::TrackChanged {
         track: TrackKey([0x4c; 16]),
     }));
-    assert_eq!(manager.loaded_plugin_count(), 1);
+    assert_eq!(manager.loaded_plugin_count(), 2);
     assert_eq!(
         manager.plugin_abi_after_shutdown("org.wiremann.example.logger"),
         Some(wiremann_plugin_api::PluginAbiInfo::current())
