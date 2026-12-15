@@ -358,7 +358,8 @@ fn run_plugin_worker(
             match plugin.on_enable(PluginActivation::new(generation, cancellation.clone())) {
                 Ok(()) => {
                     activation_started = true;
-                    if shared.shutdown_requested.load(Ordering::Acquire)
+                    if cancellation.load(Ordering::Acquire)
+                        || shared.shutdown_requested.load(Ordering::Acquire)
                         || !desired_is_enabled(&shared)
                     {
                         cancellation.store(true, Ordering::Release);

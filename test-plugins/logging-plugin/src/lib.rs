@@ -65,6 +65,37 @@ impl Plugin for LoggingPlugin {
         })
     }
 
+    fn on_enable(
+        &self,
+        activation: wiremann_plugin_api::PluginActivation,
+    ) -> Result<(), PluginError> {
+        catch_plugin_panic("enable", || match self.mode.as_str() {
+            "enable-error" => Err(PluginError::new("requested enable failure")),
+            "enable-panic" => panic!("requested enable panic"),
+            _ => {
+                if self.mode == "slow-enable" {
+                    thread::sleep(Duration::from_millis(100));
+                }
+                self.record(&format!("enabled:{}", activation.generation()));
+                Ok(())
+            }
+        })?
+    }
+
+    fn on_disable(&self) -> Result<(), PluginError> {
+        catch_plugin_panic("disable", || match self.mode.as_str() {
+            "disable-error" => Err(PluginError::new("requested disable failure")),
+            "disable-panic" => panic!("requested disable panic"),
+            "stuck-disable" => {
+                self.record("blocking in disable");
+                loop {
+                    thread::sleep(Duration::from_secs(60));
+                }
+            }
+            _ => self.record("disabled"),
+        })
+    }
+
     fn shutdown(&self) -> Result<(), PluginError> {
         catch_plugin_panic("shutdown", || {
             if self.mode == "stuck-shutdown" {
