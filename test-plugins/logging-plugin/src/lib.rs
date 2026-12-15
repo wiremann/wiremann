@@ -92,8 +92,11 @@ impl Plugin for LoggingPlugin {
                     thread::sleep(Duration::from_secs(60));
                 }
             }
-            _ => self.record("disabled"),
-        })
+            _ => {
+                self.record("disabled");
+                Ok(())
+            }
+        })?
     }
 
     fn shutdown(&self) -> Result<(), PluginError> {
@@ -197,15 +200,13 @@ pub extern "C" fn wiremann_plugin_abi() -> PluginAbiInfo {
 #[cfg(not(feature = "missing-create"))]
 #[allow(improper_ctypes_definitions)]
 pub extern "C" fn wiremann_plugin_create() -> Option<&'static dyn Plugin> {
-    match std::panic::catch_unwind(|| {
+    std::panic::catch_unwind(|| {
         let plugin = Box::leak(Box::new(LoggingPlugin {
             mode: std::env::var("WIREMANN_TEST_PLUGIN_MODE").unwrap_or_default(),
             log_path: std::env::var_os("WIREMANN_TEST_PLUGIN_LOG").map(PathBuf::from),
         }));
         plugin.record("created");
         plugin as &'static dyn Plugin
-    }) {
-        Ok(plugin) => Some(plugin),
-        Err(_) => None,
-    }
+    })
+    .ok()
 }

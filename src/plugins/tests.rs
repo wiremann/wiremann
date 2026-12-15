@@ -81,6 +81,12 @@ fn build_fixture(target_dir: &Path, feature: Option<&str>, plugin_id: &str, dest
         .arg(manifest)
         .arg("--target-dir")
         .arg(target_dir);
+    let profile = if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        command.arg("--release");
+        "release"
+    };
     if let Some(feature) = feature {
         command
             .arg("--no-default-features")
@@ -101,7 +107,7 @@ fn build_fixture(target_dir: &Path, feature: Option<&str>, plugin_id: &str, dest
     let library_name = library_filename();
     fs::create_dir_all(destination.join("lib")).unwrap();
     fs::copy(
-        target_dir.join("debug").join(library_name),
+        target_dir.join(profile).join(library_name),
         destination.join("lib").join(library_name),
     )
     .unwrap();
@@ -195,9 +201,12 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
         track: TrackKey([0x3b; 16]),
     }));
     thread::sleep(Duration::from_millis(100));
-    assert_eq!(read_log(&log_path), before_disable + "shutdown\n");
+    assert_eq!(read_log(&log_path), before_disable + "disabled\n");
     assert!(manager.enable("org.wiremann.example.logger"));
     wait_for(|| manager.is_active("org.wiremann.example.logger"));
+    let reenabled_log = read_log(&log_path);
+    assert_eq!(reenabled_log.matches("initialized\n").count(), 1);
+    assert!(reenabled_log.contains("enabled:2\n"));
     assert!(
         manager
             .plugins()
@@ -219,6 +228,45 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
         manager.plugin_abi_after_shutdown("org.wiremann.example.logger"),
         Some(wiremann_plugin_api::PluginAbiInfo::current())
     );
+    assert!(read_log(&log_path).ends_with("disabled\nshutdown\n"));
+
+    let initially_disabled_root = temp.path().join("initially-disabled");
+    let initially_disabled_log = temp.path().join("initially-disabled.log");
+    build_fixture(
+        &target_dir,
+        None,
+        "org.wiremann.example.logger",
+        &package(&initially_disabled_root),
+    );
+    set_plugin_environment("", &initially_disabled_log);
+    let disabled_ids = std::collections::BTreeSet::from(["org.wiremann.example.logger".to_owned()]);
+    let initially_disabled_manager =
+        PluginManager::load_from_roots_with_disabled(&[initially_disabled_root], &disabled_ids);
+    assert!(!initially_disabled_manager.is_active("org.wiremann.example.logger"));
+    assert!(!read_log(&initially_disabled_log).contains("initialized\n"));
+    assert!(initially_disabled_manager.enable("org.wiremann.example.logger"));
+    wait_for(|| initially_disabled_manager.is_active("org.wiremann.example.logger"));
+    assert!(initially_disabled_manager.disable("org.wiremann.example.logger"));
+    wait_for(|| {
+        initially_disabled_manager
+            .plugins()
+            .iter()
+            .any(|plugin| plugin.state == PluginRuntimeState::Disabled)
+    });
+    initially_disabled_manager.shutdown();
+    assert_eq!(
+        read_log(&initially_disabled_log)
+            .matches("initialized\n")
+            .count(),
+        1
+    );
+    assert_eq!(
+        read_log(&initially_disabled_log)
+            .matches("disabled\n")
+            .count(),
+        1
+    );
+    assert!(read_log(&initially_disabled_log).ends_with("disabled\nshutdown\n"));
 
     let user_root = temp.path().join("user-plugins");
     let bundled_root = temp.path().join("bundled-plugins");
@@ -410,6 +458,77 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
     });
     assert!(!init_fail_manager.is_active("org.wiremann.example.logger"));
     init_fail_manager.shutdown();
+    let init_fail_contents = read_log(&init_fail_log);
+    assert!(!init_fail_contents.contains("disabled\n"));
+    assert!(!init_fail_contents.contains("shutdown\n"));
+
+    let enable_fail_root = temp.path().join("enable-failure");
+    build_fixture(
+        &target_dir,
+        None,
+        "org.wiremann.example.logger",
+        &package(&enable_fail_root),
+    );
+    let enable_fail_log = temp.path().join("enable-failure.log");
+    set_plugin_environment("enable-error", &enable_fail_log);
+    let enable_fail_manager = PluginManager::load_from_root(&enable_fail_root);
+    wait_for(|| {
+        enable_fail_manager
+            .failures()
+            .iter()
+            .any(|failure| failure.message.contains("plugin activation failed"))
+    });
+    let enable_fail_contents = read_log(&enable_fail_log);
+    assert!(enable_fail_contents.contains("initialized\n"));
+    assert!(enable_fail_contents.contains("disabled\n"));
+    enable_fail_manager.shutdown();
+    assert!(read_log(&enable_fail_log).ends_with("shutdown\n"));
+
+    let disable_fail_root = temp.path().join("disable-failure");
+    let disable_fail_log = temp.path().join("disable-failure.log");
+    build_fixture(
+        &target_dir,
+        None,
+        "org.wiremann.example.logger",
+        &package(&disable_fail_root),
+    );
+    set_plugin_environment("disable-error", &disable_fail_log);
+    let disable_fail_manager = PluginManager::load_from_root(&disable_fail_root);
+    wait_for(|| disable_fail_manager.is_active("org.wiremann.example.logger"));
+    assert!(disable_fail_manager.disable("org.wiremann.example.logger"));
+    wait_for(|| {
+        disable_fail_manager
+            .plugins()
+            .iter()
+            .any(|plugin| plugin.state == PluginRuntimeState::Failed)
+    });
+    assert!(!disable_fail_manager.enable("org.wiremann.example.logger"));
+    disable_fail_manager.shutdown();
+    assert!(read_log(&disable_fail_log).ends_with("shutdown\n"));
+
+    let rapid_toggle_root = temp.path().join("rapid-toggle");
+    let rapid_toggle_log = temp.path().join("rapid-toggle.log");
+    build_fixture(
+        &target_dir,
+        None,
+        "org.wiremann.example.logger",
+        &package(&rapid_toggle_root),
+    );
+    set_plugin_environment("slow-enable", &rapid_toggle_log);
+    let rapid_toggle_manager = PluginManager::load_from_root(&rapid_toggle_root);
+    wait_for(|| {
+        rapid_toggle_manager
+            .plugins()
+            .iter()
+            .any(|plugin| plugin.state == PluginRuntimeState::Enabling)
+    });
+    assert!(rapid_toggle_manager.disable("org.wiremann.example.logger"));
+    assert!(rapid_toggle_manager.enable("org.wiremann.example.logger"));
+    wait_for(|| rapid_toggle_manager.is_active("org.wiremann.example.logger"));
+    let rapid_toggle_contents = read_log(&rapid_toggle_log);
+    assert!(rapid_toggle_contents.contains("enabled:2\n"));
+    assert!(rapid_toggle_contents.contains("disabled\n"));
+    rapid_toggle_manager.shutdown();
 
     let panic_root = temp.path().join("init-panic");
     build_fixture(
@@ -478,6 +597,29 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
     assert!(started.elapsed() < Duration::from_secs(2));
     assert!(
         stuck_manager
+            .failures()
+            .iter()
+            .any(|failure| failure.message.contains("shutdown deadline exceeded"))
+    );
+
+    let stuck_disable_root = temp.path().join("stuck-disable");
+    let stuck_disable_log = temp.path().join("stuck-disable.log");
+    build_fixture(
+        &target_dir,
+        None,
+        "org.wiremann.example.logger",
+        &package(&stuck_disable_root),
+    );
+    set_plugin_environment("stuck-disable", &stuck_disable_log);
+    let stuck_disable_manager = PluginManager::load_from_root(&stuck_disable_root);
+    wait_for(|| stuck_disable_manager.is_active("org.wiremann.example.logger"));
+    assert!(stuck_disable_manager.disable("org.wiremann.example.logger"));
+    wait_for(|| read_log(&stuck_disable_log).contains("blocking in disable"));
+    let started = Instant::now();
+    stuck_disable_manager.shutdown();
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(
+        stuck_disable_manager
             .failures()
             .iter()
             .any(|failure| failure.message.contains("shutdown deadline exceeded"))

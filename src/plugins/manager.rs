@@ -178,7 +178,7 @@ impl PluginManager {
                     let enabled = !disabled.contains(&manifest.id);
                     match load_plugin(
                         &package_dir,
-                        manifest,
+                        &manifest,
                         enabled,
                         &failures,
                         Arc::clone(&event_sequence),
@@ -260,7 +260,7 @@ impl PluginManager {
         lock_unpoisoned(&self.workers)
             .iter()
             .find(|worker| worker.id == plugin_id)
-            .is_some_and(|worker| worker.is_active())
+            .is_some_and(PluginWorker::is_active)
     }
 
     pub fn loaded_plugin_count(&self) -> usize {
@@ -401,7 +401,7 @@ impl PluginManager {
                     let enabled = !lock_unpoisoned(&self.disabled).contains(&manifest.id);
                     match load_plugin(
                         &package_dir,
-                        manifest,
+                        &manifest,
                         enabled,
                         &self.failures,
                         Arc::clone(&self.event_sequence),
@@ -554,7 +554,7 @@ fn discover_packages(root: &Path, failures: &Arc<Mutex<Vec<PluginLoadFailure>>>)
 
 fn load_plugin(
     package_dir: &Path,
-    manifest: PluginManifest,
+    manifest: &PluginManifest,
     enabled: bool,
     failures: &Arc<Mutex<Vec<PluginLoadFailure>>>,
     event_sequence: Arc<AtomicU64>,
@@ -638,8 +638,8 @@ fn load_plugin(
         abi_fn,
         enabled,
         event_sequence,
-        Arc::clone(failures),
-        canonical_library.clone(),
+        failures,
+        &canonical_library,
     )
     .map_err(|message| PluginLoadFailure::new(canonical_library.clone(), message))?;
     route.topics = topics;
@@ -677,8 +677,7 @@ fn dispatch_events(
                                 dropped.fetch_add(1, Ordering::Relaxed);
                                 warn!(topic = ?topic, "plugin event queue is full; dropping event");
                             }
-                            Err(TrySendError::Disconnected(_)) => {}
-                            Ok(()) => {}
+                            Err(TrySendError::Disconnected(_)) | Ok(()) => {}
                         }
                     }
                 }

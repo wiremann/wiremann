@@ -11,7 +11,9 @@ use std::{
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded, select_biased};
 use libloading::Library;
 use tracing::warn;
-use wiremann_plugin_api::{Plugin, PluginAbiFn, PluginActivation, PluginError, PluginEvent};
+#[cfg(test)]
+use wiremann_plugin_api::PluginAbiFn;
+use wiremann_plugin_api::{Plugin, PluginActivation, PluginError, PluginEvent};
 
 use super::manager::{PluginLoadFailure, record_failure};
 
@@ -99,8 +101,8 @@ impl PluginWorker {
         #[cfg(test)] abi_fn: PluginAbiFn,
         enabled: bool,
         event_sequence: Arc<AtomicU64>,
-        failures: Arc<Mutex<Vec<PluginLoadFailure>>>,
-        failure_path: PathBuf,
+        failures: &Arc<Mutex<Vec<PluginLoadFailure>>>,
+        failure_path: &Path,
     ) -> Result<(Self, PluginRoute), String> {
         let (wake_tx, wake_rx) = bounded(1);
         let (event_tx, event_rx) = bounded(EVENT_QUEUE_CAPACITY);
@@ -127,8 +129,8 @@ impl PluginWorker {
         });
         let (done_tx, done) = bounded(1);
         let worker_shared = Arc::clone(&shared);
-        let worker_failures = Arc::clone(&failures);
-        let worker_path = failure_path.clone();
+        let worker_failures = Arc::clone(failures);
+        let worker_path = failure_path.to_path_buf();
         let library = ManuallyDrop::new(library);
         let join = thread::Builder::new()
             .name(format!("plugin-{id}"))
@@ -297,6 +299,7 @@ impl PluginRoute {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 fn run_plugin_worker(
     plugin: &'static dyn Plugin,
     events: Receiver<PluginEventEnvelope>,

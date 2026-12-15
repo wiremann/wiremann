@@ -102,9 +102,10 @@ impl PluginsSection {
             PluginRuntimeState::Stopped => "Stopped",
         };
         let state_color = match plugin.state {
-            PluginRuntimeState::Initializing | PluginRuntimeState::Enabling => theme.settings_muted,
             PluginRuntimeState::Enabled => theme.settings_accent,
-            PluginRuntimeState::Disabling
+            PluginRuntimeState::Initializing
+            | PluginRuntimeState::Enabling
+            | PluginRuntimeState::Disabling
             | PluginRuntimeState::Disabled
             | PluginRuntimeState::ShuttingDown
             | PluginRuntimeState::Stopped => theme.settings_muted,
