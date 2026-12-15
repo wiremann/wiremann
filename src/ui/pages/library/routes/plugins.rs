@@ -106,9 +106,8 @@ impl PluginsSection {
             .description
             .unwrap_or_else(|| "No description provided".to_owned());
         let error = plugin.error.clone();
-        let entity = cx.entity();
-        let view_entity = entity.clone();
         let view_plugin_id = plugin_id.clone();
+        let enabled_plugin_id = plugin_id.clone();
 
         let mut left = div()
             .flex_1()
@@ -176,17 +175,14 @@ impl PluginsSection {
                             .border_1()
                             .border_color(theme.settings_border)
                             .cursor_pointer()
-                            .on_click(cx.listener(move |_, _, _, app_cx| {
-                                let plugin_id = view_plugin_id.clone();
-                                view_entity.update(app_cx, |this, cx| {
-                                    Self::create_plugin_view(&plugin_id, this, cx);
-                                });
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                Self::create_plugin_view(&view_plugin_id, this, cx);
                             }))
                             .child("View"),
                     )
                     .child(toggle(&toggle_id, enabled, theme, {
-                        let plugin_id = plugin_id.clone();
-                        let entity = entity.clone();
+                        let plugin_id = enabled_plugin_id;
+                        let entity = cx.entity();
                         move |_, _, app_cx| {
                             let should_enable = !enabled;
                             entity.update(app_cx, |this, cx| {
