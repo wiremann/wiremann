@@ -69,7 +69,8 @@ impl PluginsSection {
 
     fn create_plugin_view(plugin_id: &str, this: &mut Self, cx: &mut Context<Self>) {
         let manager = cx.global::<PluginManagerHandle>().0.clone();
-        match manager.create_plugin_view(plugin_id, &mut *cx) {
+        let context = crate::plugins::PluginUiContext::from(cx.global::<Theme>());
+        match manager.create_plugin_view_with_context(plugin_id, &mut *cx, context) {
             Ok(Some(view)) => {
                 this.plugin_view = Some((plugin_id.to_owned(), view));
                 this.view_notice = None;

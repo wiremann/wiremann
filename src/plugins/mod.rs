@@ -1,10 +1,12 @@
 mod manager;
 mod manifest;
+mod ui;
 mod worker;
 
 pub use manager::{
     PluginEventPublisher, PluginLoadFailure, PluginManager, PluginRuntimeState, PluginStatus,
 };
+pub use wiremann_plugin_api::ui::PluginUiContext;
 
 use gpui::Global;
 use std::{

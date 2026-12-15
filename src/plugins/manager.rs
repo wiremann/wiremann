@@ -13,6 +13,7 @@ use crossbeam_channel::{Receiver, Sender, TrySendError, bounded, select};
 use libloading::Library;
 use semver::Version;
 use tracing::{error, info, warn};
+use wiremann_plugin_api::ui::PluginUiContext;
 use wiremann_plugin_api::{
     ABI_SYMBOL, CREATE_SYMBOL, PluginAbiFn, PluginAbiInfo, PluginCreateFn, PluginError, PluginEvent,
 };
@@ -324,6 +325,24 @@ impl PluginManager {
         plugin_id: &str,
         cx: &mut gpui::App,
     ) -> Result<Option<gpui::AnyView>, PluginError> {
+        self.create_plugin_view_internal(plugin_id, cx, None)
+    }
+
+    pub fn create_plugin_view_with_context(
+        &self,
+        plugin_id: &str,
+        cx: &mut gpui::App,
+        context: PluginUiContext,
+    ) -> Result<Option<gpui::AnyView>, PluginError> {
+        self.create_plugin_view_internal(plugin_id, cx, Some(&context))
+    }
+
+    fn create_plugin_view_internal(
+        &self,
+        plugin_id: &str,
+        cx: &mut gpui::App,
+        context: Option<&PluginUiContext>,
+    ) -> Result<Option<gpui::AnyView>, PluginError> {
         let workers = lock_unpoisoned(&self.workers);
         let worker = workers
             .iter()
@@ -335,7 +354,31 @@ impl PluginManager {
         let instance = worker.instance;
         drop(workers);
 
-        instance.create_ui(cx)
+        if let Some(context) = context {
+            instance.create_ui_with_context(cx, *context)
+        } else {
+            instance.create_ui(cx)
+        }
+    }
+
+    /// Notify active plugins of changed host UI context on the GPUI thread.
+    pub fn notify_ui_context_changed(&self, cx: &mut gpui::App, context: PluginUiContext) {
+        let plugins: Vec<_> = lock_unpoisoned(&self.workers)
+            .iter()
+            .filter(|worker| worker.is_active())
+            .map(|worker| (worker.instance, worker.package_path.clone()))
+            .collect();
+        for (plugin, path) in plugins {
+            if let Err(error) = plugin.on_ui_context_changed(cx, context) {
+                record_failure(
+                    &self.failures,
+                    PluginLoadFailure::new(
+                        path,
+                        format!("plugin UI context callback failed: {error}"),
+                    ),
+                );
+            }
+        }
     }
 
     pub fn enable(&self, plugin_id: &str) -> bool {

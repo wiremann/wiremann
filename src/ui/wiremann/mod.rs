@@ -67,6 +67,11 @@ impl Wiremann {
         })
         .detach();
         cx.observe_global::<Theme>(|this, cx| {
+            let context = crate::plugins::PluginUiContext::from(cx.global::<Theme>());
+            cx.global::<crate::plugins::PluginManagerHandle>()
+                .0
+                .clone()
+                .notify_ui_context_changed(cx, context);
             let () = this.titlebar.update(cx, |_, cx| cx.notify());
             let () = this.player_page.update(cx, |page, cx| {
                 page.queue.update(cx, |_, cx| cx.notify());
