@@ -3,6 +3,9 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 
+mod text_input;
+pub use text_input::{PluginTextInput, PluginTextInputState};
+
 /// Small semantic palette copied from Wiremann's active theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PluginTheme {
