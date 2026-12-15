@@ -89,16 +89,25 @@ impl PluginsSection {
 
     fn plugin_row(plugin: PluginStatus, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let plugin_id = plugin.id.clone();
-        let enabled = plugin.state == PluginRuntimeState::Enabled;
+        let enabled = plugin.desired_enabled;
         let toggle_id = plugin.id.replace('.', "-");
         let state_label = match plugin.state {
+            PluginRuntimeState::Initializing => "Initializing",
+            PluginRuntimeState::Enabling => "Enabling",
             PluginRuntimeState::Enabled => "Enabled",
+            PluginRuntimeState::Disabling => "Disabling",
             PluginRuntimeState::Disabled => "Disabled",
             PluginRuntimeState::Failed => "Failed",
+            PluginRuntimeState::ShuttingDown => "Shutting down",
+            PluginRuntimeState::Stopped => "Stopped",
         };
         let state_color = match plugin.state {
+            PluginRuntimeState::Initializing | PluginRuntimeState::Enabling => theme.settings_muted,
             PluginRuntimeState::Enabled => theme.settings_accent,
-            PluginRuntimeState::Disabled => theme.settings_muted,
+            PluginRuntimeState::Disabling
+            | PluginRuntimeState::Disabled
+            | PluginRuntimeState::ShuttingDown
+            | PluginRuntimeState::Stopped => theme.settings_muted,
             PluginRuntimeState::Failed => theme.settings_destructive,
         };
         let author = plugin.author.unwrap_or_else(|| "Unknown author".to_owned());

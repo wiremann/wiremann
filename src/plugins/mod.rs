@@ -1,5 +1,6 @@
 mod manager;
 mod manifest;
+mod worker;
 
 pub use manager::{
     PluginEventPublisher, PluginLoadFailure, PluginManager, PluginRuntimeState, PluginStatus,

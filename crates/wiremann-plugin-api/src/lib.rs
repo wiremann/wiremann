@@ -9,6 +9,10 @@ use std::{
     error::Error,
     fmt,
     panic::{AssertUnwindSafe, catch_unwind},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 mod generated {
@@ -59,6 +63,40 @@ pub type PluginAbiFn = unsafe extern "C" fn() -> PluginAbiInfo;
 #[allow(improper_ctypes_definitions)]
 pub type PluginCreateFn = unsafe extern "C" fn() -> Option<&'static dyn Plugin>;
 
+/// Identity and cancellation signal for one activation of a plugin.
+///
+/// Background work should retain this value and check [`Self::is_cancelled`]
+/// before applying results. The host invalidates it as soon as the activation
+/// is disabled, fails, or the application begins shutting down.
+#[derive(Clone)]
+pub struct PluginActivation {
+    generation: u64,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl PluginActivation {
+    /// The process-local generation number for this activation.
+    #[must_use]
+    pub const fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Whether this activation has been invalidated.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn new(generation: u64, cancelled: Arc<AtomicBool>) -> Self {
+        Self {
+            generation,
+            cancelled,
+        }
+    }
+}
+
 /// Events a plugin can declare interest in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EventTopic {
@@ -95,16 +133,31 @@ impl PluginEvent {
     }
 }
 
-/// A plugin implementation. Lifecycle and event methods run on a host-managed
-/// worker; [`Plugin::create_ui`] runs on the GPUI thread.
+/// A plugin implementation. Lifecycle and event methods run serially on a
+/// host-managed worker; [`Plugin::create_ui`] runs on the GPUI thread.
 pub trait Plugin: Send + Sync + 'static {
-    /// Called once on the worker before events are dispatched.
+    /// Called once, immediately before the first activation. A failed
+    /// initialization is terminal for this instance and invokes no cleanup
+    /// hooks.
     fn initialize(&self) -> Result<(), PluginError>;
+
+    /// Start one activation after successful initialization. Re-enabling a
+    /// disabled plugin calls this again without calling `initialize`.
+    fn on_enable(&self, _activation: PluginActivation) -> Result<(), PluginError> {
+        Ok(())
+    }
+
+    /// Stop the current activation. Called on disable and as cleanup after a
+    /// failed `on_enable`; it is not the final process-shutdown hook.
+    fn on_disable(&self) -> Result<(), PluginError> {
+        Ok(())
+    }
 
     /// Handle one event. Must not assume it runs on GPUI or an audio thread.
     fn on_event(&self, event: PluginEvent) -> Result<(), PluginError>;
 
-    /// Called on the worker during orderly shutdown.
+    /// Called at most once after successful initialization, during final
+    /// process shutdown. An active plugin is disabled first.
     fn shutdown(&self) -> Result<(), PluginError>;
 
     /// Create an optional plugin-owned view. Called only on Wiremann's GPUI
