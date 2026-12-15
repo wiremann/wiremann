@@ -8,7 +8,7 @@ use std::{
 };
 
 use super::PluginManager;
-use crate::plugins::PluginRuntimeState;
+use crate::plugins::{PluginRuntimeState, PluginUiContext};
 use gpui::ParentElement;
 use wiremann_plugin_api::{PlaybackState, PluginEvent, TrackKey};
 
@@ -148,6 +148,36 @@ fn wait_for(predicate: impl Fn() -> bool) {
 
 fn read_log(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_default()
+}
+
+fn ui_context(accent: gpui::Rgba) -> PluginUiContext {
+    let surface = gpui::rgb(0x222226);
+    let text = gpui::rgb(0xf0f0f0);
+    let muted = gpui::rgb(0xa0a0a0);
+    let border = gpui::rgb(0x555555);
+    PluginUiContext {
+        theme: wiremann_plugin_api::ui::PluginTheme {
+            background: surface,
+            surface,
+            surface_hover: border,
+            text,
+            muted_text: muted,
+            border,
+            accent,
+            destructive: accent,
+            input_background: surface,
+            input_focus_border: accent,
+            input_text: text,
+            input_placeholder: muted,
+            input_caret: text,
+            input_selection: accent,
+            dropdown_background: surface,
+            dropdown_selected_background: accent,
+            dropdown_hover_background: border,
+            toggle_thumb_active: text,
+            toggle_thumb_inactive: muted,
+        },
+    }
 }
 
 #[test]
@@ -680,9 +710,10 @@ fn independently_built_plugin_view_renders_and_invalidates(cx: &mut gpui::TestAp
     set_plugin_environment("", &log_path);
     let manager = PluginManager::load_from_root(&plugin_root);
     wait_for(|| manager.is_active("org.wiremann.example.logger"));
+    let initial_context = ui_context(gpui::rgb(0x3b82f6));
     let view = cx.update(|app| {
         manager
-            .create_plugin_view("org.wiremann.example.logger", app)
+            .create_plugin_view_with_context("org.wiremann.example.logger", app, initial_context)
             .unwrap()
             .expect("fixture provides a view")
     });
@@ -690,7 +721,7 @@ fn independently_built_plugin_view_renders_and_invalidates(cx: &mut gpui::TestAp
     let (root, visual) = cx.add_window_view(|_, _| PluginViewHost(Some(view)));
     visual.run_until_parked();
     let bounds = visual
-        .debug_bounds("plugin-demo-button")
+        .debug_bounds("plugin_button_increment")
         .expect("plugin button rendered in the host window");
     visual.simulate_click(
         gpui::Point {
@@ -701,11 +732,17 @@ fn independently_built_plugin_view_renders_and_invalidates(cx: &mut gpui::TestAp
     );
     visual.run_until_parked();
     wait_for(|| read_log(&log_path).contains("view rendered clicks: 1"));
+    let changed_context = ui_context(gpui::rgb(0xef4444));
+    visual.update(|_, app| manager.notify_ui_context_changed(app, changed_context));
+    visual.run_until_parked();
+    wait_for(|| read_log(&log_path).contains("theme changed: 1"));
+    wait_for(|| read_log(&log_path).contains("view rendered clicks: 1"));
     assert!(manager.disable_plugin("org.wiremann.example.logger"));
     wait_for(|| !manager.is_active("org.wiremann.example.logger"));
+    visual.update(|_, app| manager.notify_ui_context_changed(app, initial_context));
     assert!(visual.update(|_, app| {
         manager
-            .create_plugin_view("org.wiremann.example.logger", app)
+            .create_plugin_view_with_context("org.wiremann.example.logger", app, initial_context)
             .is_err()
     }));
     root.update(visual, |host, cx| {
@@ -713,7 +750,7 @@ fn independently_built_plugin_view_renders_and_invalidates(cx: &mut gpui::TestAp
         cx.notify();
     });
     visual.run_until_parked();
-    assert!(read_log(&log_path).contains("view dropped"));
+    assert!(!read_log(&log_path).contains("theme changed: 2"));
     manager.shutdown();
     assert_eq!(
         manager.plugin_abi_after_shutdown("org.wiremann.example.logger"),

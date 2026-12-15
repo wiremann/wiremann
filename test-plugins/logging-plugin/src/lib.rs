@@ -2,6 +2,7 @@ use std::{
     fs::OpenOptions,
     io::Write,
     path::PathBuf,
+    sync::Mutex,
     thread,
     time::Duration,
 };
@@ -9,14 +10,16 @@ use std::{
 use wiremann_plugin_api::{
     Plugin, PluginAbiInfo, PluginError, PluginEvent, catch_plugin_panic,
     gpui::{
-        App, AppContext, Context, InteractiveElement, IntoElement, ParentElement, Render,
-        StatefulInteractiveElement, Styled, Window, div,
+        App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, WeakEntity,
+        Window,
     },
+    ui::{PluginTextInput, PluginTextInputState, PluginUiContext, components},
 };
 
 struct LoggingPlugin {
     mode: String,
     log_path: Option<PathBuf>,
+    view: Mutex<Option<WeakEntity<PluginDemoView>>>,
 }
 
 impl LoggingPlugin {
@@ -113,22 +116,65 @@ impl Plugin for LoggingPlugin {
 
     fn create_ui(
         &self,
+        _cx: &mut App,
+    ) -> Result<Option<wiremann_plugin_api::gpui::AnyView>, PluginError> {
+        Ok(None)
+    }
+
+    fn create_ui_with_context(
+        &self,
         cx: &mut App,
+        context: PluginUiContext,
     ) -> Result<Option<wiremann_plugin_api::gpui::AnyView>, PluginError> {
         catch_plugin_panic("view creation", || {
-            Some(
-                cx.new(|_| PluginDemoView {
-                    clicks: 0,
-                    log_path: self.log_path.clone(),
-                })
-                .into(),
-            )
+            let input = cx.new(PluginTextInputState::new);
+            let view = cx.new(|_| PluginDemoView {
+                clicks: 0,
+                enabled: true,
+                checked: false,
+                expanded: false,
+                selected: 0,
+                theme_revision: 0,
+                theme: context.theme,
+                input,
+                log_path: self.log_path.clone(),
+            });
+            *self.view.lock().unwrap() = Some(view.downgrade());
+            Ok(Some(view.into()))
+        })?
+    }
+
+    fn on_ui_context_changed(
+        &self,
+        cx: &mut App,
+        context: PluginUiContext,
+    ) -> Result<(), PluginError> {
+        catch_plugin_panic("UI context update", || {
+            let view = self.view.lock().unwrap().clone();
+            if let Some(view) = view {
+                let updated = view.update(cx, |view, cx| {
+                    view.theme = context.theme;
+                    view.theme_revision += 1;
+                    view.record(&format!("theme changed: {}", view.theme_revision));
+                    cx.notify();
+                });
+                if updated.is_err() {
+                    *self.view.lock().unwrap() = None;
+                }
+            }
         })
     }
 }
 
 struct PluginDemoView {
     clicks: usize,
+    enabled: bool,
+    checked: bool,
+    expanded: bool,
+    selected: usize,
+    theme_revision: usize,
+    theme: wiremann_plugin_api::ui::PluginTheme,
+    input: Entity<PluginTextInputState>,
     log_path: Option<PathBuf>,
 }
 
@@ -152,28 +198,85 @@ impl Drop for PluginDemoView {
 impl Render for PluginDemoView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.record(&format!("view rendered clicks: {}", self.clicks));
-
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
+        let theme = self.theme;
+        let options = vec!["First".to_owned(), "Second".to_owned()];
+        let entity = cx.entity();
+        components::column()
             .p_4()
-            .child(format!("Plugin view button clicks: {}", self.clicks))
-            .child(
-                div()
-                    .id("plugin-demo-button")
-                    .debug_selector(|| "plugin-demo-button".to_owned())
-                    .cursor_pointer()
-                    .px_3()
-                    .py_2()
-                    .border_1()
-                    .rounded_md()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.clicks += 1;
-                        this.record("view button clicked");
+            .child(components::label(
+                format!("Plugin view button clicks: {}", self.clicks),
+                &theme,
+            ))
+            .child(components::muted_label(
+                format!("Theme updates: {}", self.theme_revision),
+                &theme,
+            ))
+            .child(components::button(
+                "increment",
+                "Click plugin button",
+                &theme,
+                cx.listener(|this, _, _, cx| {
+                    this.clicks += 1;
+                    this.record("view button clicked");
+                    cx.notify();
+                }),
+            ))
+            .child(components::checkbox(
+                "enabled-flag",
+                "Checkbox",
+                self.checked,
+                &theme,
+                {
+                    let entity = entity.clone();
+                    move |checked, _, cx| {
+                        entity.update(cx, |this, cx| {
+                            this.checked = checked;
+                            cx.notify();
+                        });
+                    }
+                },
+            ))
+            .child(components::toggle(
+                "enabled-toggle",
+                "Toggle",
+                self.enabled,
+                &theme,
+                {
+                    let entity = entity.clone();
+                    move |enabled, _, cx| {
+                        entity.update(cx, |this, cx| {
+                            this.enabled = enabled;
+                            cx.notify();
+                        });
+                    }
+                },
+            ))
+            .child(components::select(
+                "choice",
+                &options,
+                self.selected,
+                self.expanded,
+                &theme,
+                {
+                    let entity = entity.clone();
+                    move |_, _, cx| {
+                        entity.update(cx, |this, cx| {
+                            this.expanded = !this.expanded;
+                            cx.notify();
+                        });
+                    }
+                },
+                move |selected, _, cx| {
+                    entity.update(cx, |this, cx| {
+                        this.selected = selected;
+                        this.expanded = false;
                         cx.notify();
-                    }))
-                    .child("Click plugin button"),
+                    });
+                },
+            ))
+            .child(
+                PluginTextInput::new(&self.input, "plugin-name", theme)
+                    .placeholder("Type here..."),
             )
     }
 }
@@ -204,6 +307,7 @@ pub extern "C" fn wiremann_plugin_create() -> Option<&'static dyn Plugin> {
         let plugin = Box::leak(Box::new(LoggingPlugin {
             mode: std::env::var("WIREMANN_TEST_PLUGIN_MODE").unwrap_or_default(),
             log_path: std::env::var_os("WIREMANN_TEST_PLUGIN_LOG").map(PathBuf::from),
+            view: Mutex::new(None),
         }));
         plugin.record("created");
         plugin as &'static dyn Plugin
