@@ -23,6 +23,7 @@ pub use generated::{
     ABI_REVISION, API_VERSION, BUILD_HASH, GPUI_BUILD_ID, RUSTC_VERSION, TARGET_TRIPLE,
 };
 pub use gpui;
+pub mod ui;
 
 /// Required dynamic-library entry points.
 pub const ABI_SYMBOL: &[u8] = b"wiremann_plugin_abi\0";
@@ -166,6 +167,27 @@ pub trait Plugin: Send + Sync + 'static {
     /// lifetime.
     fn create_ui(&self, _cx: &mut gpui::App) -> Result<Option<gpui::AnyView>, PluginError> {
         Ok(None)
+    }
+
+    /// Create an optional view with the current host-provided UI context.
+    fn create_ui_with_context(
+        &self,
+        cx: &mut gpui::App,
+        _context: ui::PluginUiContext,
+    ) -> Result<Option<gpui::AnyView>, PluginError> {
+        self.create_ui(cx)
+    }
+
+    /// Receive a changed host UI context on the GPUI thread.
+    ///
+    /// Implementations that retain their view entity can update it through
+    /// `cx` and notify it so theme changes are rendered immediately.
+    fn on_ui_context_changed(
+        &self,
+        _cx: &mut gpui::App,
+        _context: ui::PluginUiContext,
+    ) -> Result<(), PluginError> {
+        Ok(())
     }
 }
 

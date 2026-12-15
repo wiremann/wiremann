@@ -1,0 +1,224 @@
+use gpui::{
+    App, ClickEvent, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+};
+
+/// Small semantic palette copied from Wiremann's active theme.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PluginTheme {
+    pub background: gpui::Rgba,
+    pub surface: gpui::Rgba,
+    pub surface_hover: gpui::Rgba,
+    pub text: gpui::Rgba,
+    pub muted_text: gpui::Rgba,
+    pub border: gpui::Rgba,
+    pub accent: gpui::Rgba,
+    pub destructive: gpui::Rgba,
+    pub input_background: gpui::Rgba,
+    pub input_focus_border: gpui::Rgba,
+    pub input_text: gpui::Rgba,
+    pub input_placeholder: gpui::Rgba,
+    pub input_caret: gpui::Rgba,
+    pub input_selection: gpui::Rgba,
+    pub dropdown_background: gpui::Rgba,
+    pub dropdown_selected_background: gpui::Rgba,
+    pub dropdown_hover_background: gpui::Rgba,
+    pub toggle_thumb_active: gpui::Rgba,
+    pub toggle_thumb_inactive: gpui::Rgba,
+}
+
+/// Host context currently exposes the active theme; more context can be added
+/// here without exposing Wiremann's internal application state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PluginUiContext {
+    pub theme: PluginTheme,
+}
+
+pub mod components {
+    use super::*;
+
+    pub fn row() -> Div {
+        div().flex().items_center().gap_2()
+    }
+
+    pub fn column() -> Div {
+        div().flex().flex_col().gap_2()
+    }
+
+    pub fn label(text: impl Into<SharedString>, theme: &PluginTheme) -> impl IntoElement {
+        div().text_sm().text_color(theme.text).child(text.into())
+    }
+
+    pub fn muted_label(text: impl Into<SharedString>, theme: &PluginTheme) -> impl IntoElement {
+        div()
+            .text_xs()
+            .text_color(theme.muted_text)
+            .child(text.into())
+    }
+
+    pub fn button(
+        id: &'static str,
+        text: impl Into<SharedString>,
+        theme: &PluginTheme,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> impl IntoElement {
+        div()
+            .id(format!("plugin_button_{id}"))
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.surface)
+            .text_sm()
+            .text_color(theme.text)
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.surface_hover))
+            .on_click(on_click)
+            .child(text.into())
+    }
+
+    pub fn checkbox(
+        id: &'static str,
+        text: impl Into<SharedString>,
+        checked: bool,
+        theme: &PluginTheme,
+        on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
+    ) -> impl IntoElement {
+        let next = !checked;
+        div()
+            .id(format!("plugin_checkbox_{id}"))
+            .flex()
+            .items_center()
+            .gap_2()
+            .cursor_pointer()
+            .on_click(move |_, window, cx| on_change(next, window, cx))
+            .child(
+                div()
+                    .size(px(18.0))
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(if checked { theme.accent } else { theme.border })
+                    .bg(if checked {
+                        theme.accent
+                    } else {
+                        theme.input_background
+                    }),
+            )
+            .child(label(text, theme))
+    }
+
+    pub fn toggle(
+        id: &'static str,
+        text: impl Into<SharedString>,
+        enabled: bool,
+        theme: &PluginTheme,
+        on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
+    ) -> impl IntoElement {
+        let next = !enabled;
+        div()
+            .id(format!("plugin_toggle_{id}"))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .cursor_pointer()
+            .on_click(move |_, window, cx| on_change(next, window, cx))
+            .child(label(text, theme))
+            .child(
+                div()
+                    .w(px(38.0))
+                    .h(px(22.0))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(if enabled { theme.accent } else { theme.surface })
+                    .flex()
+                    .items_center()
+                    .justify_start()
+                    .px(px(2.0))
+                    .child(
+                        div()
+                            .size(px(14.0))
+                            .rounded_full()
+                            .bg(if enabled {
+                                theme.toggle_thumb_active
+                            } else {
+                                theme.toggle_thumb_inactive
+                            })
+                            .when(enabled, |this| this.ml(px(14.0))),
+                    ),
+            )
+    }
+
+    /// A compact controlled dropdown. `expanded` and the selected index remain
+    /// plugin-owned state; options report their index through `on_select`.
+    pub fn select(
+        id: &'static str,
+        options: &[String],
+        selected: usize,
+        expanded: bool,
+        theme: &PluginTheme,
+        on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + Clone + 'static,
+        on_select: impl Fn(usize, &mut Window, &mut App) + Clone + 'static,
+    ) -> impl IntoElement {
+        let selected_text = options
+            .get(selected)
+            .cloned()
+            .unwrap_or_else(|| "Select...".to_owned());
+        let mut select = div()
+            .id(format!("plugin_select_{id}"))
+            .w_full()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.input_background)
+            .text_sm()
+            .text_color(theme.text)
+            .cursor_pointer()
+            .on_click(on_toggle.clone())
+            .child(selected_text);
+
+        if expanded {
+            select = select.child(
+                div()
+                    .mt_1()
+                    .p_1()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.dropdown_background)
+                    .flex()
+                    .flex_col()
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .children(options.iter().enumerate().map(|(index, option)| {
+                        let on_select = on_select.clone();
+                        div()
+                            .id(format!("plugin_select_{id}_{index}"))
+                            .w_full()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .text_sm()
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(theme.text)
+                            .bg(if index == selected {
+                                theme.dropdown_selected_background
+                            } else {
+                                theme.dropdown_background
+                            })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.dropdown_hover_background))
+                            .on_click(move |_, window, cx| {
+                                cx.stop_propagation();
+                                on_select(index, window, cx);
+                            })
+                            .child(option.clone())
+                    })),
+            );
+        }
+        select
+    }
+}
