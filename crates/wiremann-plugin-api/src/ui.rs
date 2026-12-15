@@ -67,6 +67,7 @@ pub mod components {
     ) -> impl IntoElement {
         div()
             .id(format!("plugin_button_{id}"))
+            .debug_selector(move || format!("plugin_button_{id}"))
             .px_3()
             .py_2()
             .rounded_md()
@@ -162,9 +163,11 @@ pub mod components {
         selected: usize,
         expanded: bool,
         theme: &PluginTheme,
-        on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + Clone + 'static,
-        on_select: impl Fn(usize, &mut Window, &mut App) + Clone + 'static,
+        on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+        on_select: impl Fn(usize, &mut Window, &mut App) + 'static,
     ) -> impl IntoElement {
+        let on_select: std::rc::Rc<dyn Fn(usize, &mut Window, &mut App)> =
+            std::rc::Rc::new(on_select);
         let selected_text = options
             .get(selected)
             .cloned()
@@ -181,7 +184,7 @@ pub mod components {
             .text_sm()
             .text_color(theme.text)
             .cursor_pointer()
-            .on_click(on_toggle.clone())
+            .on_click(on_toggle)
             .child(selected_text);
 
         if expanded {
@@ -197,7 +200,7 @@ pub mod components {
                     .flex_col()
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .children(options.iter().enumerate().map(|(index, option)| {
-                        let on_select = on_select.clone();
+                        let on_select = std::rc::Rc::clone(&on_select);
                         div()
                             .id(format!("plugin_select_{id}_{index}"))
                             .w_full()
