@@ -1,6 +1,7 @@
 use gpui::{
-    AnyView, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
-    ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px, rems,
+    AnyView, AppContext, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Render, ScrollHandle, StatefulInteractiveElement, Styled, Window, WindowBounds, WindowHandle,
+    WindowOptions, div, px, rems, size,
 };
 
 use crate::{
@@ -17,7 +18,7 @@ use crate::{
 
 pub struct PluginsSection {
     scroll_handle: ScrollHandle,
-    plugin_view: Option<(String, AnyView)>,
+    plugin_window: Option<(String, WindowHandle<PluginViewWindow>)>,
     view_notice: Option<String>,
 }
 
@@ -25,7 +26,7 @@ impl PluginsSection {
     pub fn new(_cx: &mut Context<Self>) -> Self {
         Self {
             scroll_handle: ScrollHandle::new(),
-            plugin_view: None,
+            plugin_window: None,
             view_notice: None,
         }
     }
@@ -39,11 +40,11 @@ impl PluginsSection {
     fn set_enabled(plugin_id: &str, enabled: bool, this: &mut Self, cx: &mut Context<Self>) {
         if !enabled
             && this
-                .plugin_view
+                .plugin_window
                 .as_ref()
-                .is_some_and(|(view_plugin_id, _)| view_plugin_id == plugin_id)
+                .is_some_and(|(id, _)| id == plugin_id)
         {
-            this.plugin_view = None;
+            Self::close_plugin_window(this, cx);
             this.view_notice = None;
         }
 
@@ -67,21 +68,60 @@ impl PluginsSection {
         cx.notify();
     }
 
-    fn create_plugin_view(plugin_id: &str, this: &mut Self, cx: &mut Context<Self>) {
+    fn close_plugin_window(this: &mut Self, cx: &mut Context<Self>) {
+        if let Some((_, window)) = this.plugin_window.take() {
+            let _ = window.update(cx, |_, window, _| window.remove_window());
+        }
+    }
+
+    fn create_plugin_view(
+        plugin_id: &str,
+        plugin_name: &str,
+        this: &mut Self,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((open_plugin_id, window)) = &this.plugin_window {
+            if open_plugin_id == plugin_id
+                && window
+                    .update(cx, |_, window, _| window.activate_window())
+                    .is_ok()
+            {
+                return;
+            }
+        }
+        Self::close_plugin_window(this, cx);
+
         let manager = cx.global::<PluginManagerHandle>().0.clone();
         let context = crate::plugins::PluginUiContext::from(cx.global::<Theme>());
         match manager.create_plugin_view_with_context(plugin_id, &mut *cx, context) {
             Ok(Some(view)) => {
-                this.plugin_view = Some((plugin_id.to_owned(), view));
-                this.view_notice = None;
+                let plugin_id = plugin_id.to_owned();
+                let title = format!("{plugin_name} — Wiremann Plugin");
+                let background = context.theme.background;
+                let options = WindowOptions {
+                    window_bounds: Some(WindowBounds::centered(size(px(720.0), px(520.0)), cx)),
+                    window_min_size: Some(size(px(420.0), px(320.0))),
+                    ..WindowOptions::default()
+                };
+                match cx.open_window(options, move |window, cx| {
+                    window.set_window_title(&title);
+                    cx.new(|_| PluginViewWindow { view, background })
+                }) {
+                    Ok(window) => {
+                        this.plugin_window = Some((plugin_id, window));
+                        this.view_notice = None;
+                    }
+                    Err(error) => {
+                        tracing::warn!(plugin = %plugin_id, %error, "failed to open plugin view window");
+                        this.view_notice = Some(format!("Could not open plugin view: {error}"));
+                    }
+                }
             }
             Ok(None) => {
-                this.plugin_view = None;
                 this.view_notice = Some("This plugin does not provide a view".to_owned());
             }
             Err(error) => {
                 tracing::warn!(plugin = plugin_id, %error, "failed to create plugin view");
-                this.plugin_view = None;
                 this.view_notice = Some(error.to_string());
             }
         }
@@ -118,6 +158,7 @@ impl PluginsSection {
             .unwrap_or_else(|| "No description provided".to_owned());
         let error = plugin.error.clone();
         let view_plugin_id = plugin_id.clone();
+        let view_plugin_name = plugin.name.clone();
         let enabled_plugin_id = plugin_id.clone();
 
         let mut left = div()
@@ -187,7 +228,12 @@ impl PluginsSection {
                             .border_color(theme.settings_border)
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                Self::create_plugin_view(&view_plugin_id, this, cx);
+                                Self::create_plugin_view(
+                                    &view_plugin_id,
+                                    &view_plugin_name,
+                                    this,
+                                    cx,
+                                );
                             }))
                             .child("View"),
                     )
@@ -242,26 +288,7 @@ impl Render for PluginsSection {
                     }),
             );
 
-        if let Some((plugin_id, view)) = &self.plugin_view {
-            content = content.child(
-                div()
-                    .mt_4()
-                    .w_full()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.settings_border)
-                    .bg(theme.settings_control_bg)
-                    .child(
-                        div()
-                            .px_4()
-                            .py_2()
-                            .text_sm()
-                            .text_color(theme.settings_text)
-                            .child(format!("View from {plugin_id}")),
-                    )
-                    .child(view.clone()),
-            );
-        } else if let Some(notice) = &self.view_notice {
+        if let Some(notice) = &self.view_notice {
             content = content.child(
                 div()
                     .mt_4()
@@ -320,5 +347,20 @@ impl Render for PluginsSection {
                     ),
             )
             .child(content)
+    }
+}
+
+struct PluginViewWindow {
+    view: AnyView,
+    background: gpui::Rgba,
+}
+
+impl Render for PluginViewWindow {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .p_4()
+            .bg(self.background)
+            .child(self.view.clone())
     }
 }
