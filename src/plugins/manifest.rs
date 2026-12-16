@@ -17,6 +17,8 @@ struct RawManifest {
     version: String,
     author: Option<String>,
     description: Option<String>,
+    icon: Option<PathBuf>,
+    action_label: Option<String>,
     api_version: u32,
     abi_revision: u32,
     target: String,
@@ -39,6 +41,8 @@ pub(super) struct PluginManifest {
     pub version: String,
     pub author: Option<String>,
     pub description: Option<String>,
+    pub icon_path: Option<PathBuf>,
+    pub action_label: Option<String>,
     pub events: Vec<EventTopic>,
     pub library_path: PathBuf,
 }
@@ -75,6 +79,12 @@ pub(super) fn read_and_validate(package_dir: &Path) -> Result<PluginManifest, Pl
         .map(|description| {
             validate_text("description", description).map(|()| description.to_owned())
         })
+        .transpose()
+        .map_err(|error| PluginLoadFailure::new(manifest_path.clone(), error))?;
+    let action_label = raw
+        .action_label
+        .as_deref()
+        .map(|label| validate_text("action_label", label).map(|()| label.to_owned()))
         .transpose()
         .map_err(|error| PluginLoadFailure::new(manifest_path.clone(), error))?;
     validate_version(&raw.version)
@@ -131,6 +141,12 @@ pub(super) fn read_and_validate(package_dir: &Path) -> Result<PluginManifest, Pl
             format!("invalid library path: {error}"),
         )
     })?;
+    let icon_path = raw
+        .icon
+        .as_deref()
+        .map(|icon| resolve_icon_path(package_dir, icon))
+        .transpose()
+        .map_err(|error| PluginLoadFailure::new(manifest_path.clone(), error))?;
 
     if raw.events.is_empty() {
         return Err(PluginLoadFailure::new(
@@ -154,9 +170,33 @@ pub(super) fn read_and_validate(package_dir: &Path) -> Result<PluginManifest, Pl
         version: raw.version,
         author,
         description,
+        icon_path,
+        action_label,
         events,
         library_path: raw.library,
     })
+}
+
+fn resolve_icon_path(package_dir: &Path, icon: &Path) -> Result<PathBuf, String> {
+    if icon.as_os_str().is_empty()
+        || icon
+            .components()
+            .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return Err("plugin icon must be a package-relative path".to_owned());
+    }
+
+    let package_root = package_dir
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve plugin package directory for icon: {error}"))?;
+    let icon_path = package_dir
+        .join(icon)
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve plugin icon: {error}"))?;
+    if !icon_path.starts_with(package_root) {
+        return Err("plugin icon resolves outside its package".to_owned());
+    }
+    Ok(icon_path)
 }
 
 fn validate_id(id: &str) -> Result<(), String> {
