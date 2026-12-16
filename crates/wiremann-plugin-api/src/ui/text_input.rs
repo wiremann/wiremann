@@ -12,6 +12,7 @@ use gpui::{
 };
 
 use super::PluginTheme;
+use super::animation::{MotionExt, interactive_transition};
 
 type ChangeHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
 
@@ -536,13 +537,14 @@ impl gpui::RenderOnce for PluginTextInput {
         });
 
         div()
-            .id(self.id)
+            .id(self.id.clone())
             .w_full()
-            .h(px(40.0))
+            .h(px(44.0))
             .px_3()
             .flex()
             .items_center()
-            .rounded_md()
+            .gap_3()
+            .rounded_lg()
             .border_1()
             .border_color(if is_focused {
                 theme.input_focus_border
@@ -559,6 +561,7 @@ impl gpui::RenderOnce for PluginTextInput {
             .cursor_text()
             .track_focus(&focus_handle)
             .key_context("TextBox")
+            .hover(|style| style.bg(theme.surface_hover))
             .on_mouse_down(
                 MouseButton::Left,
                 window.listener_for(&state, |state, event, window, cx| {
@@ -605,6 +608,8 @@ impl gpui::RenderOnce for PluginTextInput {
                 }
                 cx.stop_propagation();
             })
+            .motion(format!("plugin_text_box_{}", self.id))
+            .transition(interactive_transition())
             .child(
                 div()
                     .relative()

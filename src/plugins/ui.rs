@@ -13,7 +13,7 @@ impl From<&Theme> for PluginUiContext {
                 border: theme.settings_border,
                 accent: theme.settings_accent,
                 destructive: theme.settings_destructive,
-                input_background: theme.settings_dropdown_control_bg,
+                input_background: theme.settings_control_bg,
                 input_focus_border: theme.settings_accent,
                 input_text: theme.settings_text,
                 input_placeholder: theme.settings_muted,
