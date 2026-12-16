@@ -10,7 +10,7 @@ use std::{
 use super::PluginManager;
 use crate::plugins::{PluginRuntimeState, PluginUiContext};
 use gpui::ParentElement;
-use wiremann_plugin_api::{PlaybackState, PluginEvent, TrackKey};
+use wiremann_plugin_api::{PlaybackState, PluginEvent, TrackKey, TrackMetadata};
 
 const _: () = assert!(cfg!(panic = "unwind"), "panic test requires unwind mode");
 
@@ -18,6 +18,18 @@ static NEXT_TEST: AtomicU64 = AtomicU64::new(0);
 static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 struct TestDir(PathBuf);
+
+fn track_changed(key: u8) -> PluginEvent {
+    PluginEvent::TrackChanged {
+        track: TrackMetadata {
+            key: TrackKey([key; 16]),
+            title: "Test track".to_owned(),
+            artists: vec!["Test artist".to_owned()],
+            album: Some("Test album".to_owned()),
+            duration: Duration::from_secs(180),
+        },
+    }
+}
 
 impl TestDir {
     fn new() -> Self {
@@ -203,9 +215,7 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
     assert!(read_log(&log_path).contains("initialized"));
 
     let publisher = manager.publisher();
-    assert!(publisher.publish(PluginEvent::TrackChanged {
-        track: TrackKey([0x2a; 16]),
-    }));
+    assert!(publisher.publish(track_changed(0x2a)));
     assert!(publisher.publish(PluginEvent::PlaybackStateChanged {
         state: PlaybackState::Playing,
     }));
@@ -228,9 +238,7 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
     let before_disable = read_log(&log_path);
     assert!(manager.disable("org.wiremann.example.logger"));
     assert!(!manager.is_active("org.wiremann.example.logger"));
-    assert!(publisher.publish(PluginEvent::TrackChanged {
-        track: TrackKey([0x3b; 16]),
-    }));
+    assert!(publisher.publish(track_changed(0x3b)));
     thread::sleep(Duration::from_millis(100));
     assert_eq!(read_log(&log_path), before_disable + "disabled\n");
     assert!(manager.enable("org.wiremann.example.logger"));
@@ -245,15 +253,11 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
             .any(|plugin| plugin.id == "org.wiremann.example.logger"
                 && plugin.state == PluginRuntimeState::Enabled)
     );
-    assert!(publisher.publish(PluginEvent::TrackChanged {
-        track: TrackKey([0x44; 16]),
-    }));
+    assert!(publisher.publish(track_changed(0x44)));
     wait_for(|| read_log(&log_path).contains("track changed: 444444"));
     assert_eq!(manager.loaded_plugin_count(), 2);
     manager.shutdown();
-    assert!(!publisher.publish(PluginEvent::TrackChanged {
-        track: TrackKey([0x4c; 16]),
-    }));
+    assert!(!publisher.publish(track_changed(0x4c)));
     assert_eq!(manager.loaded_plugin_count(), 2);
     assert_eq!(
         manager.plugin_abi_after_shutdown("org.wiremann.example.logger"),
@@ -589,13 +593,7 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
     set_plugin_environment("event-panic", &event_panic_log);
     let event_panic_manager = PluginManager::load_from_root(&event_panic_root);
     wait_for(|| event_panic_manager.is_active("org.wiremann.example.logger"));
-    assert!(
-        event_panic_manager
-            .publisher()
-            .publish(PluginEvent::TrackChanged {
-                track: TrackKey([1; 16]),
-            })
-    );
+    assert!(event_panic_manager.publisher().publish(track_changed(1)));
     wait_for(|| {
         event_panic_manager
             .failures()
@@ -615,13 +613,7 @@ fn dynamic_plugin_lifecycle_and_failure_isolation() {
     set_plugin_environment("stuck-event", &stuck_log);
     let stuck_manager = PluginManager::load_from_root(&stuck_root);
     wait_for(|| stuck_manager.is_active("org.wiremann.example.logger"));
-    assert!(
-        stuck_manager
-            .publisher()
-            .publish(PluginEvent::TrackChanged {
-                track: TrackKey([9; 16]),
-            })
-    );
+    assert!(stuck_manager.publisher().publish(track_changed(9)));
     wait_for(|| read_log(&stuck_log).contains("blocking in event callback"));
     let started = Instant::now();
     stuck_manager.shutdown();

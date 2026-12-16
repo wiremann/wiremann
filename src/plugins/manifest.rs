@@ -29,6 +29,7 @@ struct RawManifest {
 enum RawEventTopic {
     TrackChanged,
     PlaybackStateChanged,
+    PlaybackProgress,
 }
 
 #[derive(Debug)]
@@ -143,6 +144,7 @@ pub(super) fn read_and_validate(package_dir: &Path) -> Result<PluginManifest, Pl
         .map(|event| match event {
             RawEventTopic::TrackChanged => EventTopic::TrackChanged,
             RawEventTopic::PlaybackStateChanged => EventTopic::PlaybackStateChanged,
+            RawEventTopic::PlaybackProgress => EventTopic::PlaybackProgress,
         })
         .collect();
 

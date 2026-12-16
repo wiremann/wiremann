@@ -1,7 +1,7 @@
 use std::{env, fs, hash::Hasher, path::PathBuf, process::Command};
 
 const API_VERSION: u32 = 1;
-const ABI_REVISION: u32 = 7;
+const ABI_REVISION: u32 = 8;
 const GPUI_REVISION: &str = "afcb6bf3c73ed5a33077dc8544d7b6db9cb90619";
 
 fn main() {

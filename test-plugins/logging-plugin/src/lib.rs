@@ -1,11 +1,4 @@
-use std::{
-    fs::OpenOptions,
-    io::Write,
-    path::PathBuf,
-    sync::Mutex,
-    thread,
-    time::Duration,
-};
+use std::{fs::OpenOptions, io::Write, path::PathBuf, sync::Mutex, thread, time::Duration};
 
 use wiremann_plugin_api::{
     Plugin, PluginAbiInfo, PluginError, PluginEvent, catch_plugin_panic,
@@ -59,10 +52,19 @@ impl Plugin for LoggingPlugin {
             }
             match event {
                 PluginEvent::TrackChanged { track } => {
-                    self.record(&format!("track changed: {}", hex_track(track.0)));
+                    self.record(&format!("track changed: {}", hex_track(track.key.0)));
                 }
                 PluginEvent::PlaybackStateChanged { state } => {
                     self.record(&format!("playback state changed: {state:?}"));
+                }
+                PluginEvent::PlaybackProgress {
+                    track, position, ..
+                } => {
+                    self.record(&format!(
+                        "playback progress: {} at {}s",
+                        hex_track(track.key.0),
+                        position.as_secs()
+                    ));
                 }
             }
         })
@@ -275,8 +277,7 @@ impl Render for PluginDemoView {
                 },
             ))
             .child(
-                PluginTextInput::new(&self.input, "plugin-name", theme)
-                    .placeholder("Type here..."),
+                PluginTextInput::new(&self.input, "plugin-name", theme).placeholder("Type here..."),
             )
     }
 }

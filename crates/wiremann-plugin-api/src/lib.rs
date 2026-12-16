@@ -103,11 +103,22 @@ impl PluginActivation {
 pub enum EventTopic {
     TrackChanged,
     PlaybackStateChanged,
+    PlaybackProgress,
 }
 
 /// Opaque, owned identifier copied from Wiremann's internal track ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TrackKey(pub [u8; 16]);
+
+/// Owned playback metadata copied from Wiremann's library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackMetadata {
+    pub key: TrackKey,
+    pub title: String,
+    pub artists: Vec<String>,
+    pub album: Option<String>,
+    pub duration: std::time::Duration,
+}
 
 /// Public playback states. No Wiremann controller or audio types cross the API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,8 +131,18 @@ pub enum PlaybackState {
 /// Owned application events delivered on a plugin worker thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginEvent {
-    TrackChanged { track: TrackKey },
-    PlaybackStateChanged { state: PlaybackState },
+    TrackChanged {
+        track: TrackMetadata,
+    },
+    PlaybackStateChanged {
+        state: PlaybackState,
+    },
+    /// Sampled playback position, emitted at most once per second while playing.
+    PlaybackProgress {
+        track: TrackMetadata,
+        position: std::time::Duration,
+        observed_at_unix_seconds: u64,
+    },
 }
 
 impl PluginEvent {
@@ -130,6 +151,7 @@ impl PluginEvent {
         match self {
             Self::TrackChanged { .. } => EventTopic::TrackChanged,
             Self::PlaybackStateChanged { .. } => EventTopic::PlaybackStateChanged,
+            Self::PlaybackProgress { .. } => EventTopic::PlaybackProgress,
         }
     }
 }
@@ -284,7 +306,13 @@ mod tests {
     fn event_topic_is_derived_from_event() {
         assert_eq!(
             PluginEvent::TrackChanged {
-                track: TrackKey([1; 16]),
+                track: TrackMetadata {
+                    key: TrackKey([1; 16]),
+                    title: "title".to_owned(),
+                    artists: vec!["artist".to_owned()],
+                    album: None,
+                    duration: std::time::Duration::from_secs(120),
+                },
             }
             .topic(),
             EventTopic::TrackChanged

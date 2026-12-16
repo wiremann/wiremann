@@ -8,9 +8,9 @@ use crate::{
 use gpui::{App, Entity};
 use std::{
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use wiremann_plugin_api::{PlaybackState, PluginEvent, TrackKey};
+use wiremann_plugin_api::{PlaybackState, PluginEvent, TrackKey, TrackMetadata};
 
 use crate::plugins::PluginEventPublisher;
 
@@ -25,14 +25,19 @@ pub fn spawn_event_loop(
     cx.spawn(async move |cx| {
         let mut last_pos_request = Instant::now();
         let mut last_track_ended_request = Instant::now();
+        let mut last_plugin_progress = Instant::now();
 
         loop {
             while let Ok(e) = controller.audio_rx.try_recv() {
                 match &e {
                     crate::controller::events::AudioEvent::TrackLoaded(track_id, _) => {
-                        let _ = plugin_events.publish(PluginEvent::TrackChanged {
-                            track: TrackKey(track_id.0),
+                        let metadata = cx.update(|cx| {
+                            let state = controller.state.read(cx);
+                            track_metadata(&state, *track_id)
                         });
+                        if let Some(track) = metadata {
+                            let _ = plugin_events.publish(PluginEvent::TrackChanged { track });
+                        }
                     }
                     crate::controller::events::AudioEvent::PlaybackStatus(status) => {
                         let state = match status {
@@ -53,6 +58,33 @@ pub fn spawn_event_loop(
                 arc_res.update(cx, |res_handler, cx| {
                     res_handler.handle(cx, Event::Audio(e));
                 });
+            }
+
+            if last_plugin_progress.elapsed() >= Duration::from_secs(1) {
+                let progress = cx.update(|cx| {
+                    let state = controller.state.read(cx);
+                    if state.playback.status != crate::controller::state::PlaybackStatus::Playing {
+                        return None;
+                    }
+                    state.playback.current.and_then(|track_id| {
+                        Some((
+                            track_metadata(&state, track_id)?,
+                            state.playback.position,
+                            SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_secs(),
+                        ))
+                    })
+                });
+                if let Some((track, position, observed_at_unix_seconds)) = progress {
+                    let _ = plugin_events.publish(PluginEvent::PlaybackProgress {
+                        track,
+                        position,
+                        observed_at_unix_seconds,
+                    });
+                }
+                last_plugin_progress = Instant::now();
             }
 
             while let Ok(e) = controller.scanner_rx.try_recv() {
@@ -109,6 +141,34 @@ pub fn spawn_event_loop(
         }
     })
     .detach();
+}
+
+fn track_metadata(
+    state: &crate::controller::state::AppState,
+    track_id: crate::controller::state::TrackId,
+) -> Option<TrackMetadata> {
+    let track = state.library.tracks.get(&track_id)?;
+    Some(TrackMetadata {
+        key: TrackKey(track_id.0),
+        title: track.title.to_string(),
+        artists: track
+            .artists
+            .iter()
+            .filter_map(|artist_id| {
+                state
+                    .library
+                    .artists
+                    .get(artist_id)
+                    .map(|artist| artist.name.to_string())
+            })
+            .collect(),
+        album: state
+            .library
+            .albums
+            .get(&track.album)
+            .map(|album| album.name.to_string()),
+        duration: track.duration,
+    })
 }
 
 pub fn subscribe_controller_events(
