@@ -2,8 +2,6 @@
 set -eu
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-plugin_id="org.wiremann.example.logger"
-plugin_version="1.0.0"
 
 if [ "$#" -gt 1 ]; then
     printf 'Usage: %s [plugin-root]\n' "$0" >&2
@@ -19,21 +17,27 @@ else
     plugin_root="$data_home/wiremann/plugins"
 fi
 
-package_dir="$repo_root/target/plugin-package/$plugin_id/$plugin_version"
-installed_id_dir="$plugin_root/$plugin_id"
-installed_package_dir="$installed_id_dir/$plugin_version"
-
 sh "$repo_root/scripts/package-sample-plugin.sh"
-mkdir -p "$installed_id_dir"
-for installed_version in "$installed_id_dir"/*; do
-    [ -d "$installed_version" ] || continue
-    if [ "$installed_version" != "$installed_package_dir" ]; then
-        printf 'Another version of %s is installed at %s; remove it before installing %s\n' \
-            "$plugin_id" "$installed_version" "$plugin_version" >&2
-        exit 1
-    fi
-done
+install_plugin() {
+    plugin_id=$1
+    plugin_version=1.0.0
+    package_dir="$repo_root/target/plugin-package/$plugin_id/$plugin_version"
+    installed_id_dir="$plugin_root/$plugin_id"
+    installed_package_dir="$installed_id_dir/$plugin_version"
 
-mkdir -p "$installed_package_dir"
-cp -R "$package_dir/." "$installed_package_dir/"
-printf 'Installed %s %s under %s\n' "$plugin_id" "$plugin_version" "$plugin_root"
+    mkdir -p "$installed_id_dir"
+    for installed_version in "$installed_id_dir"/*; do
+        [ -d "$installed_version" ] || continue
+        if [ "$installed_version" != "$installed_package_dir" ]; then
+            printf 'Another version of %s is installed at %s; remove it before installing %s\n' \
+                "$plugin_id" "$installed_version" "$plugin_version" >&2
+            return 1
+        fi
+    done
+    mkdir -p "$installed_package_dir"
+    cp -R "$package_dir/." "$installed_package_dir/"
+    printf 'Installed %s %s under %s\n' "$plugin_id" "$plugin_version" "$plugin_root"
+}
+
+install_plugin "org.wiremann.example.logger"
+install_plugin "org.wiremann.listenbrainz"
