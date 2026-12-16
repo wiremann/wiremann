@@ -1,7 +1,7 @@
 use gpui::{
-    AnyView, AppContext, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, ScrollHandle, StatefulInteractiveElement, Styled, Window, WindowBounds, WindowHandle,
-    WindowOptions, div, px, rems, size,
+    AnyView, AppContext, Context, FontWeight, InteractiveElement, IntoElement, ObjectFit,
+    ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage, Window,
+    WindowBounds, WindowHandle, WindowOptions, div, img, px, rems, size,
 };
 
 use crate::{
@@ -136,11 +136,10 @@ impl PluginsSection {
     fn plugin_row(plugin: PluginStatus, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let plugin_id = plugin.id.clone();
         let enabled = plugin.desired_enabled;
-        let toggle_id = plugin.id.replace('.', "-");
         let state_label = match plugin.state {
             PluginRuntimeState::Initializing => "Initializing",
             PluginRuntimeState::Enabling => "Enabling",
-            PluginRuntimeState::Enabled => "Enabled",
+            PluginRuntimeState::Enabled => "Running",
             PluginRuntimeState::Disabling => "Disabling",
             PluginRuntimeState::Disabled => "Disabled",
             PluginRuntimeState::Failed => "Failed",
@@ -149,13 +148,12 @@ impl PluginsSection {
         };
         let state_color = match plugin.state {
             PluginRuntimeState::Enabled => theme.settings_accent,
+            PluginRuntimeState::Disabled | PluginRuntimeState::Failed => theme.settings_destructive,
             PluginRuntimeState::Initializing
             | PluginRuntimeState::Enabling
             | PluginRuntimeState::Disabling
-            | PluginRuntimeState::Disabled
             | PluginRuntimeState::ShuttingDown
             | PluginRuntimeState::Stopped => theme.settings_muted,
-            PluginRuntimeState::Failed => theme.settings_destructive,
         };
         let author = plugin.author.unwrap_or_else(|| "Unknown author".to_owned());
         let description = plugin
@@ -164,74 +162,124 @@ impl PluginsSection {
         let error = plugin.error.clone();
         let view_plugin_id = plugin_id.clone();
         let view_plugin_name = plugin.name.clone();
-        let enabled_plugin_id = plugin_id.clone();
+        let toggle_id = plugin.id.replace('.', "-");
+        let action_label = plugin.action_label.unwrap_or_else(|| "View".to_owned());
 
-        let mut left = div()
+        let title = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(
+                div()
+                    .text_base()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme.settings_text)
+                    .child(plugin.name),
+            )
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(state_color)
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(state_color)
+                    .child(state_label),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.settings_muted)
+                    .child(plugin.version),
+            );
+        let mut details = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
+            .justify_center()
             .gap_1()
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(theme.settings_text)
-                            .child(plugin.name),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.settings_muted)
-                            .child(plugin.version),
-                    ),
-            )
+            .child(div().flex().items_center().gap_3().child(title))
             .child(
                 div()
                     .text_xs()
                     .text_color(theme.settings_muted)
-                    .child(format!("{author} — {description}")),
+                    .child(format!("by {author}")),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.settings_muted)
+                    .child(description),
             );
         if let Some(error) = error {
-            left = left.child(
+            details = details.child(
                 div()
-                    .mt_1()
                     .text_xs()
                     .text_color(theme.settings_destructive)
                     .child(error),
             );
         }
 
+        let plugin_icon = match plugin.icon_path {
+            Some(path) => img(path)
+                .w(px(88.0))
+                .self_stretch()
+                .rounded_lg()
+                .object_fit(ObjectFit::Contain)
+                .into_any_element(),
+            None => div()
+                .w(px(88.0))
+                .self_stretch()
+                .rounded_lg()
+                .border_1()
+                .border_color(theme.settings_border)
+                .bg(theme.settings_control_bg)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    icon(Icons::Plugins)
+                        .size_7()
+                        .text_color(theme.settings_muted),
+                )
+                .into_any_element(),
+        };
+
         div()
             .w_full()
-            .px_4()
+            .px_3()
             .py_3()
-            .border_b_1()
+            .rounded_lg()
+            .border_1()
             .border_color(theme.settings_border)
+            .bg(theme.settings_control_bg)
             .flex()
-            .items_center()
+            .items_stretch()
             .gap_4()
-            .child(left)
+            .child(plugin_icon)
+            .child(details)
             .child(
                 div()
                     .flex()
-                    .items_center()
+                    .flex_col()
+                    .items_end()
+                    .justify_center()
                     .gap_3()
-                    .child(div().text_xs().text_color(state_color).child(state_label))
                     .child(
                         div()
                             .id(format!("plugin-view-{plugin_id}"))
-                            .px_2()
-                            .py_1()
+                            .px_4()
+                            .py_2()
                             .rounded_md()
                             .border_1()
                             .border_color(theme.settings_border)
+                            .text_sm()
+                            .text_color(theme.settings_text)
                             .cursor_pointer()
+                            .hover(|style| style.bg(theme.settings_control_bg_hover))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 Self::create_plugin_view(
                                     &view_plugin_id,
@@ -240,18 +288,30 @@ impl PluginsSection {
                                     cx,
                                 );
                             }))
-                            .child("View"),
+                            .child(action_label),
                     )
-                    .child(toggle(&toggle_id, enabled, theme, {
-                        let plugin_id = enabled_plugin_id;
-                        let entity = cx.entity();
-                        move |_, _, app_cx| {
-                            let should_enable = !enabled;
-                            entity.update(app_cx, |this, cx| {
-                                Self::set_enabled(&plugin_id, should_enable, this, cx);
-                            });
-                        }
-                    })),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.settings_muted)
+                                    .child(if enabled { "Disable" } else { "Enable" }),
+                            )
+                            .child(toggle(&toggle_id, enabled, theme, {
+                                let plugin_id = plugin_id.clone();
+                                let entity = cx.entity();
+                                move |_, _, app_cx| {
+                                    let should_enable = !enabled;
+                                    entity.update(app_cx, |this, cx| {
+                                        Self::set_enabled(&plugin_id, should_enable, this, cx);
+                                    });
+                                }
+                            })),
+                    ),
             )
     }
 }
@@ -265,22 +325,26 @@ impl Render for PluginsSection {
         let mut content = div()
             .flex_1()
             .px_8()
-            .pb_4()
+            .pb_6()
+            .pt_2()
             .overflow_y_scroll()
             .track_scroll(&self.scroll_handle)
             .child(
                 div()
                     .w_full()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.settings_border)
-                    .bg(theme.settings_control_bg)
+                    .flex()
+                    .flex_col()
+                    .gap_3()
                     .children(if plugins.is_empty() {
                         vec![
                             div()
                                 .w_full()
                                 .px_4()
-                                .py_5()
+                                .py_8()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(theme.settings_border)
+                                .bg(theme.settings_control_bg)
                                 .text_sm()
                                 .text_color(theme.settings_muted)
                                 .child("No plugins discovered"),

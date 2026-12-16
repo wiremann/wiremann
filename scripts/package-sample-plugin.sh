@@ -18,6 +18,7 @@ package_plugin() {
     plugin_crate=$4
     plugin_library=$5
     plugin_events=$6
+    plugin_icon=${7:-}
     plugin_version=1.0.0
     library_name="$library_prefix$plugin_library.$library_extension"
     package_dir="$repo_root/target/plugin-package/$plugin_id/$plugin_version"
@@ -39,6 +40,10 @@ target = "$target"
 library = "lib/$library_name"
 events = [$plugin_events]
 EOF
+    if [ -n "$plugin_icon" ]; then
+        cp "$repo_root/test-plugins/$plugin_crate/$plugin_icon" "$package_dir/icon.png"
+        printf 'icon = "icon.png"\n' >> "$package_dir/wiremann-plugin.toml"
+    fi
     printf 'Packaged plugin: %s\n' "$package_dir"
 }
 
@@ -55,4 +60,5 @@ package_plugin \
     "Scrobbles local playback to ListenBrainz" \
     "listenbrainz-plugin" \
     "wiremann_listenbrainz_plugin" \
-    '"track_changed", "playback_state_changed", "playback_progress"'
+    '"track_changed", "playback_state_changed", "playback_progress"' \
+    "icon.png"
