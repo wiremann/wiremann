@@ -2,6 +2,7 @@ use gpui::{
     App, ClickEvent, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
+use wgpui_motion::prelude::MotionExt;
 
 mod text_input;
 pub use text_input::{PluginTextInput, PluginTextInputState};
@@ -35,6 +36,25 @@ pub struct PluginTheme {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PluginUiContext {
     pub theme: PluginTheme,
+}
+
+/// Motion utilities supported by Wiremann's plugin UI surface.
+pub mod animation {
+    use std::time::Duration;
+
+    pub use wgpui_motion::prelude::{MotionExt, Transition};
+
+    /// Short transition for control state and hover changes.
+    #[must_use]
+    pub fn interactive_transition() -> Transition {
+        Transition::new(Duration::from_millis(180))
+    }
+
+    /// Slightly longer transition for menus and content panels.
+    #[must_use]
+    pub fn panel_transition() -> Transition {
+        Transition::new(Duration::from_millis(240))
+    }
 }
 
 pub mod components {
@@ -79,6 +99,9 @@ pub mod components {
             .cursor_pointer()
             .hover(|style| style.bg(theme.surface_hover))
             .on_click(on_click)
+            .motion(format!("plugin_button_motion_{id}"))
+            .transition(animation::interactive_transition())
+            .while_pressed(|style| style.opacity(0.78))
             .child(text.into())
     }
 
@@ -92,6 +115,7 @@ pub mod components {
         let next = !checked;
         div()
             .id(format!("plugin_checkbox_{id}"))
+            .relative()
             .flex()
             .items_center()
             .gap_2()
@@ -99,7 +123,10 @@ pub mod components {
             .on_click(move |_, window, cx| on_change(next, window, cx))
             .child(
                 div()
-                    .size(px(18.0))
+                    .size(px(20.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .rounded_sm()
                     .border_1()
                     .border_color(if checked { theme.accent } else { theme.border })
@@ -107,7 +134,19 @@ pub mod components {
                         theme.accent
                     } else {
                         theme.input_background
-                    }),
+                    })
+                    .motion(format!("plugin_checkbox_box_{id}"))
+                    .transition(animation::interactive_transition())
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.background)
+                            .opacity(if checked { 1.0 } else { 0.0 })
+                            .motion(format!("plugin_checkbox_mark_{id}"))
+                            .transition(animation::interactive_transition())
+                            .child("✓"),
+                    ),
             )
             .child(label(text, theme))
     }
@@ -150,8 +189,12 @@ pub mod components {
                             } else {
                                 theme.toggle_thumb_inactive
                             })
-                            .when(enabled, |this| this.ml(px(14.0))),
-                    ),
+                            .when(enabled, |this| this.ml(px(14.0)))
+                            .motion(format!("plugin_toggle_thumb_{id}"))
+                            .transition(animation::interactive_transition()),
+                    )
+                    .motion(format!("plugin_toggle_track_{id}"))
+                    .transition(animation::interactive_transition()),
             )
     }
 
