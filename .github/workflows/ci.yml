@@ -89,7 +89,10 @@ jobs:
           set -euo pipefail
 
           expected_assets=(
+            "Wiremann-${APP_VERSION}-Linux-arm64.tar.gz"
+            "Wiremann-${APP_VERSION}-Linux-arm64.AppImage"
             "Wiremann-${APP_VERSION}-Linux-x86_64.tar.gz"
+            "Wiremann-${APP_VERSION}-Linux-x86_64.AppImage"
             "Wiremann-${APP_VERSION}-macOS-Apple-Portable.app.zip"
             "Wiremann-${APP_VERSION}-macOS-Intel-Portable.app.zip"
             "Wiremann-${APP_VERSION}-Windows-x64-Portable.exe"
