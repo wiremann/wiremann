@@ -157,6 +157,7 @@ fn ui_context(accent: gpui::Rgba) -> PluginUiContext {
     let border = gpui::rgb(0x555555);
     PluginUiContext {
         theme: wiremann_plugin_api::ui::PluginTheme {
+            font_family: "Space Grotesk",
             background: surface,
             surface,
             surface_hover: border,

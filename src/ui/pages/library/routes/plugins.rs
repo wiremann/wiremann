@@ -98,6 +98,7 @@ impl PluginsSection {
                 let plugin_id = plugin_id.to_owned();
                 let title = format!("{plugin_name} — Wiremann Plugin");
                 let background = context.theme.background;
+                let font_family = context.theme.font_family;
                 let options = WindowOptions {
                     window_bounds: Some(WindowBounds::centered(size(px(720.0), px(520.0)), cx)),
                     window_min_size: Some(size(px(420.0), px(320.0))),
@@ -105,7 +106,11 @@ impl PluginsSection {
                 };
                 match cx.open_window(options, move |window, cx| {
                     window.set_window_title(&title);
-                    cx.new(|_| PluginViewWindow { view, background })
+                    cx.new(|_| PluginViewWindow {
+                        view,
+                        background,
+                        font_family,
+                    })
                 }) {
                     Ok(window) => {
                         this.plugin_window = Some((plugin_id, window));
@@ -353,6 +358,7 @@ impl Render for PluginsSection {
 struct PluginViewWindow {
     view: AnyView,
     background: gpui::Rgba,
+    font_family: &'static str,
 }
 
 impl Render for PluginViewWindow {
@@ -360,6 +366,7 @@ impl Render for PluginViewWindow {
         div()
             .size_full()
             .p_4()
+            .font_family(self.font_family)
             .bg(self.background)
             .child(self.view.clone())
     }

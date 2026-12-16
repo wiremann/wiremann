@@ -10,6 +10,9 @@ pub use text_input::{PluginTextInput, PluginTextInputState};
 /// Small semantic palette copied from Wiremann's active theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PluginTheme {
+    /// Font inherited from the host UI; plugins can override it with another
+    /// static family name when building their own themed views.
+    pub font_family: &'static str,
     pub background: gpui::Rgba,
     pub surface: gpui::Rgba,
     pub surface_hover: gpui::Rgba,
@@ -78,11 +81,16 @@ pub mod components {
     }
 
     pub fn label(text: impl Into<SharedString>, theme: &PluginTheme) -> impl IntoElement {
-        div().text_sm().text_color(theme.text).child(text.into())
+        div()
+            .font_family(theme.font_family)
+            .text_sm()
+            .text_color(theme.text)
+            .child(text.into())
     }
 
     pub fn muted_label(text: impl Into<SharedString>, theme: &PluginTheme) -> impl IntoElement {
         div()
+            .font_family(theme.font_family)
             .text_xs()
             .text_color(theme.muted_text)
             .child(text.into())
@@ -96,6 +104,7 @@ pub mod components {
     ) -> impl IntoElement {
         div()
             .id(format!("plugin_button_{id}"))
+            .font_family(theme.font_family)
             .debug_selector(move || format!("plugin_button_{id}"))
             .px_3()
             .py_2()
@@ -124,6 +133,7 @@ pub mod components {
         let next = !checked;
         div()
             .id(format!("plugin_checkbox_{id}"))
+            .font_family(theme.font_family)
             .flex()
             .items_center()
             .gap_2()
@@ -176,6 +186,7 @@ pub mod components {
         let next = !enabled;
         div()
             .id(format!("plugin_toggle_{id}"))
+            .font_family(theme.font_family)
             .flex()
             .items_center()
             .justify_between()
@@ -232,6 +243,7 @@ pub mod components {
             .unwrap_or_else(|| "Select...".to_owned());
         let mut select = div()
             .id(format!("plugin_select_{id}"))
+            .font_family(theme.font_family)
             .relative()
             .w_full()
             .px_3()

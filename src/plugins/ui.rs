@@ -5,6 +5,7 @@ impl From<&Theme> for PluginUiContext {
     fn from(theme: &Theme) -> Self {
         Self {
             theme: PluginTheme {
+                font_family: "Space Grotesk",
                 background: theme.app_bg,
                 surface: theme.settings_control_bg,
                 surface_hover: theme.settings_control_bg_hover,

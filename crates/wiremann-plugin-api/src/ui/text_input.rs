@@ -538,6 +538,7 @@ impl gpui::RenderOnce for PluginTextInput {
 
         div()
             .id(self.id.clone())
+            .font_family(theme.font_family)
             .w_full()
             .h(px(44.0))
             .px_3()
