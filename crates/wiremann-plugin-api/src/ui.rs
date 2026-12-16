@@ -40,9 +40,6 @@ pub struct PluginUiContext {
 
 /// Motion utilities supported by Wiremann's plugin UI surface.
 pub mod animation {
-    use std::time::Duration;
-
-    use wgpui_motion::prelude::expo_in_out;
     pub use wgpui_motion::prelude::{MotionExt, Spring, Transition};
 
     /// Matches Wiremann's snappy control spring.
@@ -54,10 +51,10 @@ pub mod animation {
         })
     }
 
-    /// Matches Wiremann's page transition for menus and content panels.
+    /// Uses the same spring as controls and text-input focus transitions.
     #[must_use]
     pub fn panel_transition() -> Transition {
-        Transition::new(Duration::from_millis(300)).curve(expo_in_out())
+        interactive_transition()
     }
 }
 
@@ -275,8 +272,8 @@ pub mod components {
                         .on_click(|_, _, cx| cx.stop_propagation())
                         .motion(format!("plugin_select_menu_{id}"))
                         .transition(animation::panel_transition())
-                        .enter(|style| style.opacity(0.0).top(px(40.0)))
-                        .base(|style| style.opacity(1.0).top(px(44.0)))
+                        .enter(|style| style.opacity(0.0))
+                        .base(|style| style.opacity(1.0))
                         .children(options.iter().enumerate().map(|(index, option)| {
                             let on_select = std::rc::Rc::clone(&on_select);
                             div()
