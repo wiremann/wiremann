@@ -6,15 +6,27 @@ use std::{
 
 use gpui::{
     App, Bounds, Context, Element, ElementId, Entity, FocusHandle, GlobalElementId,
-    InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Rgba, SharedString, Style, Styled,
-    Task, TextColor, TextRun, WeakEntity, Window, div, fill, point, px, relative, size,
+    InspectorElementId, InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Rgba, SharedString,
+    Style, Styled, Task, TextColor, TextRun, WeakEntity, Window, div, fill, point, px, relative,
+    size,
 };
 
 use super::PluginTheme;
 use super::animation::{MotionExt, interactive_transition};
 
+gpui::actions!(plugin_text_input, [Paste]);
+
 type ChangeHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
+
+pub fn register_text_input_keybindings(cx: &mut App) {
+    let binding = if cfg!(target_os = "macos") {
+        "cmd-v"
+    } else {
+        "ctrl-v"
+    };
+    cx.bind_keys([KeyBinding::new(binding, Paste, Some("TextBox"))]);
+}
 
 const CARET_BLINK_INTERVAL: Duration = Duration::from_millis(1000);
 const CARET_TYPING_PAUSE: Duration = Duration::from_millis(400);
@@ -175,11 +187,17 @@ impl PluginTextInputState {
         &mut self,
         event: &gpui::KeyDownEvent,
         cx: &mut Context<Self>,
+        password: bool,
     ) -> (bool, bool) {
         self.note_activity(cx);
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
         let before = self.value.clone();
+        if (modifiers.control || modifiers.platform) && key == "v" {
+            return (false, false);
+        }
+        let word_modifier =
+            (modifiers.control || modifiers.platform) && !event.prefer_character_input;
         if let Some(text) = event.keystroke.key_char.as_deref() {
             let alt_graph = modifiers.control && modifiers.alt;
             let can_insert = event.prefer_character_input
@@ -197,8 +215,6 @@ impl PluginTextInputState {
             }
         }
 
-        let word_modifier =
-            (modifiers.control || modifiers.platform) && !event.prefer_character_input;
         let cursor = self.cursor();
         let has_selection = !self.selection.is_empty();
         match key {
@@ -267,23 +283,18 @@ impl PluginTextInputState {
                 self.selection_reversed = false;
             }
             "c" if word_modifier => {
-                if has_selection {
+                if has_selection && !password {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                         self.value[self.selection.clone()].to_string(),
                     ));
                 }
             }
             "x" if word_modifier => {
-                if has_selection {
+                if has_selection && !password {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                         self.value[self.selection.clone()].to_string(),
                     ));
                     self.replace_selection("");
-                }
-            }
-            "v" if word_modifier => {
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    self.replace_selection(&text);
                 }
             }
             _ => {}
@@ -291,12 +302,23 @@ impl PluginTextInputState {
         let handled = matches!(
             key,
             "left" | "right" | "home" | "end" | "backspace" | "delete"
-        ) || (word_modifier && matches!(key, "a" | "c" | "x" | "v"));
+        ) || (word_modifier && matches!(key, "a" | "c" | "x"));
         let changed = self.value != before;
         if handled {
             cx.notify();
         }
         (handled, changed)
+    }
+
+    fn paste_from_clipboard(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return false;
+        };
+        let changed = self.replace_selection(&text);
+        if changed {
+            cx.notify();
+        }
+        changed
     }
 }
 
@@ -395,6 +417,7 @@ pub struct PluginTextInput {
     id: SharedString,
     placeholder: SharedString,
     theme: PluginTheme,
+    password: bool,
     on_change: Option<ChangeHandler>,
 }
 
@@ -409,6 +432,7 @@ impl PluginTextInput {
             id: id.into(),
             placeholder: SharedString::default(),
             theme,
+            password: false,
             on_change: None,
         }
     }
@@ -416,6 +440,12 @@ impl PluginTextInput {
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    #[must_use]
+    pub fn password(mut self) -> Self {
+        self.password = true;
         self
     }
 
@@ -487,12 +517,18 @@ impl gpui::RenderOnce for PluginTextInput {
             }
         }
         let key_state = state.downgrade();
+        let paste_state = key_state.clone();
         let key_change = on_change;
+        let paste_change = key_change.clone();
         let theme = self.theme;
+        let password = self.password;
         let key_focus_handle = focus_handle.clone();
+        let paste_focus_handle = focus_handle.clone();
         let mouse_focus_handle = focus_handle.clone();
         let display_text = if value.is_empty() {
             self.placeholder.clone()
+        } else if password {
+            "*".repeat(value.len()).into()
         } else {
             value.clone()
         };
@@ -596,8 +632,8 @@ impl gpui::RenderOnce for PluginTextInput {
                 if !key_focus_handle.is_focused(window) {
                     return;
                 }
-                let Ok((_handled, changed, value)) = key_state.update(cx, |state, cx| {
-                    let (handled, changed) = state.update_from_key(event, cx);
+                let Ok((handled, changed, value)) = key_state.update(cx, |state, cx| {
+                    let (handled, changed) = state.update_from_key(event, cx, password);
                     (handled, changed, state.value.clone())
                 }) else {
                     return;
@@ -606,6 +642,26 @@ impl gpui::RenderOnce for PluginTextInput {
                     if let Some(handler) = &key_change {
                         handler(value, window, cx);
                     }
+                }
+                let modifiers = event.keystroke.modifiers;
+                let is_paste_shortcut =
+                    event.keystroke.key == "v" && (modifiers.control || modifiers.platform);
+                if handled || (password && !is_paste_shortcut) {
+                    cx.stop_propagation();
+                }
+            })
+            .on_action(move |_: &Paste, window, cx| {
+                if !paste_focus_handle.is_focused(window) {
+                    return;
+                }
+                let Ok((changed, value)) = paste_state.update(cx, |state, cx| {
+                    let changed = state.paste_from_clipboard(cx);
+                    (changed, state.value.clone())
+                }) else {
+                    return;
+                };
+                if changed && let Some(handler) = &paste_change {
+                    handler(value, window, cx);
                 }
                 cx.stop_propagation();
             })

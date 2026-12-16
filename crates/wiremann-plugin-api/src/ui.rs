@@ -5,7 +5,7 @@ use gpui::{
 use wgpui_motion::prelude::MotionExt;
 
 mod text_input;
-pub use text_input::{PluginTextInput, PluginTextInputState};
+pub use text_input::{PluginTextInput, PluginTextInputState, register_text_input_keybindings};
 
 /// Small semantic palette copied from Wiremann's active theme.
 #[derive(Clone, Copy, Debug, PartialEq)]

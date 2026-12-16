@@ -1,8 +1,6 @@
 use std::{
     collections::VecDeque,
-    fs::{self, OpenOptions},
-    io::Write,
-    path::PathBuf,
+    fs,
     sync::{
         Arc, Mutex,
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError},
@@ -12,6 +10,7 @@ use std::{
 };
 
 use directories::ProjectDirs;
+use keyring::{Entry, Error as KeyringError};
 use reqwest::blocking::Client;
 use serde::Serialize;
 use wiremann_plugin_api::{
@@ -38,7 +37,6 @@ struct ListenBrainzPlugin {
 #[derive(Default)]
 struct PluginState {
     token: Mutex<Option<String>>,
-    settings_path: Mutex<Option<PathBuf>>,
     view: Mutex<Option<WeakEntity<ListenBrainzView>>>,
 }
 
@@ -91,20 +89,34 @@ struct ActiveTrack {
 impl Plugin for ListenBrainzPlugin {
     fn initialize(&self) -> Result<(), PluginError> {
         catch_plugin_panic("initialization", || {
-            let path = settings_path()?;
-            let token = match fs::read_to_string(&path) {
-                Ok(contents) => {
-                    let token = contents.trim().to_owned();
-                    (!token.is_empty()).then_some(token)
+            let entry = credential_entry()?;
+            let legacy_path = legacy_token_path()?;
+            let token = match entry.get_password() {
+                Ok(token) => {
+                    remove_legacy_token(&legacy_path)?;
+                    Some(token)
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(KeyringError::NoEntry) => match read_legacy_token(&legacy_path)? {
+                    Some(contents) => {
+                        let token = contents.trim().to_owned();
+                        if !token.is_empty() {
+                            entry.set_password(&token).map_err(|error| {
+                                PluginError::new(format!(
+                                    "could not migrate token to the operating-system credential store: {error}"
+                                ))
+                            })?;
+                        }
+                        remove_legacy_token(&legacy_path)?;
+                        (!token.is_empty()).then_some(token)
+                    }
+                    None => None,
+                },
                 Err(error) => {
                     return Err(PluginError::new(format!(
-                        "could not read ListenBrainz settings: {error}"
+                        "could not access the operating-system credential store: {error}"
                     )));
                 }
             };
-            *lock(&self.state.settings_path) = Some(path);
             *lock(&self.state.token) = token;
             Ok(())
         })?
@@ -240,7 +252,8 @@ impl Render for ListenBrainzView {
             ))
             .child(
                 PluginTextInput::new(&self.input, "listenbrainz-token", theme)
-                    .placeholder("ListenBrainz user token"),
+                    .placeholder("ListenBrainz user token")
+                    .password(),
             )
             .child(components::button(
                 "save-listenbrainz-token",
@@ -248,17 +261,45 @@ impl Render for ListenBrainzView {
                 &theme,
                 move |_, _, cx| {
                     let token = input.read(cx).value().trim().to_owned();
-                    let result = save_token(&state, token);
+                    input.update(cx, |input, cx| input.set_value("", cx));
                     entity.update(cx, |view, cx| {
-                        view.status = match result {
-                            Ok(true) => {
-                                "Token saved. Scrobbling runs in the background.".to_owned()
-                            }
-                            Ok(false) => "Token removed.".to_owned(),
-                            Err(error) => format!("Could not save token: {error}"),
-                        };
+                        view.status = "Saving token to the system credential store...".to_owned();
                         cx.notify();
                     });
+                    let (sender, receiver) = async_channel::bounded(1);
+                    let credential_state = Arc::clone(&state);
+                    match std::thread::Builder::new()
+                        .name("listenbrainz-credentials".to_owned())
+                        .spawn(move || {
+                            let _ = sender.send_blocking(save_token(&credential_state, token));
+                        }) {
+                        Ok(_) => {
+                            let view = entity.downgrade();
+                            cx.spawn(async move |cx| {
+                                if let Ok(result) = receiver.recv().await {
+                                    let _ = view.update(cx, |view, cx| {
+                                        view.status = match result {
+                                            Ok(true) => {
+                                                "Token saved. Scrobbling runs in the background."
+                                                    .to_owned()
+                                            }
+                                            Ok(false) => "Token removed.".to_owned(),
+                                            Err(error) => format!("Could not save token: {error}"),
+                                        };
+                                        cx.notify();
+                                    });
+                                }
+                            })
+                            .detach();
+                        }
+                        Err(error) => {
+                            entity.update(cx, |view, cx| {
+                                view.status =
+                                    format!("Could not start credential-store operation: {error}");
+                                cx.notify();
+                            });
+                        }
+                    }
                 },
             ))
             .child(components::muted_label(self.status.clone(), &theme))
@@ -266,51 +307,32 @@ impl Render for ListenBrainzView {
 }
 
 fn save_token(state: &PluginState, token: String) -> Result<bool, String> {
-    let path = lock(&state.settings_path)
-        .clone()
-        .ok_or_else(|| "plugin settings path is unavailable".to_owned())?;
+    let entry = credential_entry().map_err(|error| error.message)?;
     let Some(token) = (!token.is_empty()).then_some(token) else {
-        match fs::remove_file(&path) {
+        match entry.delete_credential() {
             Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(KeyringError::NoEntry) => {}
             Err(error) => return Err(error.to_string()),
         }
         *lock(&state.token) = None;
         return Ok(false);
     };
-
-    let parent = path
-        .parent()
-        .ok_or_else(|| "plugin settings path has no parent".to_owned())?;
-    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
-            .map_err(|error| error.to_string())?;
-    }
-    let mut options = OpenOptions::new();
-    options.create(true).truncate(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&path).map_err(|error| error.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|error| error.to_string())?;
-    }
-    file.write_all(token.as_bytes())
-        .and_then(|()| file.sync_all())
-        .map_err(|error| error.to_string())?;
+    entry.set_password(&token).map_err(|error| {
+        format!("could not save token to the operating-system credential store: {error}")
+    })?;
     *lock(&state.token) = Some(token);
     Ok(true)
 }
 
-fn settings_path() -> Result<PathBuf, PluginError> {
+fn credential_entry() -> Result<Entry, PluginError> {
+    Entry::new("Wiremann ListenBrainz", PLUGIN_ID).map_err(|error| {
+        PluginError::new(format!(
+            "could not access the operating-system credential store: {error}"
+        ))
+    })
+}
+
+fn legacy_token_path() -> Result<std::path::PathBuf, PluginError> {
     let project = ProjectDirs::from("app", "wiremann", "wiremann")
         .ok_or_else(|| PluginError::new("could not determine the Wiremann config directory"))?;
     Ok(project
@@ -318,6 +340,47 @@ fn settings_path() -> Result<PathBuf, PluginError> {
         .join("plugins")
         .join(PLUGIN_ID)
         .join("user-token"))
+}
+
+fn read_legacy_token(path: &std::path::Path) -> Result<Option<String>, PluginError> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(PluginError::new(format!(
+                "could not inspect the previous ListenBrainz token: {error}"
+            )));
+        }
+    };
+    if !metadata.file_type().is_file() {
+        return Err(PluginError::new(
+            "previous ListenBrainz token is not a regular file; refusing insecure migration",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return Err(PluginError::new(
+                "previous ListenBrainz token file permissions are too broad; refusing insecure migration",
+            ));
+        }
+    }
+    fs::read_to_string(path).map(Some).map_err(|error| {
+        PluginError::new(format!(
+            "could not read the previous ListenBrainz token for secure migration: {error}"
+        ))
+    })
+}
+
+fn remove_legacy_token(path: &std::path::Path) -> Result<(), PluginError> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(PluginError::new(format!(
+            "could not remove the previous plaintext token after migration: {error}"
+        ))),
+    }
 }
 
 fn run_worker(
