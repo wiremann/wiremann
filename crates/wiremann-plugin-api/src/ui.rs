@@ -217,6 +217,7 @@ pub mod components {
             .unwrap_or_else(|| "Select...".to_owned());
         let mut select = div()
             .id(format!("plugin_select_{id}"))
+            .relative()
             .w_full()
             .px_3()
             .py_2()
@@ -228,12 +229,17 @@ pub mod components {
             .text_color(theme.text)
             .cursor_pointer()
             .on_click(on_toggle)
+            .motion(format!("plugin_select_trigger_{id}"))
+            .transition(animation::interactive_transition())
             .child(selected_text);
 
         if expanded {
             select = select.child(
                 div()
-                    .mt_1()
+                    .absolute()
+                    .top(px(42.0))
+                    .left_0()
+                    .right_0()
                     .p_1()
                     .rounded_md()
                     .border_1()
@@ -241,7 +247,12 @@ pub mod components {
                     .bg(theme.dropdown_background)
                     .flex()
                     .flex_col()
+                    .occlude()
                     .on_click(|_, _, cx| cx.stop_propagation())
+                    .motion(format!("plugin_select_menu_{id}"))
+                    .transition(animation::panel_transition())
+                    .enter(|style| style.opacity(0.0).top(px(38.0)))
+                    .base(|style| style.opacity(1.0).top(px(42.0)))
                     .children(options.iter().enumerate().map(|(index, option)| {
                         let on_select = std::rc::Rc::clone(&on_select);
                         div()
@@ -264,6 +275,8 @@ pub mod components {
                                 cx.stop_propagation();
                                 on_select(index, window, cx);
                             })
+                            .motion(format!("plugin_select_option_{id}_{index}"))
+                            .transition(animation::interactive_transition())
                             .child(option.clone())
                     })),
             );
