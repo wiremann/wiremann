@@ -19,6 +19,7 @@ package_plugin() {
     plugin_library=$5
     plugin_events=$6
     plugin_icon=${7:-}
+    plugin_action_label=${8:-}
     plugin_version=1.0.0
     library_name="$library_prefix$plugin_library.$library_extension"
     package_dir="$repo_root/target/plugin-package/$plugin_id/$plugin_version"
@@ -44,6 +45,9 @@ EOF
         cp "$repo_root/test-plugins/$plugin_crate/$plugin_icon" "$package_dir/icon.png"
         printf 'icon = "icon.png"\n' >> "$package_dir/wiremann-plugin.toml"
     fi
+    if [ -n "$plugin_action_label" ]; then
+        printf 'action_label = "%s"\n' "$plugin_action_label" >> "$package_dir/wiremann-plugin.toml"
+    fi
     printf 'Packaged plugin: %s\n' "$package_dir"
 }
 
@@ -61,4 +65,5 @@ package_plugin \
     "listenbrainz-plugin" \
     "wiremann_listenbrainz_plugin" \
     '"track_changed", "playback_state_changed", "playback_progress"' \
-    "icon.png"
+    "icon.png" \
+    "Manage authentication"
