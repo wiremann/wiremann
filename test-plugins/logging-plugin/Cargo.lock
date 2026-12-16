@@ -5903,6 +5903,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wgpui-motion"
+version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/WGPUI-Motion?rev=7e8a5dadd0247d7dbea5ccdd5f5846afbcc86b8a#7e8a5dadd0247d7dbea5ccdd5f5846afbcc86b8a"
+dependencies = [
+ "gpui-ce",
+ "log",
+ "web-time",
+]
+
+[[package]]
 name = "which"
 version = "6.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6408,6 +6418,7 @@ name = "wiremann-plugin-api"
 version = "0.1.0"
 dependencies = [
  "gpui-ce",
+ "wgpui-motion",
 ]
 
 [[package]]

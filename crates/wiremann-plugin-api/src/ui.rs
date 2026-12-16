@@ -1,6 +1,6 @@
 use gpui::{
     App, ClickEvent, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, svg,
 };
 use wgpui_motion::prelude::MotionExt;
 
@@ -42,18 +42,22 @@ pub struct PluginUiContext {
 pub mod animation {
     use std::time::Duration;
 
-    pub use wgpui_motion::prelude::{MotionExt, Transition};
+    use wgpui_motion::prelude::expo_in_out;
+    pub use wgpui_motion::prelude::{MotionExt, Spring, Transition};
 
-    /// Short transition for control state and hover changes.
+    /// Matches Wiremann's snappy control spring.
     #[must_use]
     pub fn interactive_transition() -> Transition {
-        Transition::new(Duration::from_millis(180))
+        Transition::spring(Spring {
+            mass: 0.5,
+            ..Spring::SNAPPY
+        })
     }
 
-    /// Slightly longer transition for menus and content panels.
+    /// Matches Wiremann's page transition for menus and content panels.
     #[must_use]
     pub fn panel_transition() -> Transition {
-        Transition::new(Duration::from_millis(240))
+        Transition::new(Duration::from_millis(300)).curve(expo_in_out())
     }
 }
 
@@ -115,12 +119,14 @@ pub mod components {
         let next = !checked;
         div()
             .id(format!("plugin_checkbox_{id}"))
-            .relative()
             .flex()
             .items_center()
             .gap_2()
             .cursor_pointer()
             .on_click(move |_, window, cx| on_change(next, window, cx))
+            .motion(format!("plugin_checkbox_motion_{id}"))
+            .transition(animation::interactive_transition())
+            .while_pressed(|style| style.opacity(0.75))
             .child(
                 div()
                     .size(px(20.0))
@@ -139,13 +145,17 @@ pub mod components {
                     .transition(animation::interactive_transition())
                     .child(
                         div()
-                            .text_xs()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(theme.background)
-                            .opacity(if checked { 1.0 } else { 0.0 })
+                            .size(px(16.0))
                             .motion(format!("plugin_checkbox_mark_{id}"))
                             .transition(animation::interactive_transition())
-                            .child("✓"),
+                            .base(|style| style.opacity(0.0))
+                            .variant_when(checked, |style| style.opacity(1.0))
+                            .child(
+                                svg()
+                                    .path("icons/check.svg")
+                                    .size_full()
+                                    .text_color(theme.background),
+                            ),
                     ),
             )
             .child(label(text, theme))
@@ -228,57 +238,80 @@ pub mod components {
             .text_sm()
             .text_color(theme.text)
             .cursor_pointer()
+            .hover(|style| style.bg(theme.surface_hover))
             .on_click(on_toggle)
             .motion(format!("plugin_select_trigger_{id}"))
             .transition(animation::interactive_transition())
-            .child(selected_text);
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(selected_text)
+            .child(
+                svg()
+                    .path("icons/chevron-down.svg")
+                    .size(px(16.0))
+                    .text_color(theme.muted_text),
+            );
 
         if expanded {
             select = select.child(
-                div()
-                    .absolute()
-                    .top(px(42.0))
-                    .left_0()
-                    .right_0()
-                    .p_1()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.dropdown_background)
-                    .flex()
-                    .flex_col()
-                    .occlude()
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .motion(format!("plugin_select_menu_{id}"))
-                    .transition(animation::panel_transition())
-                    .enter(|style| style.opacity(0.0).top(px(38.0)))
-                    .base(|style| style.opacity(1.0).top(px(42.0)))
-                    .children(options.iter().enumerate().map(|(index, option)| {
-                        let on_select = std::rc::Rc::clone(&on_select);
-                        div()
-                            .id(format!("plugin_select_{id}_{index}"))
-                            .w_full()
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .text_sm()
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(theme.text)
-                            .bg(if index == selected {
-                                theme.dropdown_selected_background
-                            } else {
-                                theme.dropdown_background
-                            })
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.dropdown_hover_background))
-                            .on_click(move |_, window, cx| {
-                                cx.stop_propagation();
-                                on_select(index, window, cx);
-                            })
-                            .motion(format!("plugin_select_option_{id}_{index}"))
-                            .transition(animation::interactive_transition())
-                            .child(option.clone())
-                    })),
+                gpui::deferred(
+                    div()
+                        .absolute()
+                        .top(px(44.0))
+                        .left_0()
+                        .right_0()
+                        .max_h(px(240.0))
+                        .p_2()
+                        .rounded(px(8.0))
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.dropdown_background)
+                        .flex()
+                        .flex_col()
+                        .gap_y(px(4.0))
+                        .overflow_y_scroll()
+                        .occlude()
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .motion(format!("plugin_select_menu_{id}"))
+                        .transition(animation::panel_transition())
+                        .enter(|style| style.opacity(0.0).top(px(40.0)))
+                        .base(|style| style.opacity(1.0).top(px(44.0)))
+                        .children(options.iter().enumerate().map(|(index, option)| {
+                            let on_select = std::rc::Rc::clone(&on_select);
+                            div()
+                                .id(format!("plugin_select_{id}_{index}"))
+                                .w_full()
+                                .h(px(30.0))
+                                .flex_shrink_0()
+                                .px_3()
+                                .flex()
+                                .items_center()
+                                .rounded(px(6.0))
+                                .text_sm()
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(theme.text)
+                                .bg(if index == selected {
+                                    theme.dropdown_selected_background
+                                } else {
+                                    theme.dropdown_background
+                                })
+                                .cursor_pointer()
+                                .hover(|style| {
+                                    style
+                                        .bg(theme.dropdown_hover_background)
+                                        .text_size(gpui::rems(0.875))
+                                })
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    on_select(index, window, cx);
+                                })
+                                .motion(format!("plugin_select_option_{id}_{index}"))
+                                .transition(animation::interactive_transition())
+                                .child(option.clone())
+                        })),
+                )
+                .with_priority(100),
             );
         }
         select
