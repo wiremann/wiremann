@@ -1,11 +1,16 @@
 use gpui::{
     AnyView, AppContext, Context, FontWeight, InteractiveElement, IntoElement, ObjectFit,
     ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage, Window,
-    WindowBounds, WindowHandle, WindowOptions, div, img, px, rems, size,
+    WindowBounds, WindowHandle, WindowOptions, div, img, prelude::FluentBuilder, px, rems, size,
 };
+use std::collections::HashSet;
 
 use crate::{
-    plugins::{PluginManagerHandle, PluginRuntimeState, PluginStatus},
+    app::AppPaths,
+    plugins::{
+        CompatiblePlugin, PluginCatalog, PluginManagerHandle, PluginRuntimeState, PluginStatus,
+        plugin_root,
+    },
     settings::SettingsStore,
     ui::{
         components::{
@@ -20,6 +25,18 @@ pub struct PluginsSection {
     scroll_handle: ScrollHandle,
     plugin_window: Option<(String, WindowHandle<PluginViewWindow>)>,
     view_notice: Option<String>,
+    active_tab: PluginTab,
+    catalog: Option<Vec<CompatiblePlugin>>,
+    catalog_loading: bool,
+    catalog_error: Option<String>,
+    install_notice: Option<String>,
+    installing: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PluginTab {
+    Installed,
+    Discover,
 }
 
 impl PluginsSection {
@@ -28,13 +45,129 @@ impl PluginsSection {
             scroll_handle: ScrollHandle::new(),
             plugin_window: None,
             view_notice: None,
+            active_tab: PluginTab::Installed,
+            catalog: None,
+            catalog_loading: false,
+            catalog_error: None,
+            install_notice: None,
+            installing: None,
         }
     }
 
-    fn refresh(cx: &mut Context<Self>) {
+    fn refresh(this: &mut Self, cx: &mut Context<Self>) {
+        if this.active_tab == PluginTab::Discover {
+            this.catalog = None;
+            Self::load_catalog(this, cx);
+            return;
+        }
         let manager = cx.global::<PluginManagerHandle>().0.clone();
         let _ = manager.refresh();
         cx.notify();
+    }
+
+    fn select_tab(tab: PluginTab, this: &mut Self, cx: &mut Context<Self>) {
+        this.active_tab = tab;
+        this.install_notice = None;
+        if tab == PluginTab::Discover && this.catalog.is_none() {
+            Self::load_catalog(this, cx);
+        }
+        cx.notify();
+    }
+
+    fn load_catalog(this: &mut Self, cx: &mut Context<Self>) {
+        if this.catalog_loading {
+            return;
+        }
+        this.catalog_loading = true;
+        this.catalog_error = None;
+        cx.spawn(async move |this, cx| {
+            let result = smol::unblock(PluginCatalog::fetch).await;
+            let _ = this.update(cx, |this, cx| {
+                this.catalog_loading = false;
+                match result {
+                    Ok(catalog) => {
+                        this.catalog = Some(catalog.compatible_plugins());
+                    }
+                    Err(error) => {
+                        this.catalog_error = Some(error.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn install_plugin(plugin: CompatiblePlugin, this: &mut Self, cx: &mut Context<Self>) {
+        if this.installing.is_some() {
+            return;
+        }
+        let plugin_id = plugin.listing.id.clone();
+        let plugin_name = plugin.listing.name.clone();
+        let version = plugin.listing.version.clone();
+        let was_disabled = {
+            let store = cx.global_mut::<SettingsStore>();
+            let was_disabled = store.settings.plugins.disabled.contains(&plugin_id);
+            store.settings.plugins.disabled.insert(plugin_id.clone());
+            if let Err(error) = store.save() {
+                if !was_disabled {
+                    store.settings.plugins.disabled.remove(&plugin_id);
+                }
+                this.catalog_error = Some(format!(
+                    "Could not save the disabled-by-default preference: {error}"
+                ));
+                cx.notify();
+                return;
+            }
+            was_disabled
+        };
+        let manager = cx.global::<PluginManagerHandle>().0.clone();
+        manager.remember_disabled(&plugin_id);
+        let root = plugin_root(&cx.global::<AppPaths>().data);
+        this.installing = Some(plugin_id.clone());
+        this.catalog_error = None;
+        this.install_notice = None;
+        cx.spawn(async move |this, cx| {
+            let result = smol::unblock(move || {
+                let package_path = plugin.install(&root)?;
+                let loaded = manager.refresh();
+                Ok::<_, crate::plugins::PluginCatalogError>((package_path, loaded))
+            })
+            .await;
+            let _ = this.update(cx, |this, cx| {
+                this.installing = None;
+                match result {
+                    Ok((_, loaded)) => {
+                        this.install_notice = Some(if loaded > 0 {
+                            format!(
+                                "{plugin_name} {version} was installed disabled. Enable it from Installed."
+                            )
+                        } else {
+                            format!(
+                                "{plugin_name} {version} was installed, but could not be loaded. Check Installed for details."
+                            )
+                        });
+                        this.active_tab = PluginTab::Installed;
+                    }
+                    Err(error) => {
+                        if !was_disabled {
+                            let store = cx.global_mut::<SettingsStore>();
+                            store.settings.plugins.disabled.remove(&plugin_id);
+                            if let Err(save_error) = store.save() {
+                                tracing::error!(
+                                    %save_error,
+                                    plugin = %plugin_id,
+                                    "failed to roll back plugin disabled preference"
+                                );
+                            }
+                        }
+                        this.catalog_error = Some(error.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn set_enabled(plugin_id: &str, enabled: bool, this: &mut Self, cx: &mut Context<Self>) {
@@ -365,28 +498,183 @@ impl PluginsSection {
                     ),
             )
     }
+
+    fn discover_row(
+        plugin: CompatiblePlugin,
+        installed_ids: &HashSet<String>,
+        installing_id: Option<&str>,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let id = plugin.listing.id.clone();
+        let name = plugin.listing.name.clone();
+        let version = plugin.listing.version.clone();
+        let author = plugin
+            .listing
+            .author
+            .clone()
+            .unwrap_or_else(|| "Unknown author".to_owned());
+        let description = plugin
+            .listing
+            .description
+            .clone()
+            .unwrap_or_else(|| "No description provided".to_owned());
+        let installed = installed_ids.contains(&id);
+        let is_installing = installing_id == Some(id.as_str());
+        let is_installing_any = installing_id.is_some();
+        let button_label = if is_installing {
+            "Installing…"
+        } else if installed {
+            "Installed"
+        } else {
+            "Install"
+        };
+        let install_plugin = plugin.clone();
+
+        div()
+            .w_full()
+            .px_4()
+            .py_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.library_plugins_discover_card_border)
+            .bg(theme.library_plugins_discover_card_bg)
+            .flex()
+            .items_center()
+            .gap_4()
+            .child(
+                div()
+                    .size(px(64.0))
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(theme.library_plugins_icon_border)
+                    .bg(theme.library_plugins_icon_bg)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        icon(Icons::Plugins)
+                            .size_6()
+                            .text_color(theme.library_plugins_icon),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(theme.library_plugins_discover_title)
+                                    .child(name),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme.library_plugins_discover_metadata)
+                                    .child(format!("v{version}")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.library_plugins_discover_metadata)
+                            .child(format!(
+                                "by {author} · Wiremann {}.x",
+                                plugin.listing.wiremann_major
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.library_plugins_discover_description)
+                            .child(description),
+                    ),
+            )
+            .child(
+                div()
+                    .id(format!("plugin-install-{id}"))
+                    .px_4()
+                    .py_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme.library_plugins_discover_action_border)
+                    .bg(theme.library_plugins_discover_action_bg)
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.library_plugins_discover_action_text)
+                    .when(!installed && !is_installing_any, |this| {
+                        this.cursor_pointer()
+                            .hover(|style| style.bg(theme.library_plugins_discover_action_bg_hover))
+                    })
+                    .when(installed || is_installing_any, |this| this.opacity(0.55))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !installed && !is_installing_any {
+                            Self::install_plugin(install_plugin.clone(), this, cx);
+                        }
+                    }))
+                    .child(button_label),
+            )
+    }
+
+    fn tab_button(
+        label: &'static str,
+        id: &'static str,
+        active: bool,
+        tab: PluginTab,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .id(id)
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.library_plugins_discover_tab_border)
+            .bg(if active {
+                theme.library_plugins_discover_tab_active_bg
+            } else {
+                theme.library_plugins_discover_tab_bg
+            })
+            .text_sm()
+            .text_color(if active {
+                theme.library_plugins_discover_tab_active_text
+            } else {
+                theme.library_plugins_discover_tab_text
+            })
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| Self::select_tab(tab, this, cx)))
+            .child(label)
+    }
 }
 
 impl Render for PluginsSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.global::<Theme>();
         let manager = cx.global::<PluginManagerHandle>().0.clone();
-        let plugins = manager.plugins();
-
         let mut content = div()
             .flex_1()
             .px_8()
             .pb_6()
             .pt_2()
             .overflow_y_scroll()
-            .track_scroll(&self.scroll_handle)
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .children(if plugins.is_empty() {
+            .track_scroll(&self.scroll_handle);
+
+        match self.active_tab {
+            PluginTab::Installed => {
+                let plugins = manager.plugins();
+                content = content.child(div().w_full().flex().flex_col().gap_3().children(
+                    if plugins.is_empty() {
                         vec![
                             div()
                                 .w_full()
@@ -398,15 +686,70 @@ impl Render for PluginsSection {
                                 .bg(theme.settings_control_bg)
                                 .text_sm()
                                 .text_color(theme.settings_muted)
-                                .child("No plugins discovered"),
+                                .child("No plugins installed"),
                         ]
                     } else {
                         plugins
                             .into_iter()
                             .map(|plugin| Self::plugin_row(plugin, &theme, cx))
                             .collect()
-                    }),
-            );
+                    },
+                ));
+            }
+            PluginTab::Discover => {
+                let plugins = self.catalog.clone().unwrap_or_default();
+                let installed_ids = manager
+                    .plugins()
+                    .into_iter()
+                    .map(|plugin| plugin.id)
+                    .collect::<HashSet<_>>();
+                let mut discover = div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .px_4()
+                            .py_3()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(theme.library_plugins_discover_warning_border)
+                            .bg(theme.library_plugins_discover_warning_bg)
+                            .text_sm()
+                            .text_color(theme.library_plugins_discover_warning_text)
+                            .child("Native plugins run code with Wiremann's permissions. Install only plugins you trust; SHA-256 checks the download but does not authenticate its publisher."),
+                    );
+                if self.catalog_loading {
+                    discover = discover.child(
+                        div()
+                            .py_8()
+                            .text_sm()
+                            .text_color(theme.library_plugins_discover_metadata)
+                            .child("Loading plugin catalog…"),
+                    );
+                } else if plugins.is_empty() && self.catalog_error.is_none() {
+                    discover = discover.child(
+                        div()
+                            .py_8()
+                            .text_sm()
+                            .text_color(theme.library_plugins_discover_metadata)
+                            .child("No plugins are currently compatible with this Wiremann build."),
+                    );
+                } else {
+                    discover = discover.children(plugins.into_iter().map(|plugin| {
+                        Self::discover_row(
+                            plugin,
+                            &installed_ids,
+                            self.installing.as_deref(),
+                            &theme,
+                            cx,
+                        )
+                    }));
+                }
+                content = content.child(discover);
+            }
+        }
 
         if let Some(notice) = &self.view_notice {
             content = content.child(
@@ -417,6 +760,38 @@ impl Render for PluginsSection {
                     .text_sm()
                     .text_color(theme.settings_muted)
                     .child(notice.clone()),
+            );
+        }
+        if let Some(notice) = &self.install_notice {
+            content = content.child(
+                div()
+                    .mt_4()
+                    .px_4()
+                    .py_3()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(theme.library_plugins_discover_notice_border)
+                    .bg(theme.library_plugins_discover_notice_bg)
+                    .text_sm()
+                    .text_color(theme.library_plugins_discover_notice_text)
+                    .child(notice.clone()),
+            );
+        }
+        if self.active_tab == PluginTab::Discover
+            && let Some(error) = &self.catalog_error
+        {
+            content = content.child(
+                div()
+                    .mt_4()
+                    .px_4()
+                    .py_3()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(theme.library_plugins_discover_error_border)
+                    .bg(theme.library_plugins_discover_error_bg)
+                    .text_sm()
+                    .text_color(theme.library_plugins_discover_error_text)
+                    .child(error.clone()),
             );
         }
 
@@ -451,6 +826,28 @@ impl Render for PluginsSection {
                     )
                     .child(
                         div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(Self::tab_button(
+                                "Installed",
+                                "plugins-installed-tab",
+                                self.active_tab == PluginTab::Installed,
+                                PluginTab::Installed,
+                                &theme,
+                                cx,
+                            ))
+                            .child(Self::tab_button(
+                                "Discover",
+                                "plugins-discover-tab",
+                                self.active_tab == PluginTab::Discover,
+                                PluginTab::Discover,
+                                &theme,
+                                cx,
+                            )),
+                    )
+                    .child(
+                        div()
                             .id("refresh_plugins")
                             .size(px(32.0))
                             .rounded_md()
@@ -462,7 +859,7 @@ impl Render for PluginsSection {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .on_click(cx.listener(|_, _, _, cx| Self::refresh(cx)))
+                            .on_click(cx.listener(|this, _, _, cx| Self::refresh(this, cx)))
                             .child(icon(Icons::Scan).size_4().text_color(theme.settings_text)),
                     ),
             )
