@@ -8,8 +8,8 @@ use std::collections::HashSet;
 use crate::{
     app::AppPaths,
     plugins::{
-        CompatiblePlugin, PluginCatalog, PluginManagerHandle, PluginRuntimeState, PluginStatus,
-        plugin_root,
+        CompatiblePlugin, PluginCatalog, PluginManagerHandle, PluginRuntimeState, PluginSource,
+        PluginStatus, plugin_root,
     },
     settings::SettingsStore,
     ui::{
@@ -737,15 +737,36 @@ impl Render for PluginsSection {
                             .child("No plugins are currently compatible with this Wiremann build."),
                     );
                 } else {
-                    discover = discover.children(plugins.into_iter().map(|plugin| {
-                        Self::discover_row(
-                            plugin,
-                            &installed_ids,
-                            self.installing.as_deref(),
-                            &theme,
-                            cx,
-                        )
-                    }));
+                    for (source, label) in [
+                        (PluginSource::Official, "Official"),
+                        (PluginSource::Community, "Community"),
+                    ] {
+                        let source_plugins = plugins
+                            .iter()
+                            .filter(|plugin| plugin.listing.source == source)
+                            .cloned()
+                            .collect::<Vec<_>>();
+                        if source_plugins.is_empty() {
+                            continue;
+                        }
+                        discover = discover.child(
+                            div()
+                                .mt_2()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.library_plugins_discover_title)
+                                .child(label),
+                        );
+                        discover = discover.children(source_plugins.into_iter().map(|plugin| {
+                            Self::discover_row(
+                                plugin,
+                                &installed_ids,
+                                self.installing.as_deref(),
+                                &theme,
+                                cx,
+                            )
+                        }));
+                    }
                 }
                 content = content.child(discover);
             }

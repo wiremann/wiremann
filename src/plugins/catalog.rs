@@ -51,8 +51,16 @@ pub struct PluginListing {
     pub version: String,
     pub author: Option<String>,
     pub description: Option<String>,
+    pub source: PluginSource,
     pub wiremann_major: u64,
     pub artifacts: Vec<PluginArtifact>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PluginSource {
+    Official,
+    Community,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -7,6 +7,7 @@ mod worker;
 
 pub use catalog::{
     CompatiblePlugin, PluginArtifact, PluginCatalog, PluginCatalogError, PluginListing,
+    PluginSource,
 };
 pub use manager::{
     PluginEventPublisher, PluginLoadFailure, PluginManager, PluginRuntimeState, PluginStatus,
