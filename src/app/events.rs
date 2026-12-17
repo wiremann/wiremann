@@ -41,7 +41,7 @@ pub fn spawn_event_loop(
                     crate::controller::events::AudioEvent::TrackLoaded(track_id, _) => {
                         let metadata = cx.update(|cx| {
                             let state = controller.state.read(cx);
-                            track_metadata(&state, *track_id)
+                            track_metadata(state, *track_id)
                         });
                         if let Some(track) = metadata {
                             let _ = plugin_events.publish(PluginEvent::TrackChanged { track });
@@ -76,7 +76,7 @@ pub fn spawn_event_loop(
                     }
                     state.playback.current.and_then(|track_id| {
                         Some((
-                            track_metadata(&state, track_id)?,
+                            track_metadata(state, track_id)?,
                             state.playback.position,
                             SystemTime::now()
                                 .duration_since(UNIX_EPOCH)
@@ -115,7 +115,7 @@ pub fn spawn_event_loop(
                     let queue_keys = queue.iter().map(|id| TrackKey(id.0)).collect::<Vec<_>>();
                     let queue_tracks = queue
                         .iter()
-                        .filter_map(|id| track_metadata(&state, *id))
+                        .filter_map(|id| track_metadata(state, *id))
                         .collect::<Vec<_>>();
                     let favorites = state
                         .favorites

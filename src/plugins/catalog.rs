@@ -113,6 +113,7 @@ impl PluginCatalog {
         Ok(catalog)
     }
 
+    #[must_use]
     pub fn compatible_plugins(&self) -> Vec<CompatiblePlugin> {
         let host_version = semver::Version::parse(env!("CARGO_PKG_VERSION"))
             .expect("Wiremann package version is valid");
@@ -147,7 +148,7 @@ impl PluginCatalog {
 
         let mut ids = HashSet::new();
         for plugin in &self.plugins {
-            validate_id(&plugin.id).map_err(|error| PluginCatalogError::InvalidCatalog(error))?;
+            validate_id(&plugin.id).map_err(PluginCatalogError::InvalidCatalog)?;
             validate_text("name", &plugin.name).map_err(PluginCatalogError::InvalidCatalog)?;
             validate_version(&plugin.version).map_err(PluginCatalogError::InvalidCatalog)?;
             if plugin.id.len() > 128
@@ -553,10 +554,10 @@ impl StagingDirectory {
 
 impl Drop for StagingDirectory {
     fn drop(&mut self) {
-        if self.armed {
-            if let Err(error) = fs::remove_dir_all(&self.path) {
-                tracing::warn!(path = %self.path.display(), %error, "failed to remove plugin install staging directory");
-            }
+        if self.armed
+            && let Err(error) = fs::remove_dir_all(&self.path)
+        {
+            tracing::warn!(path = %self.path.display(), %error, "failed to remove plugin install staging directory");
         }
     }
 }

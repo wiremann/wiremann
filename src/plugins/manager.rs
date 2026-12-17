@@ -882,11 +882,11 @@ fn dispatch_events(
                             sequence: event.sequence,
                             event: event.event.clone(),
                         }) {
-                            Err(TrySendError::Full(_)) => {
+                            Err(TrySendError::Full(())) => {
                                 dropped.fetch_add(1, Ordering::Relaxed);
                                 warn!(topic = ?topic, "plugin event queue is full; dropping event");
                             }
-                            Err(TrySendError::Disconnected(_)) | Ok(()) => {}
+                            Err(TrySendError::Disconnected(())) | Ok(()) => {}
                         }
                     }
                 }

@@ -213,14 +213,13 @@ impl PluginsSection {
         this: &mut Self,
         cx: &mut Context<Self>,
     ) {
-        if let Some((open_plugin_id, window)) = &this.plugin_window {
-            if open_plugin_id == plugin_id
-                && window
-                    .update(cx, |_, window, _| window.activate_window())
-                    .is_ok()
-            {
-                return;
-            }
+        if let Some((open_plugin_id, window)) = &this.plugin_window
+            && open_plugin_id == plugin_id
+            && window
+                .update(cx, |_, window, _| window.activate_window())
+                .is_ok()
+        {
+            return;
         }
         Self::close_plugin_window(this, cx);
 
@@ -500,7 +499,7 @@ impl PluginsSection {
     }
 
     fn discover_row(
-        plugin: CompatiblePlugin,
+        plugin: &CompatiblePlugin,
         installed_ids: &HashSet<String>,
         installing_id: Option<&str>,
         theme: &Theme,
@@ -529,7 +528,7 @@ impl PluginsSection {
         } else {
             "Install"
         };
-        let install_plugin = plugin.clone();
+        let install_plugin = (*plugin).clone();
 
         div()
             .w_full()
@@ -744,7 +743,6 @@ impl Render for PluginsSection {
                         let source_plugins = plugins
                             .iter()
                             .filter(|plugin| plugin.listing.source == source)
-                            .cloned()
                             .collect::<Vec<_>>();
                         if source_plugins.is_empty() {
                             continue;

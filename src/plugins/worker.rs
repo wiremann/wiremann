@@ -145,17 +145,17 @@ impl PluginWorker {
         let join = thread::Builder::new()
             .name(format!("plugin-{id}"))
             .spawn(move || {
-                run_plugin_worker(
+                run_plugin_worker(PluginWorkerContext {
                     plugin,
-                    event_rx,
-                    wake_rx,
-                    worker_shared,
+                    events: event_rx,
+                    wake: wake_rx,
+                    shared: worker_shared,
                     event_sequence,
                     host_requests,
-                    worker_id,
-                    worker_failures,
-                    worker_path,
-                );
+                    plugin_id: worker_id,
+                    failures: worker_failures,
+                    failure_path: worker_path,
+                });
                 let _ = done_tx.send(());
             })
             .map_err(|error| format!("cannot start plugin worker: {error}"))?;
@@ -299,23 +299,27 @@ impl PluginRoute {
     pub fn deliver(
         &self,
         queued: QueuedPluginEvent,
-    ) -> Result<(), crossbeam_channel::TrySendError<PluginEventEnvelope>> {
+    ) -> Result<(), crossbeam_channel::TrySendError<()>> {
         let generation = self.active_generation.load(Ordering::Acquire);
         if generation == 0
             || queued.sequence <= self.activation_start_sequence.load(Ordering::Acquire)
         {
             return Ok(());
         }
-        self.sender.try_send(PluginEventEnvelope {
-            sequence: queued.sequence,
-            generation,
-            event: queued.event,
-        })
+        self.sender
+            .try_send(PluginEventEnvelope {
+                sequence: queued.sequence,
+                generation,
+                event: queued.event,
+            })
+            .map_err(|error| match error {
+                TrySendError::Full(_) => TrySendError::Full(()),
+                TrySendError::Disconnected(_) => TrySendError::Disconnected(()),
+            })
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
-fn run_plugin_worker(
+struct PluginWorkerContext {
     plugin: &'static dyn Plugin,
     events: Receiver<PluginEventEnvelope>,
     wake: Receiver<()>,
@@ -325,7 +329,20 @@ fn run_plugin_worker(
     plugin_id: String,
     failures: Arc<Mutex<Vec<PluginLoadFailure>>>,
     failure_path: PathBuf,
-) {
+}
+
+fn run_plugin_worker(context: PluginWorkerContext) {
+    let PluginWorkerContext {
+        plugin,
+        events,
+        wake,
+        shared,
+        event_sequence,
+        host_requests,
+        plugin_id,
+        failures,
+        failure_path,
+    } = context;
     let mut initialized = false;
     let mut activation_started = false;
     let mut activation_host: Option<PluginHost> = None;

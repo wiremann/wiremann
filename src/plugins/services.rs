@@ -70,7 +70,7 @@ fn handle_request(
 ) -> Result<HostResponse, PluginError> {
     match request {
         HostRequest::PlaybackSnapshot => Ok(HostResponse::Playback(playback_snapshot(
-            &controller.state.read(cx),
+            controller.state.read(cx),
         ))),
         HostRequest::Playback(command) => {
             execute_playback(command, controller, cx)?;
@@ -83,9 +83,9 @@ fn handle_request(
         } => {
             let state = controller.state.read(cx);
             let normalized = query.trim().to_lowercase();
-            let tracks = sorted_track_ids(&state)
+            let tracks = sorted_track_ids(state)
                 .into_iter()
-                .filter_map(|id| track_summary(&state, id))
+                .filter_map(|id| track_summary(state, id))
                 .filter(|track| {
                     normalized.is_empty()
                         || track.metadata.title.to_lowercase().contains(&normalized)
@@ -105,9 +105,9 @@ fn handle_request(
         }
         HostRequest::ListTracks { offset, limit } => {
             let state = controller.state.read(cx);
-            let tracks = sorted_track_ids(&state)
+            let tracks = sorted_track_ids(state)
                 .into_iter()
-                .filter_map(|id| track_summary(&state, id))
+                .filter_map(|id| track_summary(state, id))
                 .collect();
             Ok(HostResponse::Tracks(page(tracks, offset, limit)))
         }
@@ -179,7 +179,7 @@ fn handle_request(
             Ok(HostResponse::Unit)
         }
         HostRequest::CreatePlaylist { name, tracks } => {
-            let name = validate_playlist_name(name)?;
+            let name = validate_playlist_name(&name)?;
             let tracks = resolve_tracks(tracks, controller, cx)?;
             let id = controller.create_playlist(name, tracks, cx);
             Ok(HostResponse::PlaylistKey(PlaylistKey(*id.0.as_bytes())))
@@ -210,7 +210,7 @@ fn handle_request(
             Ok(HostResponse::Unit)
         }
         HostRequest::Notify { level, message } => {
-            show_notification(level, message, cx)?;
+            show_notification(level, &message, cx)?;
             Ok(HostResponse::Unit)
         }
         HostRequest::RegisterCommand { id, label } => {
@@ -374,14 +374,12 @@ fn sorted_track_ids(state: &AppState) -> Vec<TrackId> {
             .library
             .tracks
             .get(left)
-            .map(|track| track.title.as_ref())
-            .unwrap_or_default();
+            .map_or("", |track| track.title.as_ref());
         let right_title = state
             .library
             .tracks
             .get(right)
-            .map(|track| track.title.as_ref())
-            .unwrap_or_default();
+            .map_or("", |track| track.title.as_ref());
         left_title.cmp(right_title).then(left.0.cmp(&right.0))
     });
     ids
@@ -414,7 +412,7 @@ fn resolve_tracks(
     Ok(resolved)
 }
 
-fn validate_playlist_name(name: String) -> Result<String, PluginError> {
+fn validate_playlist_name(name: &str) -> Result<String, PluginError> {
     let name = name.trim().to_owned();
     if name.is_empty() || name.chars().count() > MAX_PLAYLIST_NAME_LENGTH {
         return Err(PluginError::new(format!(
@@ -524,7 +522,7 @@ fn storage_path(directory: &std::path::Path, key: &str) -> Result<std::path::Pat
 
 fn show_notification(
     level: NotificationLevel,
-    message: String,
+    message: &str,
     cx: &mut App,
 ) -> Result<(), PluginError> {
     let message = message

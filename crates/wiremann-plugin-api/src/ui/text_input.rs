@@ -282,20 +282,16 @@ impl PluginTextInputState {
                 self.selection = 0..self.value.len();
                 self.selection_reversed = false;
             }
-            "c" if word_modifier => {
-                if has_selection && !password {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                        self.value[self.selection.clone()].to_string(),
-                    ));
-                }
+            "c" if word_modifier && has_selection && !password => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                    self.value[self.selection.clone()].to_string(),
+                ));
             }
-            "x" if word_modifier => {
-                if has_selection && !password {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                        self.value[self.selection.clone()].to_string(),
-                    ));
-                    self.replace_selection("");
-                }
+            "x" if word_modifier && has_selection && !password => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                    self.value[self.selection.clone()].to_string(),
+                ));
+                self.replace_selection("");
             }
             _ => {}
         }
@@ -622,12 +618,10 @@ impl gpui::RenderOnce for PluginTextInput {
                 }
             })
             .on_key_down(move |event, window, cx| {
-                if event.keystroke.key == "escape" {
-                    if key_focus_handle.is_focused(window) {
-                        window.blur();
-                        cx.stop_propagation();
-                        return;
-                    }
+                if event.keystroke.key == "escape" && key_focus_handle.is_focused(window) {
+                    window.blur();
+                    cx.stop_propagation();
+                    return;
                 }
                 if !key_focus_handle.is_focused(window) {
                     return;
@@ -638,10 +632,8 @@ impl gpui::RenderOnce for PluginTextInput {
                 }) else {
                     return;
                 };
-                if changed {
-                    if let Some(handler) = &key_change {
-                        handler(value, window, cx);
-                    }
+                if changed && let Some(handler) = &key_change {
+                    handler(value, window, cx);
                 }
                 let modifiers = event.keystroke.modifiers;
                 let is_paste_shortcut =

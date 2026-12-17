@@ -2,10 +2,13 @@ use gpui::{
     App, ClickEvent, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, svg,
 };
+use std::rc::Rc;
 use wgpui_motion::prelude::MotionExt;
 
 mod text_input;
 pub use text_input::{PluginTextInput, PluginTextInputState, register_text_input_keybindings};
+
+type SelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// Small semantic palette copied from Wiremann's active theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -235,8 +238,7 @@ pub mod components {
         on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
         on_select: impl Fn(usize, &mut Window, &mut App) + 'static,
     ) -> impl IntoElement {
-        let on_select: std::rc::Rc<dyn Fn(usize, &mut Window, &mut App)> =
-            std::rc::Rc::new(on_select);
+        let on_select: SelectHandler = Rc::new(on_select);
         let selected_text = options
             .get(selected)
             .cloned()
