@@ -16,12 +16,3 @@ gpui-test-support = ["wiremann-plugin-api/gpui-test-support"]
 
 [dependencies]
 wiremann-plugin-api = { path = "../../crates/wiremann-plugin-api" }
-
-# Match the host's default profile so the API crate computes the same ABI tag.
-[profile.dev]
-opt-level = 0
-debug = 0
-incremental = true
-codegen-units = 256
-lto = false
-panic = "unwind"

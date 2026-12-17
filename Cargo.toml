@@ -92,3 +92,8 @@ upgrade-guid = "B19FE058-B27E-4809-9ECC-BA29026F65ED"
 path-guid = "1A4BBFB0-451C-440C-9C43-A8170F2BF9CA"
 license = false
 eula = false
+
+[workspace]
+members = [".", "crates/wiremann-plugin-api", "test-plugins/*"]
+default-members = ["."]
+resolver = "3"

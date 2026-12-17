@@ -347,7 +347,14 @@ events = ["track_changed", "playback_state_changed"]
             ),
             manifest().replace(
                 &format!("target = \"{}\"", wiremann_plugin_api::TARGET_TRIPLE),
-                "target = \"aarch64-unknown-linux-gnu\"",
+                &format!(
+                    "target = \"{}\"",
+                    if wiremann_plugin_api::TARGET_TRIPLE == "aarch64-unknown-linux-gnu" {
+                        "x86_64-unknown-linux-gnu"
+                    } else {
+                        "aarch64-unknown-linux-gnu"
+                    }
+                ),
             ),
             manifest().replace("lib/logger.", "../logger."),
             format!("{}\nunknown = true", manifest()),

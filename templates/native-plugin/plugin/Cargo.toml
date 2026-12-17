@@ -1,0 +1,11 @@
+[package]
+name = "wiremann-plugin-template"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "wiremann_plugin_template"
+crate-type = ["cdylib"]
+
+[dependencies]
+wiremann-plugin-api = { path = "../../crates/wiremann-plugin-api" }

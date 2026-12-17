@@ -58,6 +58,11 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked --target ${{ matrix.target }}
 
+      - name: Write plugin ABI release metadata
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          python scripts/plugin-abi-info.py --target ${{ matrix.target }} > dist/plugin-abi-${{ matrix.target }}.json
+
       - name: Create portable directory
         shell: pwsh
         run: |
@@ -132,7 +137,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-${{ inputs.version }}-${{ matrix.package_arch }}-portable
-          path: dist/Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Portable.exe
+          path: |
+            dist/Wiremann-${{ inputs.version }}-Windows-${{ matrix.package_arch }}-Portable.exe
+            dist/plugin-abi-${{ matrix.target }}.json
           if-no-files-found: error
           retention-days: 30
 

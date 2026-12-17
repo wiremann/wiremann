@@ -18,3 +18,7 @@ crossbeam-channel = "0.5.15"
 gpui-ce = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI", rev = "afcb6bf3c73ed5a33077dc8544d7b6db9cb90619" }
 smol = "2.0.2"
 wgpui-motion = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI-Motion", rev = "7e8a5dadd0247d7dbea5ccdd5f5846afbcc86b8a" }
+
+[build-dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+toml = "0.5.11"

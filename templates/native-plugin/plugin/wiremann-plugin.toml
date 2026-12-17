@@ -1,0 +1,10 @@
+id = "org.example.wiremann-plugin"
+name = "Example Wiremann plugin"
+version = "0.1.0"
+author = "Plugin author"
+description = "A native Wiremann plugin"
+api_version = 1
+abi_revision = __ABI_REVISION__
+target = "__TARGET__"
+library = "lib/libwiremann_plugin_template.__EXTENSION__"
+events = ["track_changed", "playback_state_changed"]

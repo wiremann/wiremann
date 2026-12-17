@@ -1,4 +1,12 @@
-use std::{env, fs, hash::Hasher, path::PathBuf, process::Command};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    env, fs,
+    hash::Hasher,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+use serde::Deserialize;
 
 const API_VERSION: u32 = 1;
 const ABI_REVISION: u32 = 10;
@@ -34,11 +42,15 @@ fn main() {
         "default"
     };
     let gpui_build_id = format!("gpui-ce@{GPUI_REVISION};features={gpui_features}");
+    let dependency_fingerprint = dependency_fingerprint(&PathBuf::from(
+        env::var_os("CARGO_MANIFEST_DIR").expect("Cargo provides manifest dir"),
+    ));
     let mut fingerprint_inputs = vec![
         format!("api-version={API_VERSION}"),
         format!("abi-revision={ABI_REVISION}"),
         format!("package-version={}", env!("CARGO_PKG_VERSION")),
         format!("gpui-build={gpui_build_id}"),
+        format!("api-dependencies={dependency_fingerprint}"),
         format!("rustc={rustc_version}"),
         format!("target={target}"),
         format!("profile={profile}"),
@@ -81,6 +93,122 @@ fn main() {
     );
     fs::write(out_dir.join("plugin_build_info.rs"), generated)
         .expect("failed to write plugin ABI build information");
+}
+
+#[derive(Deserialize)]
+struct CargoLock {
+    package: Vec<LockedPackage>,
+}
+
+#[derive(Deserialize)]
+struct LockedPackage {
+    name: String,
+    version: String,
+    source: Option<String>,
+    checksum: Option<String>,
+    #[serde(default)]
+    dependencies: Vec<String>,
+}
+
+fn dependency_fingerprint(manifest_dir: &Path) -> String {
+    let lock_path = manifest_dir
+        .ancestors()
+        .map(|directory| directory.join("Cargo.lock"))
+        .find(|path| path.is_file())
+        .expect("Wiremann plugin ABI builds require the Wiremann release Cargo.lock");
+    println!("cargo:rerun-if-changed={}", lock_path.display());
+
+    let lock: CargoLock = toml::from_str(
+        &fs::read_to_string(&lock_path).expect("failed to read the Wiremann Cargo.lock"),
+    )
+    .expect("failed to parse the Wiremann Cargo.lock");
+    let root = lock
+        .package
+        .iter()
+        .find(|package| {
+            package.name == env!("CARGO_PKG_NAME") && package.version == env!("CARGO_PKG_VERSION")
+        })
+        .expect("wiremann-plugin-api must be present in the Wiremann Cargo.lock");
+    let mut pending = VecDeque::from([package_key(root)]);
+    let mut visited = BTreeSet::new();
+    let mut packages = BTreeSet::new();
+
+    while let Some(key) = pending.pop_front() {
+        if !visited.insert(key.clone()) {
+            continue;
+        }
+        let package = lock
+            .package
+            .iter()
+            .find(|package| {
+                package.name == key.0
+                    && key
+                        .1
+                        .as_ref()
+                        .is_none_or(|version| package.version == *version)
+                    && key
+                        .2
+                        .as_ref()
+                        .is_none_or(|source| package.source.as_ref() == Some(source))
+            })
+            .unwrap_or_else(|| panic!("missing locked dependency {key:?}"));
+        packages.insert(format!(
+            "{} {} {} {}",
+            package.name,
+            package.version,
+            package.source.as_deref().unwrap_or("local"),
+            package.checksum.as_deref().unwrap_or(""),
+        ));
+        pending.extend(
+            package
+                .dependencies
+                .iter()
+                .map(|dependency| dependency_key(dependency)),
+        );
+    }
+
+    let mut hash = Fnv1a64::new();
+    for package in packages {
+        hash.write(package.as_bytes());
+        hash.write_u8(0);
+    }
+    format!("{:016x}", hash.finish())
+}
+
+fn package_key(package: &LockedPackage) -> (String, Option<String>, Option<String>) {
+    (
+        package.name.clone(),
+        Some(package.version.clone()),
+        package.source.clone(),
+    )
+}
+
+fn dependency_key(dependency: &str) -> (String, Option<String>, Option<String>) {
+    let mut parts = dependency.split_whitespace();
+    let name = parts.next().expect("lock dependency has a package name");
+    let second = parts.next();
+    let (version, source) = match second {
+        Some(source) if source.starts_with('(') => (
+            None,
+            Some(
+                source
+                    .trim_start_matches('(')
+                    .trim_end_matches(')')
+                    .to_owned(),
+            ),
+        ),
+        Some(version) => (
+            Some(version.to_owned()),
+            parts.next().map(|source| {
+                source
+                    .trim_start_matches('(')
+                    .trim_end_matches(')')
+                    .to_owned()
+            }),
+        ),
+        None => (None, None),
+    };
+    (name.to_owned(), version, source)
 }
 
 struct Fnv1a64(u64);
