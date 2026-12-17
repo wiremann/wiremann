@@ -282,11 +282,7 @@ impl LibraryService {
         }
     }
 
-    pub async fn set_favorite(
-        &self,
-        track: TrackKey,
-        favorite: bool,
-    ) -> Result<(), PluginError> {
+    pub async fn set_favorite(&self, track: TrackKey, favorite: bool) -> Result<(), PluginError> {
         expect_unit(
             self.0
                 .request(HostRequest::SetFavorite { track, favorite })
@@ -358,11 +354,7 @@ impl PluginStorage {
 pub struct NotificationService(PluginHost);
 
 impl NotificationService {
-    pub async fn show(
-        &self,
-        level: NotificationLevel,
-        message: String,
-    ) -> Result<(), PluginError> {
+    pub async fn show(&self, level: NotificationLevel, message: String) -> Result<(), PluginError> {
         expect_unit(
             self.0
                 .request(HostRequest::Notify { level, message })
@@ -598,5 +590,7 @@ pub enum HostResponse {
 }
 
 fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }

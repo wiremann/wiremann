@@ -27,8 +27,8 @@ mod host;
 pub use host::{
     AlbumKey, AlbumSummary, ArtistKey, ArtistSummary, CommandService, HostRequest,
     HostRequestEnvelope, HostResponse, LibraryService, NotificationLevel, NotificationService,
-    Page, PlaybackCommand, PlaybackService, PlaybackSnapshot, PlaybackState, PluginCommand,
-    PluginHost, PluginStorage, PluginTaskContext, PlaylistKey, PlaylistSummary, TrackKey,
+    Page, PlaybackCommand, PlaybackService, PlaybackSnapshot, PlaybackState, PlaylistKey,
+    PlaylistSummary, PluginCommand, PluginHost, PluginStorage, PluginTaskContext, TrackKey,
     TrackMetadata, TrackSummary,
 };
 pub mod ui;
