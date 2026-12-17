@@ -1,9 +1,13 @@
+mod catalog;
 mod manager;
 mod manifest;
 mod services;
 mod ui;
 mod worker;
 
+pub use catalog::{
+    CompatiblePlugin, PluginArtifact, PluginCatalog, PluginCatalogError, PluginListing,
+};
 pub use manager::{
     PluginEventPublisher, PluginLoadFailure, PluginManager, PluginRuntimeState, PluginStatus,
 };

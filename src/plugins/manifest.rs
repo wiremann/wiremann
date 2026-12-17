@@ -211,7 +211,7 @@ fn resolve_icon_path(package_dir: &Path, icon: &Path) -> Result<PathBuf, String>
     Ok(icon_path)
 }
 
-fn validate_id(id: &str) -> Result<(), String> {
+pub(super) fn validate_id(id: &str) -> Result<(), String> {
     let segments = id.split('.');
     let segments: Vec<_> = segments.collect();
     if segments.len() < 2
@@ -232,20 +232,20 @@ fn validate_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_text(field: &str, value: &str) -> Result<(), String> {
+pub(super) fn validate_text(field: &str, value: &str) -> Result<(), String> {
     if value.trim().is_empty() || value.chars().any(char::is_control) {
         return Err(format!("plugin {field} must be non-empty printable text"));
     }
     Ok(())
 }
 
-fn validate_version(version: &str) -> Result<(), String> {
+pub(super) fn validate_version(version: &str) -> Result<(), String> {
     Version::parse(version)
         .map(|_| ())
         .map_err(|error| format!("invalid plugin SemVer {version:?}: {error}"))
 }
 
-fn validate_library_path(path: &Path) -> Result<(), String> {
+pub(super) fn validate_library_path(path: &Path) -> Result<(), String> {
     let components: Vec<_> = path.components().collect();
     if components.len() != 2
         || components[0] != Component::Normal("lib".as_ref())

@@ -164,7 +164,8 @@ jobs:
           fi
           cp "wiremann/target/$TARGET/release/$library_name" package/lib/
           cp plugin-abi.json package/
-          tar -czf "plugin-${{ needs.resolve-release.outputs.plugin_version }}-wiremann-${{ needs.resolve-release.outputs.wiremann_version }}-${TARGET}.tar.gz" -C package .
+          tar -czf "plugin-${{ needs.resolve-release.outputs.plugin_version }}-wiremann-${{ needs.resolve-release.outputs.wiremann_version }}-${TARGET}.tar.gz" \
+            -C package wiremann-plugin.toml plugin-abi.json lib
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: plugin-${{ matrix.target }}

@@ -543,6 +543,11 @@ impl PluginManager {
         sent
     }
 
+    /// Remember a disabled preference before loading a newly installed package.
+    pub fn remember_disabled(&self, plugin_id: &str) {
+        lock_unpoisoned(&self.disabled).insert(plugin_id.to_owned());
+    }
+
     fn validate_command_text(
         field: &str,
         value: &str,
@@ -696,6 +701,13 @@ fn discover_packages(root: &Path, failures: &Arc<Mutex<Vec<PluginLoadFailure>>>)
                 continue;
             }
         };
+        if plugin_entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with('.'))
+        {
+            continue;
+        }
         let is_directory = match plugin_entry.file_type() {
             Ok(file_type) => file_type.is_dir(),
             Err(error) => {
