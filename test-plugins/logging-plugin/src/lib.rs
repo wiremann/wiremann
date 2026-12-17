@@ -66,6 +66,7 @@ impl Plugin for LoggingPlugin {
                         position.as_secs()
                     ));
                 }
+                _ => {}
             }
         })
     }
@@ -73,6 +74,7 @@ impl Plugin for LoggingPlugin {
     fn on_enable(
         &self,
         activation: wiremann_plugin_api::PluginActivation,
+        _host: wiremann_plugin_api::PluginHost,
     ) -> Result<(), PluginError> {
         catch_plugin_panic("enable", || match self.mode.as_str() {
             "enable-error" => Err(PluginError::new("requested enable failure")),

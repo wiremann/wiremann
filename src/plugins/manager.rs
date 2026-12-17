@@ -15,7 +15,8 @@ use semver::Version;
 use tracing::{error, info, warn};
 use wiremann_plugin_api::ui::PluginUiContext;
 use wiremann_plugin_api::{
-    ABI_SYMBOL, CREATE_SYMBOL, PluginAbiFn, PluginAbiInfo, PluginCreateFn, PluginError, PluginEvent,
+    ABI_SYMBOL, CREATE_SYMBOL, HostRequestEnvelope, PluginAbiFn, PluginAbiInfo, PluginCreateFn,
+    PluginError, PluginEvent,
 };
 
 use super::manifest::{PluginManifest, read_and_validate};
@@ -23,6 +24,7 @@ use super::worker::{PluginRoute, PluginWorker, QueuedPluginEvent};
 
 const MAX_PLUGINS: usize = 32;
 const DISPATCH_QUEUE_CAPACITY: usize = 128;
+const HOST_REQUEST_QUEUE_CAPACITY: usize = 128;
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(750);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +91,8 @@ pub struct PluginStatus {
 
 pub struct PluginManager {
     publisher: PluginEventPublisher,
+    host_request_sender: Sender<HostRequestEnvelope>,
+    host_requests: Receiver<HostRequestEnvelope>,
     dispatcher_control: Sender<()>,
     dispatcher_done: Receiver<()>,
     dispatcher_join: Mutex<Option<JoinHandle<()>>>,
@@ -127,6 +131,7 @@ impl PluginManager {
         let failures = Arc::new(Mutex::new(Vec::new()));
         let event_sequence = Arc::new(AtomicU64::new(0));
         let (event_tx, event_rx) = bounded(DISPATCH_QUEUE_CAPACITY);
+        let (host_request_tx, host_requests) = bounded(HOST_REQUEST_QUEUE_CAPACITY);
         let mut package_count = 0;
         let mut workers = Vec::new();
         let mut routes = Vec::new();
@@ -185,6 +190,7 @@ impl PluginManager {
                         enabled,
                         &failures,
                         Arc::clone(&event_sequence),
+                        host_request_tx.clone(),
                     ) {
                         Ok((worker, route)) => {
                             seen_ids.insert(worker.id.clone());
@@ -238,6 +244,8 @@ impl PluginManager {
 
         Self {
             publisher,
+            host_request_sender: host_request_tx,
+            host_requests,
             dispatcher_control,
             dispatcher_done,
             dispatcher_join: Mutex::new(dispatcher_join),
@@ -253,6 +261,10 @@ impl PluginManager {
 
     pub fn publisher(&self) -> PluginEventPublisher {
         self.publisher.clone()
+    }
+
+    pub fn take_host_requests(&self) -> impl Iterator<Item = HostRequestEnvelope> + '_ {
+        self.host_requests.try_iter()
     }
 
     pub fn failures(&self) -> Vec<PluginLoadFailure> {
@@ -454,6 +466,7 @@ impl PluginManager {
                         enabled,
                         &self.failures,
                         Arc::clone(&self.event_sequence),
+                        self.host_request_sender.clone(),
                     ) {
                         Ok((worker, route)) => {
                             existing.insert(worker.id.clone());
@@ -607,6 +620,7 @@ fn load_plugin(
     enabled: bool,
     failures: &Arc<Mutex<Vec<PluginLoadFailure>>>,
     event_sequence: Arc<AtomicU64>,
+    host_requests: Sender<HostRequestEnvelope>,
 ) -> Result<(PluginWorker, PluginRoute), PluginLoadFailure> {
     let library_path = package_dir.join(&manifest.library_path);
     let package_root = package_dir.canonicalize().map_err(|error| {
@@ -689,6 +703,7 @@ fn load_plugin(
         abi_fn,
         enabled,
         event_sequence,
+        host_requests,
         failures,
         &canonical_library,
     )

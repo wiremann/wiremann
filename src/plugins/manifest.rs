@@ -32,6 +32,11 @@ enum RawEventTopic {
     TrackChanged,
     PlaybackStateChanged,
     PlaybackProgress,
+    QueueChanged,
+    LibraryChanged,
+    PlaylistChanged,
+    ScanProgress,
+    CommandInvoked,
 }
 
 #[derive(Debug)]
@@ -161,6 +166,11 @@ pub(super) fn read_and_validate(package_dir: &Path) -> Result<PluginManifest, Pl
             RawEventTopic::TrackChanged => EventTopic::TrackChanged,
             RawEventTopic::PlaybackStateChanged => EventTopic::PlaybackStateChanged,
             RawEventTopic::PlaybackProgress => EventTopic::PlaybackProgress,
+            RawEventTopic::QueueChanged => EventTopic::QueueChanged,
+            RawEventTopic::LibraryChanged => EventTopic::LibraryChanged,
+            RawEventTopic::PlaylistChanged => EventTopic::PlaylistChanged,
+            RawEventTopic::ScanProgress => EventTopic::ScanProgress,
+            RawEventTopic::CommandInvoked => EventTopic::CommandInvoked,
         })
         .collect();
 

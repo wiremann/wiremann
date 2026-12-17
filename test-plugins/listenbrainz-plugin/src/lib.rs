@@ -122,7 +122,11 @@ impl Plugin for ListenBrainzPlugin {
         })?
     }
 
-    fn on_enable(&self, activation: PluginActivation) -> Result<(), PluginError> {
+    fn on_enable(
+        &self,
+        activation: PluginActivation,
+        _host: wiremann_plugin_api::PluginHost,
+    ) -> Result<(), PluginError> {
         catch_plugin_panic("enable", || {
             let mut runtime = lock(&self.runtime);
             if runtime.is_some() {
@@ -452,6 +456,7 @@ fn run_worker(
                         pending.push_back(listen_payload(active));
                     }
                 }
+                _ => {}
             },
             Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}

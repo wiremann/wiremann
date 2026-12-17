@@ -6,6 +6,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded, select_biased};
@@ -13,7 +14,9 @@ use libloading::Library;
 use tracing::warn;
 #[cfg(test)]
 use wiremann_plugin_api::PluginAbiFn;
-use wiremann_plugin_api::{Plugin, PluginActivation, PluginError, PluginEvent};
+use wiremann_plugin_api::{
+    HostRequestEnvelope, Plugin, PluginActivation, PluginError, PluginEvent, PluginHost,
+};
 
 use super::manager::{PluginLoadFailure, record_failure};
 
@@ -105,6 +108,7 @@ impl PluginWorker {
         #[cfg(test)] abi_fn: PluginAbiFn,
         enabled: bool,
         event_sequence: Arc<AtomicU64>,
+        host_requests: Sender<HostRequestEnvelope>,
         failures: &Arc<Mutex<Vec<PluginLoadFailure>>>,
         failure_path: &Path,
     ) -> Result<(Self, PluginRoute), String> {
@@ -135,6 +139,7 @@ impl PluginWorker {
         let worker_shared = Arc::clone(&shared);
         let worker_failures = Arc::clone(failures);
         let worker_path = failure_path.to_path_buf();
+        let worker_id = id.clone();
         let library = ManuallyDrop::new(library);
         let join = thread::Builder::new()
             .name(format!("plugin-{id}"))
@@ -145,6 +150,8 @@ impl PluginWorker {
                     wake_rx,
                     worker_shared,
                     event_sequence,
+                    host_requests,
+                    worker_id,
                     worker_failures,
                     worker_path,
                 );
@@ -312,11 +319,14 @@ fn run_plugin_worker(
     wake: Receiver<()>,
     shared: Arc<WorkerShared>,
     event_sequence: Arc<AtomicU64>,
+    host_requests: Sender<HostRequestEnvelope>,
+    plugin_id: String,
     failures: Arc<Mutex<Vec<PluginLoadFailure>>>,
     failure_path: PathBuf,
 ) {
     let mut initialized = false;
     let mut activation_started = false;
+    let mut activation_host: Option<PluginHost> = None;
     let mut generation = 0_u64;
     let mut failed = false;
 
@@ -364,9 +374,13 @@ fn run_plugin_worker(
             *lock_unpoisoned(&shared.activation_cancellation) = Some(Arc::clone(&cancellation));
             set_generation(&shared, generation, PluginRuntimeState::Enabling);
 
-            match plugin.on_enable(PluginActivation::new(generation, cancellation.clone())) {
+            let activation = PluginActivation::new(generation, cancellation.clone());
+            let host =
+                PluginHost::new(plugin_id.clone(), activation.clone(), host_requests.clone());
+            match plugin.on_enable(activation, host.clone()) {
                 Ok(()) => {
                     activation_started = true;
+                    activation_host = Some(host.clone());
                     if cancellation.load(Ordering::Acquire)
                         || shared.shutdown_requested.load(Ordering::Acquire)
                         || !desired_is_enabled(&shared)
@@ -389,6 +403,8 @@ fn run_plugin_worker(
                         if !failed {
                             set_state(&shared, PluginRuntimeState::Disabled);
                         }
+                        host.stop_background_tasks(Duration::from_secs(2));
+                        activation_host = None;
                         continue;
                     }
 
@@ -404,6 +420,7 @@ fn run_plugin_worker(
                 Err(error) => {
                     cancellation.store(true, Ordering::Release);
                     let cleanup_error = plugin.on_disable().err();
+                    host.stop_background_tasks(Duration::from_secs(2));
                     failed = true;
                     set_failure_with_cleanup(
                         &shared,
@@ -423,6 +440,7 @@ fn run_plugin_worker(
             && shared.active_generation.load(Ordering::Acquire) == 0
         {
             set_state(&shared, PluginRuntimeState::Disabling);
+            let host = activation_host.take();
             match plugin.on_disable() {
                 Ok(()) => {
                     activation_started = false;
@@ -440,6 +458,9 @@ fn run_plugin_worker(
                     );
                 }
             }
+            if let Some(host) = host {
+                host.stop_background_tasks(Duration::from_secs(2));
+            }
             continue;
         }
 
@@ -447,6 +468,7 @@ fn run_plugin_worker(
             shared.active_generation.store(0, Ordering::Release);
             cancel_activation(&shared);
             set_state(&shared, PluginRuntimeState::Disabling);
+            let host = activation_host.take();
             match plugin.on_disable() {
                 Ok(()) => {
                     activation_started = false;
@@ -463,6 +485,9 @@ fn run_plugin_worker(
                         &error,
                     );
                 }
+            }
+            if let Some(host) = host {
+                host.stop_background_tasks(Duration::from_secs(2));
             }
             continue;
         }
@@ -504,6 +529,7 @@ fn run_plugin_worker(
     shared.active_generation.store(0, Ordering::Release);
     cancel_activation(&shared);
     if activation_started {
+        let host = activation_host.take();
         match plugin.on_disable() {
             Ok(()) => {}
             Err(error) => {
@@ -516,6 +542,9 @@ fn run_plugin_worker(
                     &error,
                 );
             }
+        }
+        if let Some(host) = host {
+            host.stop_background_tasks(Duration::from_secs(2));
         }
     }
     if initialized && let Err(error) = plugin.shutdown() {

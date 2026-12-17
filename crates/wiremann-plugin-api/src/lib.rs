@@ -23,6 +23,14 @@ pub use generated::{
     ABI_REVISION, API_VERSION, BUILD_HASH, GPUI_BUILD_ID, RUSTC_VERSION, TARGET_TRIPLE,
 };
 pub use gpui;
+mod host;
+pub use host::{
+    AlbumKey, AlbumSummary, ArtistKey, ArtistSummary, CommandService, HostRequest,
+    HostRequestEnvelope, HostResponse, LibraryService, NotificationLevel, NotificationService,
+    Page, PlaybackCommand, PlaybackService, PlaybackSnapshot, PlaybackState, PluginCommand,
+    PluginHost, PluginStorage, PluginTaskContext, PlaylistKey, PlaylistSummary, TrackKey,
+    TrackMetadata, TrackSummary,
+};
 pub mod ui;
 
 /// Required dynamic-library entry points.
@@ -104,30 +112,14 @@ pub enum EventTopic {
     TrackChanged,
     PlaybackStateChanged,
     PlaybackProgress,
+    QueueChanged,
+    LibraryChanged,
+    PlaylistChanged,
+    ScanProgress,
+    CommandInvoked,
 }
 
 /// Opaque, owned identifier copied from Wiremann's internal track ID.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct TrackKey(pub [u8; 16]);
-
-/// Owned playback metadata copied from Wiremann's library.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TrackMetadata {
-    pub key: TrackKey,
-    pub title: String,
-    pub artists: Vec<String>,
-    pub album: Option<String>,
-    pub duration: std::time::Duration,
-}
-
-/// Public playback states. No Wiremann controller or audio types cross the API.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlaybackState {
-    Playing,
-    Paused,
-    Stopped,
-}
-
 /// Owned application events delivered on a plugin worker thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginEvent {
@@ -143,6 +135,26 @@ pub enum PluginEvent {
         position: std::time::Duration,
         observed_at_unix_seconds: u64,
     },
+    QueueChanged {
+        tracks: Vec<TrackMetadata>,
+        current_index: Option<usize>,
+    },
+    LibraryChanged {
+        revision: u64,
+    },
+    PlaylistChanged {
+        playlists: Vec<PlaylistSummary>,
+    },
+    ScanProgress {
+        scan_id: String,
+        source: String,
+        processed: usize,
+        total: Option<usize>,
+        finished: bool,
+    },
+    CommandInvoked {
+        command_id: String,
+    },
 }
 
 impl PluginEvent {
@@ -152,6 +164,11 @@ impl PluginEvent {
             Self::TrackChanged { .. } => EventTopic::TrackChanged,
             Self::PlaybackStateChanged { .. } => EventTopic::PlaybackStateChanged,
             Self::PlaybackProgress { .. } => EventTopic::PlaybackProgress,
+            Self::QueueChanged { .. } => EventTopic::QueueChanged,
+            Self::LibraryChanged { .. } => EventTopic::LibraryChanged,
+            Self::PlaylistChanged { .. } => EventTopic::PlaylistChanged,
+            Self::ScanProgress { .. } => EventTopic::ScanProgress,
+            Self::CommandInvoked { .. } => EventTopic::CommandInvoked,
         }
     }
 }
@@ -166,7 +183,11 @@ pub trait Plugin: Send + Sync + 'static {
 
     /// Start one activation after successful initialization. Re-enabling a
     /// disabled plugin calls this again without calling `initialize`.
-    fn on_enable(&self, _activation: PluginActivation) -> Result<(), PluginError> {
+    fn on_enable(
+        &self,
+        _activation: PluginActivation,
+        _host: PluginHost,
+    ) -> Result<(), PluginError> {
         Ok(())
     }
 

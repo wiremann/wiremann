@@ -8096,6 +8096,8 @@ dependencies = [
 name = "wiremann-plugin-api"
 version = "0.1.0"
 dependencies = [
+ "async-channel 2.5.0",
+ "crossbeam-channel",
  "gpui-ce",
  "wgpui-motion",
 ]
