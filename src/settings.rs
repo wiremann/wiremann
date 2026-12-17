@@ -9,7 +9,7 @@ use gpui::Global;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 3;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 4;
 pub const IMAGE_CACHE_ITEM_CAPACITIES: [u16; 7] = [32, 64, 128, 256, 512, 1024, 2048];
 
 #[derive(Debug, Error)]
@@ -76,6 +76,7 @@ pub struct Settings {
     pub lyrics: LyricsSettings,
     pub artwork: ArtworkSettings,
     pub privacy: PrivacySettings,
+    pub plugins: PluginSettings,
     #[serde(skip_serializing)]
     pub keyboard: KeyboardSettings,
     pub advanced: AdvancedSettings,
@@ -94,6 +95,7 @@ impl Default for Settings {
             lyrics: LyricsSettings::default(),
             artwork: ArtworkSettings::default(),
             privacy: PrivacySettings::default(),
+            plugins: PluginSettings::default(),
             keyboard: KeyboardSettings::default(),
             advanced: AdvancedSettings::default(),
         }
@@ -195,6 +197,12 @@ pub struct LibrarySettings {
     pub remember_sorting_choices: bool,
     pub sort_choices: BTreeMap<LibrarySortCollection, SortPreference>,
     pub scan_file_types: BTreeSet<AudioFileType>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PluginSettings {
+    pub disabled: BTreeSet<String>,
 }
 
 impl Default for LibrarySettings {
@@ -704,3 +712,33 @@ impl Settings {
 }
 
 impl Global for SettingsStore {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plugin_disabled_preferences_round_trip() {
+        let root =
+            std::env::temp_dir().join(format!("wiremann-plugin-settings-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("settings.ron");
+        let mut store = SettingsStore::load(&path).unwrap();
+        store
+            .settings
+            .plugins
+            .disabled
+            .insert("org.example.logger".to_owned());
+        store.save().unwrap();
+
+        let loaded = SettingsStore::load(&path).unwrap();
+        assert!(
+            loaded
+                .settings
+                .plugins
+                .disabled
+                .contains("org.example.logger")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+}

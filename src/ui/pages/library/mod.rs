@@ -441,7 +441,7 @@ impl LibraryPage {
                     sort_cache_key: None,
                 }
             }),
-            plugins: cx.new(|_| PluginsSection),
+            plugins: cx.new(PluginsSection::new),
             settings: cx.new(SettingsSection::new),
             stats: cx.new(|_| StatsSection {
                 scroll_handle: ScrollHandle::new(),

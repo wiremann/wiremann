@@ -102,6 +102,7 @@ pub fn register_keybinds(cx: &mut App) {
 
 pub fn rebuild_keybindings(cx: &mut App) {
     cx.clear_key_bindings();
+    wiremann_plugin_api::ui::register_text_input_keybindings(cx);
     if cx.default_global::<ShortcutRecording>().0 {
         return;
     }

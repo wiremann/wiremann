@@ -1,0 +1,24 @@
+[package]
+name = "wiremann-plugin-api"
+version = "0.1.0"
+edition = "2024"
+build = "build.rs"
+description = "Rust ABI, event, and GPUI view API for native Wiremann plugins"
+license = "MIT"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+gpui-test-support = ["gpui-ce/test-support"]
+
+[dependencies]
+async-channel = "2.5.0"
+crossbeam-channel = "0.5.15"
+gpui-ce = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI", rev = "afcb6bf3c73ed5a33077dc8544d7b6db9cb90619" }
+smol = "2.0.2"
+wgpui-motion = { git = "https://github.com/Far-Beyond-Pulsar/WGPUI-Motion", rev = "7e8a5dadd0247d7dbea5ccdd5f5846afbcc86b8a" }
+
+[build-dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+toml = "0.5.11"

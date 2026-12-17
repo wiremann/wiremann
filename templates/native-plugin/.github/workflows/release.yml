@@ -1,0 +1,199 @@
+name: Build plugin release
+
+on:
+  workflow_dispatch:
+    inputs:
+      wiremann_version:
+        description: Stable Wiremann version (blank selects latest)
+        required: false
+        type: string
+  repository_dispatch:
+    types: [wiremann_release]
+  schedule:
+    - cron: "17 6 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  resolve-release:
+    runs-on: ubuntu-24.04
+    outputs:
+      wiremann_tag: ${{ steps.resolve.outputs.wiremann_tag }}
+      wiremann_version: ${{ steps.resolve.outputs.wiremann_version }}
+      plugin_version: ${{ steps.resolve.outputs.plugin_version }}
+      plugin_id: ${{ steps.resolve.outputs.plugin_id }}
+      crate_name: ${{ steps.resolve.outputs.crate_name }}
+      library_name: ${{ steps.resolve.outputs.library_name }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: plugin-source
+      - id: resolve
+        env:
+          REQUESTED_VERSION: ${{ inputs.wiremann_version || github.event.client_payload.wiremann_version }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$REQUESTED_VERSION" ]]; then
+            tag="v${REQUESTED_VERSION#v}"
+          else
+            tag="$(curl --fail --silent --show-error https://api.github.com/repos/wiremann/wiremann/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${tag#v}"
+          metadata="$(python3 - <<'PY'
+          import pathlib, tomllib
+          manifest = tomllib.loads(pathlib.Path("plugin-source/plugin/Cargo.toml").read_text())
+          package = manifest["package"]
+          library = manifest["lib"]
+          print(package["version"])
+          print(library["name"])
+          print(package["name"])
+          PY
+          )"
+          plugin_version="$(printf '%s\n' "$metadata" | sed -n '1p')"
+          library_name="$(printf '%s\n' "$metadata" | sed -n '2p')"
+          crate_name="$(printf '%s\n' "$metadata" | sed -n '3p')"
+          plugin_id="$(sed -n 's/^id = "\(.*\)"/\1/p' plugin-source/plugin/wiremann-plugin.toml)"
+          [[ -n "$plugin_id" && -n "$crate_name" ]]
+          {
+            echo "wiremann_tag=$tag"
+            echo "wiremann_version=$version"
+            echo "plugin_version=$plugin_version"
+            echo "plugin_id=$plugin_id"
+            echo "crate_name=$crate_name"
+            echo "library_name=$library_name"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: resolve-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+          - target: x86_64-apple-darwin
+            runner: macos-latest
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+          - target: aarch64-pc-windows-msvc
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: plugin-source
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: wiremann/wiremann
+          ref: ${{ needs.resolve-release.outputs.wiremann_tag }}
+          path: wiremann
+      - name: Read the Wiremann release ABI and install its Rust toolchain
+        id: abi
+        env:
+          TARGET: ${{ matrix.target }}
+          WIREMANN_VERSION: ${{ needs.resolve-release.outputs.wiremann_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://github.com/wiremann/wiremann/releases/download/v${WIREMANN_VERSION}/plugin-abi-${TARGET}.json" \
+            --output "$RUNNER_TEMP/plugin-abi.json"
+          toolchain="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["rust_toolchain"])' "$RUNNER_TEMP/plugin-abi.json")"
+          abi_revision="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["abi_revision"])' "$RUNNER_TEMP/plugin-abi.json")"
+          echo "abi_revision=$abi_revision" >> "$GITHUB_OUTPUT"
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup default "$toolchain"
+          rustup target add "$TARGET"
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libasound2-dev pkg-config libxkbcommon-dev \
+            libxkbcommon-x11-dev libx11-xcb-dev libfontconfig1-dev libwayland-dev \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libssl-dev libdbus-1-dev \
+            libxcb-randr0-dev libx11-dev squashfs-tools
+      - name: Add plugin to the matching Wiremann workspace and build
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          CRATE_NAME: ${{ needs.resolve-release.outputs.crate_name }}
+          LIBRARY_NAME: ${{ needs.resolve-release.outputs.library_name }}
+          ABI_REVISION: ${{ steps.abi.outputs.abi_revision }}
+          RUNNER_OS: ${{ runner.os }}
+        run: |
+          set -euo pipefail
+          python_cmd=python3
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python_cmd=python
+          fi
+          cp -R plugin-source/plugin "wiremann/test-plugins/$CRATE_NAME"
+          extension=so
+          case "$TARGET" in
+            *apple-darwin) extension=dylib ;;
+            *windows-msvc) extension=dll ;;
+          esac
+          sed -i.bak \
+            -e "s/__TARGET__/$TARGET/" \
+            -e "s/__ABI_REVISION__/$ABI_REVISION/" \
+            -e "s/__EXTENSION__/$extension/" \
+            "wiremann/test-plugins/$CRATE_NAME/wiremann-plugin.toml"
+          rm -f "wiremann/test-plugins/$CRATE_NAME/wiremann-plugin.toml.bak"
+          cargo build --manifest-path wiremann/Cargo.toml --release --target "$TARGET" \
+            --package wiremann --package "$CRATE_NAME"
+          "$python_cmd" wiremann/scripts/plugin-abi-info.py --target "$TARGET" > plugin-abi.json
+          "$python_cmd" - "$RUNNER_TEMP/plugin-abi.json" plugin-abi.json <<'PY'
+          import json, sys
+          expected = json.load(open(sys.argv[1]))
+          actual = json.load(open(sys.argv[2]))
+          keys = ("api_version", "abi_revision", "build_hash", "target", "rustc_version")
+          mismatches = [key for key in keys if expected[key] != actual[key]]
+          if mismatches:
+              raise SystemExit("built plugin ABI differs from Wiremann release: " + ", ".join(mismatches))
+          PY
+          mkdir -p package/lib
+          cp "wiremann/test-plugins/$CRATE_NAME/wiremann-plugin.toml" package/
+          library_name="lib${LIBRARY_NAME}.$extension"
+          if [[ "$TARGET" == *windows-msvc ]]; then
+            library_name="${LIBRARY_NAME}.dll"
+          fi
+          cp "wiremann/target/$TARGET/release/$library_name" package/lib/
+          cp plugin-abi.json package/
+          tar -czf "plugin-${{ needs.resolve-release.outputs.plugin_version }}-wiremann-${{ needs.resolve-release.outputs.wiremann_version }}-${TARGET}.tar.gz" \
+            -C package wiremann-plugin.toml plugin-abi.json lib
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: plugin-${{ matrix.target }}
+          path: plugin-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [resolve-release, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create checksums and publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLUGIN_VERSION: ${{ needs.resolve-release.outputs.plugin_version }}
+          WIREMANN_VERSION: ${{ needs.resolve-release.outputs.wiremann_version }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum plugin-*.tar.gz > SHA256SUMS
+          tag="wiremann-v${WIREMANN_VERSION}-plugin-v${PLUGIN_VERSION}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" plugin-*.tar.gz SHA256SUMS --clobber
+          else
+            gh release create "$tag" plugin-*.tar.gz SHA256SUMS \
+              --title "Plugin v${PLUGIN_VERSION} for Wiremann v${WIREMANN_VERSION}" \
+              --notes "Native plugin build for Wiremann v${WIREMANN_VERSION}."
+          fi

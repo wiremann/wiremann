@@ -7,6 +7,7 @@ mod workers;
 use crate::cacher::Cacher;
 use crate::image_processor::ImageProcessor;
 use crate::lyrics_manager::LyricsManager;
+use crate::plugins::{PluginManager, PluginManagerHandle, plugin_roots};
 use crate::system_integration::SystemIntegration;
 use crate::{
     audio::Audio,
@@ -37,6 +38,14 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
     let assets = Assets {};
     let mut settings =
         SettingsStore::load(app_paths.config.join("settings.ron")).map_err(anyhow::Error::from)?;
+    let plugin_manager = Arc::new(PluginManager::load_from_roots_with_disabled(
+        &plugin_roots(&app_paths.data),
+        &settings.settings.plugins.disabled,
+    ));
+    info!(
+        loaded_plugins = plugin_manager.loaded_plugin_count(),
+        "initialized native plugin manager"
+    );
     let theme_manager =
         ThemeManager::load(app_paths.data.join("themes")).map_err(anyhow::Error::from)?;
     let active_theme =
@@ -78,6 +87,7 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
             cx.set_global(theme_manager.clone());
             cx.set_global(active_theme);
             cx.set_global(keyboard_bindings.clone());
+            cx.set_global(PluginManagerHandle(plugin_manager.clone()));
 
             let WorkerConfig {
                 metadata: metadata_workers,
@@ -98,7 +108,8 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
 
             info!("Spawning application window...");
 
-            cx.open_window(window_options, |window, cx| {
+            let plugin_manager = Arc::clone(&plugin_manager);
+            cx.open_window(window_options, move |window, cx| {
                 info!("Initializing engines...");
 
                 let (mut audio, audio_tx, audio_rx) =
@@ -174,7 +185,9 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
 
                 let view = cx.new(Wiremann::new);
                 let close_view = view.clone();
+                let close_plugins = Arc::clone(&plugin_manager);
                 window.on_window_should_close(cx, move |window, cx| {
+                    close_plugins.shutdown();
                     close_view.update(cx, |wiremann, cx| {
                         let bounds = window.window_bounds().get_bounds();
                         let geometry = WindowGeometry::from_bounds(bounds, window.is_maximized());
@@ -217,7 +230,12 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                 let arc_res = Arc::new(res_handler.clone());
 
                 info!("Spawning event loop...");
-                spawn_event_loop(cx, controller.clone(), arc_res.clone());
+                spawn_event_loop(
+                    cx,
+                    controller.clone(),
+                    arc_res.clone(),
+                    plugin_manager.clone(),
+                );
 
                 subscribe_controller_events(cx, &res_handler, controller.clone(), view.clone());
 
