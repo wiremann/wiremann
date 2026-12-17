@@ -8099,6 +8099,7 @@ dependencies = [
  "async-channel 2.5.0",
  "crossbeam-channel",
  "gpui-ce",
+ "smol",
  "wgpui-motion",
 ]
 

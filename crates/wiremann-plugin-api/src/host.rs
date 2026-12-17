@@ -1,4 +1,5 @@
 use std::{
+    future::Future,
     sync::{Arc, Mutex},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -53,6 +54,13 @@ impl PluginHost {
         PluginStorage(self.clone())
     }
 
+    /// Persistent, plugin-scoped preferences and data. Secrets should use an
+    /// operating-system credential store rather than this ordinary storage.
+    #[must_use]
+    pub fn settings(&self) -> PluginStorage {
+        self.storage()
+    }
+
     /// Display a user-visible host notification.
     #[must_use]
     pub fn notifications(&self) -> NotificationService {
@@ -73,6 +81,7 @@ impl PluginHost {
         name: impl Into<String>,
         task: impl FnOnce(PluginTaskContext) + Send + 'static,
     ) -> Result<(), PluginError> {
+        let mut tasks = lock_unpoisoned(&self.tasks);
         self.ensure_active()?;
         let context = PluginTaskContext {
             activation: self.activation.clone(),
@@ -83,8 +92,22 @@ impl PluginHost {
             .map_err(|error| {
                 PluginError::new(format!("could not start plugin background task: {error}"))
             })?;
-        lock_unpoisoned(&self.tasks).push(join);
+        tasks.push(join);
         Ok(())
+    }
+
+    /// Start host-tracked asynchronous work on a plugin-owned background
+    /// thread. It is cancelled and joined with the other activation tasks.
+    pub fn spawn_background_async<F, Fut>(
+        &self,
+        name: impl Into<String>,
+        task: F,
+    ) -> Result<(), PluginError>
+    where
+        F: FnOnce(PluginTaskContext) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        self.spawn_background(name, move |context| smol::block_on(task(context)))
     }
 
     /// Signal cancellation and wait briefly for host-tracked tasks to finish.

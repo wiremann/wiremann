@@ -115,6 +115,7 @@ pub enum EventTopic {
     QueueChanged,
     LibraryChanged,
     PlaylistChanged,
+    FavoritesChanged,
     ScanProgress,
     CommandInvoked,
 }
@@ -145,6 +146,9 @@ pub enum PluginEvent {
     PlaylistChanged {
         playlists: Vec<PlaylistSummary>,
     },
+    FavoritesChanged {
+        tracks: Vec<TrackKey>,
+    },
     ScanProgress {
         scan_id: String,
         source: String,
@@ -167,6 +171,7 @@ impl PluginEvent {
             Self::QueueChanged { .. } => EventTopic::QueueChanged,
             Self::LibraryChanged { .. } => EventTopic::LibraryChanged,
             Self::PlaylistChanged { .. } => EventTopic::PlaylistChanged,
+            Self::FavoritesChanged { .. } => EventTopic::FavoritesChanged,
             Self::ScanProgress { .. } => EventTopic::ScanProgress,
             Self::CommandInvoked { .. } => EventTopic::CommandInvoked,
         }

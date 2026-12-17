@@ -15,8 +15,8 @@ use semver::Version;
 use tracing::{error, info, warn};
 use wiremann_plugin_api::ui::PluginUiContext;
 use wiremann_plugin_api::{
-    ABI_SYMBOL, CREATE_SYMBOL, HostRequestEnvelope, PluginAbiFn, PluginAbiInfo, PluginCreateFn,
-    PluginError, PluginEvent,
+    ABI_SYMBOL, CREATE_SYMBOL, EventTopic, HostRequestEnvelope, PluginAbiFn, PluginAbiInfo,
+    PluginCommand, PluginCreateFn, PluginError, PluginEvent,
 };
 
 use super::manifest::{PluginManifest, read_and_validate};
@@ -87,12 +87,14 @@ pub struct PluginStatus {
     pub state: PluginRuntimeState,
     pub desired_enabled: bool,
     pub error: Option<String>,
+    pub commands: Vec<PluginCommand>,
 }
 
 pub struct PluginManager {
     publisher: PluginEventPublisher,
     host_request_sender: Sender<HostRequestEnvelope>,
     host_requests: Receiver<HostRequestEnvelope>,
+    commands: Mutex<BTreeMap<String, Vec<PluginCommand>>>,
     dispatcher_control: Sender<()>,
     dispatcher_done: Receiver<()>,
     dispatcher_join: Mutex<Option<JoinHandle<()>>>,
@@ -246,6 +248,7 @@ impl PluginManager {
             publisher,
             host_request_sender: host_request_tx,
             host_requests,
+            commands: Mutex::new(BTreeMap::new()),
             dispatcher_control,
             dispatcher_done,
             dispatcher_join: Mutex::new(dispatcher_join),
@@ -275,6 +278,90 @@ impl PluginManager {
                 let status = worker.status();
                 worker.is_active() && status.generation == generation
             })
+    }
+
+    pub fn register_command(
+        &self,
+        plugin_id: &str,
+        generation: u64,
+        id: String,
+        label: String,
+    ) -> Result<(), PluginError> {
+        Self::validate_command_text("command id", &id, 80)?;
+        Self::validate_command_text("command label", &label, 80)?;
+        if !self.is_generation_active(plugin_id, generation) {
+            return Err(PluginError::new("plugin activation is no longer active"));
+        }
+        let routes = lock_unpoisoned(&self.routes);
+        let route = routes
+            .iter()
+            .find(|route| route.plugin_id == plugin_id)
+            .ok_or_else(|| PluginError::new("plugin event route is unavailable"))?;
+        if !route.topics.contains(&EventTopic::CommandInvoked) {
+            return Err(PluginError::new(
+                "manifest must declare the command_invoked event topic",
+            ));
+        }
+        let mut commands = lock_unpoisoned(&self.commands);
+        let plugin_commands = commands.entry(plugin_id.to_owned()).or_default();
+        if plugin_commands.iter().any(|command| command.id == id) {
+            return Err(PluginError::new("plugin command id is already registered"));
+        }
+        plugin_commands.push(PluginCommand { id, label });
+        plugin_commands.sort_by(|left, right| left.label.cmp(&right.label));
+        Ok(())
+    }
+
+    pub fn unregister_command(
+        &self,
+        plugin_id: &str,
+        generation: u64,
+        id: &str,
+    ) -> Result<(), PluginError> {
+        if !self.is_generation_active(plugin_id, generation) {
+            return Err(PluginError::new("plugin activation is no longer active"));
+        }
+        let mut commands = lock_unpoisoned(&self.commands);
+        let Some(plugin_commands) = commands.get_mut(plugin_id) else {
+            return Ok(());
+        };
+        plugin_commands.retain(|command| command.id != id);
+        if plugin_commands.is_empty() {
+            commands.remove(plugin_id);
+        }
+        Ok(())
+    }
+
+    pub fn invoke_command(&self, plugin_id: &str, command_id: &str) -> bool {
+        let is_registered = lock_unpoisoned(&self.commands)
+            .get(plugin_id)
+            .is_some_and(|commands| commands.iter().any(|command| command.id == command_id));
+        if !is_registered {
+            return false;
+        }
+
+        let routes = lock_unpoisoned(&self.routes);
+        let Some(route) = routes.iter().find(|route| route.plugin_id == plugin_id) else {
+            return false;
+        };
+        let generation = route.active_generation.load(Ordering::Acquire);
+        if generation == 0 {
+            return false;
+        }
+        let sequence = self
+            .event_sequence
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1);
+        route
+            .sender
+            .try_send(super::worker::PluginEventEnvelope {
+                sequence,
+                generation,
+                event: PluginEvent::CommandInvoked {
+                    command_id: command_id.to_owned(),
+                },
+            })
+            .is_ok()
     }
 
     pub fn dispatch_host_requests(
@@ -316,6 +403,14 @@ impl PluginManager {
                 state: status.state,
                 desired_enabled: status.desired_enabled,
                 error: status.error,
+                commands: if worker.is_active() {
+                    lock_unpoisoned(&self.commands)
+                        .get(&worker.id)
+                        .cloned()
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                },
             });
         }
         plugins.sort_by_key(|plugin| plugin.name.to_lowercase());
@@ -350,6 +445,7 @@ impl PluginManager {
                 state: PluginRuntimeState::Failed,
                 desired_enabled: false,
                 error: Some(failure.message.clone()),
+                commands: Vec::new(),
             });
         }
         plugins
@@ -441,10 +537,27 @@ impl PluginManager {
         };
         if sent {
             lock_unpoisoned(&self.disabled).insert(plugin_id.to_owned());
+            lock_unpoisoned(&self.commands).remove(plugin_id);
         }
+
         sent
     }
 
+    fn validate_command_text(
+        field: &str,
+        value: &str,
+        max_chars: usize,
+    ) -> Result<(), PluginError> {
+        if value.trim().is_empty()
+            || value.chars().count() > max_chars
+            || value.chars().any(char::is_control)
+        {
+            return Err(PluginError::new(format!(
+                "{field} must contain 1 to {max_chars} printable characters"
+            )));
+        }
+        Ok(())
+    }
     pub fn refresh(&self) -> usize {
         lock_unpoisoned(&self.failures).clear();
         let mut existing: HashSet<String> = lock_unpoisoned(&self.workers)

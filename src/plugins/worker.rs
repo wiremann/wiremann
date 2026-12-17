@@ -75,8 +75,9 @@ pub(super) struct PluginWorker {
 }
 
 pub(super) struct PluginRoute {
+    pub plugin_id: String,
     pub topics: Vec<wiremann_plugin_api::EventTopic>,
-    active_generation: Arc<AtomicU64>,
+    pub active_generation: Arc<AtomicU64>,
     activation_start_sequence: Arc<AtomicU64>,
     pub sender: Sender<PluginEventEnvelope>,
 }
@@ -160,6 +161,7 @@ impl PluginWorker {
             .map_err(|error| format!("cannot start plugin worker: {error}"))?;
 
         let route = PluginRoute {
+            plugin_id: id.clone(),
             topics: Vec::new(),
             active_generation,
             activation_start_sequence,

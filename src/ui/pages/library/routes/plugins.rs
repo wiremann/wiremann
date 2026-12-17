@@ -302,6 +302,34 @@ impl PluginsSection {
                             }))
                             .child(action_label),
                     )
+                    .children(plugin.commands.into_iter().map(|command| {
+                        let plugin_id = plugin_id.clone();
+                        let command_id = command.id.clone();
+                        div()
+                            .id(format!("plugin-command-{plugin_id}-{command_id}"))
+                            .px_3()
+                            .py_2()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(theme.library_plugins_action_border)
+                            .bg(theme.library_plugins_action_bg)
+                            .text_sm()
+                            .text_color(theme.library_plugins_action_text)
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.library_plugins_action_bg_hover))
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                let manager = cx.global::<PluginManagerHandle>().0.clone();
+                                if !manager.invoke_command(&plugin_id, &command_id) {
+                                    tracing::warn!(
+                                        plugin = %plugin_id,
+                                        command = %command_id,
+                                        "plugin command could not be invoked"
+                                    );
+                                }
+                                cx.notify();
+                            }))
+                            .child(command.label)
+                    }))
                     .child(
                         div()
                             .flex()

@@ -225,6 +225,11 @@ impl Controller {
         self.library_revision.fetch_add(1, Ordering::Relaxed) + 1
     }
 
+    #[must_use]
+    pub fn library_revision(&self) -> u64 {
+        self.library_revision.load(Ordering::Acquire)
+    }
+
     fn persist_library_state(&self, cx: &App) {
         let revision = self.next_library_revision();
         let state = self.state.read(cx).library.clone();

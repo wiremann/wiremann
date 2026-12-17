@@ -35,6 +35,7 @@ enum RawEventTopic {
     QueueChanged,
     LibraryChanged,
     PlaylistChanged,
+    FavoritesChanged,
     ScanProgress,
     CommandInvoked,
 }
@@ -169,6 +170,7 @@ pub(super) fn read_and_validate(package_dir: &Path) -> Result<PluginManifest, Pl
             RawEventTopic::QueueChanged => EventTopic::QueueChanged,
             RawEventTopic::LibraryChanged => EventTopic::LibraryChanged,
             RawEventTopic::PlaylistChanged => EventTopic::PlaylistChanged,
+            RawEventTopic::FavoritesChanged => EventTopic::FavoritesChanged,
             RawEventTopic::ScanProgress => EventTopic::ScanProgress,
             RawEventTopic::CommandInvoked => EventTopic::CommandInvoked,
         })
