@@ -267,6 +267,24 @@ impl PluginManager {
         self.host_requests.try_iter()
     }
 
+    pub fn is_generation_active(&self, plugin_id: &str, generation: u64) -> bool {
+        lock_unpoisoned(&self.workers)
+            .iter()
+            .find(|worker| worker.id == plugin_id)
+            .is_some_and(|worker| {
+                let status = worker.status();
+                worker.is_active() && status.generation == generation
+            })
+    }
+
+    pub fn dispatch_host_requests(
+        &self,
+        controller: &crate::controller::Controller,
+        cx: &mut gpui::App,
+    ) {
+        super::services::dispatch_requests(self, controller, cx);
+    }
+
     pub fn failures(&self) -> Vec<PluginLoadFailure> {
         lock_unpoisoned(&self.failures).clone()
     }

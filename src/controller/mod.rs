@@ -808,6 +808,51 @@ impl Controller {
         self.persist_queue_state(cx, state);
     }
 
+    pub fn enqueue_tracks(&self, tracks: Vec<TrackId>, cx: &mut App) -> usize {
+        let added = self.state.update(cx, |state, cx| {
+            let mut added = 0;
+            for id in tracks {
+                if !state.library.tracks.contains_key(&id) {
+                    continue;
+                }
+                let index = state.queue.tracks.len();
+                state.queue.tracks.push(id);
+                state.queue.order.push(index);
+                added += 1;
+            }
+            if added > 0 {
+                state.playback.current_playlist = None;
+                cx.notify();
+            }
+            added
+        });
+        if added > 0 {
+            self.persist_queue_state(cx, self.state.read(cx).queue.clone());
+        }
+        added
+    }
+
+    pub fn clear_queue(&self, cx: &mut App) {
+        let should_stop = self.state.update(cx, |state, cx| {
+            let should_stop = state.playback.current.is_some() || !state.queue.tracks.is_empty();
+            state.queue.tracks.clear();
+            state.queue.order.clear();
+            state.playback.current = None;
+            state.playback.current_playlist = None;
+            state.playback.current_index = 0;
+            state.playback.position = Duration::ZERO;
+            state.playback.status = PlaybackStatus::Stopped;
+            cx.notify();
+            should_stop
+        });
+        if should_stop {
+            let _ = self.audio_tx.send(AudioCommand::Stop);
+        }
+        let state = self.state.read(cx).clone();
+        self.persist_queue_state(cx, state.queue.clone());
+        self.persist_playback_state(cx, state.playback.clone());
+    }
+
     pub fn scan_track(&self, path: &Path) {
         if let Some(source) = self.pending_source_removal() {
             tracing::warn!(

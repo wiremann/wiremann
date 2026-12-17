@@ -1,5 +1,6 @@
 use crate::{
     controller::Controller,
+    plugins::PluginManager,
     ui::{
         res_handler::{Event, ResHandler},
         wiremann::Wiremann,
@@ -12,22 +13,23 @@ use std::{
 };
 use wiremann_plugin_api::{PlaybackState, PluginEvent, TrackKey, TrackMetadata};
 
-use crate::plugins::PluginEventPublisher;
-
 const MAX_IMAGE_EVENTS_PER_TICK: usize = 8;
 
 pub fn spawn_event_loop(
     cx: &mut App,
     controller: Controller,
     arc_res: Arc<Entity<ResHandler>>,
-    plugin_events: PluginEventPublisher,
+    plugin_manager: Arc<PluginManager>,
 ) {
+    let plugin_events = plugin_manager.publisher();
     cx.spawn(async move |cx| {
         let mut last_pos_request = Instant::now();
         let mut last_track_ended_request = Instant::now();
         let mut last_plugin_progress = Instant::now();
 
         loop {
+            cx.update(|cx| plugin_manager.dispatch_host_requests(&controller, cx));
+
             while let Ok(e) = controller.audio_rx.try_recv() {
                 match &e {
                     crate::controller::events::AudioEvent::TrackLoaded(track_id, _) => {

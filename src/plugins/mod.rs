@@ -1,5 +1,6 @@
 mod manager;
 mod manifest;
+mod services;
 mod ui;
 mod worker;
 

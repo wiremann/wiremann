@@ -42,7 +42,6 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
         &plugin_roots(&app_paths.data),
         &settings.settings.plugins.disabled,
     ));
-    let plugin_events = plugin_manager.publisher();
     info!(
         loaded_plugins = plugin_manager.loaded_plugin_count(),
         "initialized native plugin manager"
@@ -110,7 +109,6 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
             info!("Spawning application window...");
 
             let plugin_manager = Arc::clone(&plugin_manager);
-            let plugin_events = plugin_events.clone();
             cx.open_window(window_options, move |window, cx| {
                 info!("Initializing engines...");
 
@@ -236,7 +234,7 @@ pub fn run(app_paths: AppPaths) -> Result<(), AppError> {
                     cx,
                     controller.clone(),
                     arc_res.clone(),
-                    plugin_events,
+                    plugin_manager.clone(),
                 );
 
                 subscribe_controller_events(cx, &res_handler, controller.clone(), view.clone());
