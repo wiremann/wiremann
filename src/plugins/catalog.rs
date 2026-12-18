@@ -347,6 +347,7 @@ struct PackageManifest {
     abi_revision: u32,
     target: String,
     library: PathBuf,
+    icon: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -405,6 +406,15 @@ fn validate_package(
     if !package_dir.join(&manifest.library).is_file() {
         return Err(PluginCatalogError::InvalidPackage(
             "plugin library is missing from the archive".to_owned(),
+        ));
+    }
+    if manifest
+        .icon
+        .as_deref()
+        .is_some_and(|icon| icon != Path::new("icon.png") || !package_dir.join(icon).is_file())
+    {
+        return Err(PluginCatalogError::InvalidPackage(
+            "plugin icon must be included as icon.png in the archive".to_owned(),
         ));
     }
     Ok(())
@@ -472,6 +482,7 @@ fn extract_archive(bytes: &[u8], destination: &Path) -> Result<(), PluginCatalog
         match relative_string.as_ref() {
             "wiremann-plugin.toml" => has_manifest = true,
             "plugin-abi.json" => has_abi = true,
+            "icon.png" => {}
             _ if relative.parent() == Some(Path::new("lib")) => has_library = true,
             _ => {
                 return Err(PluginCatalogError::InvalidPackage(
@@ -522,6 +533,7 @@ fn validate_archive_path(
     }
     let allowed = path == Path::new("wiremann-plugin.toml")
         || path == Path::new("plugin-abi.json")
+        || path == Path::new("icon.png")
         || (path.components().count() == 2
             && path.parent() == Some(Path::new("lib"))
             && Path::new(path.file_name().unwrap_or_default())
