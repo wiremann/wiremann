@@ -753,6 +753,8 @@ impl Render for PluginsSection {
                     .gap_3()
                     .child(
                         div()
+                            .w_full()
+                            .min_w_0()
                             .px_4()
                             .py_3()
                             .rounded_lg()
@@ -761,7 +763,12 @@ impl Render for PluginsSection {
                             .bg(theme.library_plugins_discover_warning_bg)
                             .text_sm()
                             .text_color(theme.library_plugins_discover_warning_text)
-                            .child("Native plugins run code with Wiremann's permissions. Install only plugins you trust; SHA-256 checks the download but does not authenticate its publisher."),
+                            .child(
+                                div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .child("Native plugins run code with Wiremann's permissions. Install only plugins you trust; SHA-256 checks the download but does not authenticate its publisher."),
+                            ),
                     );
                 if self.catalog_loading {
                     discover = discover.child(
