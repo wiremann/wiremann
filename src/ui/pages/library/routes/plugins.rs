@@ -15,8 +15,10 @@ use crate::{
     ui::{
         components::{
             icons::{Icons, icon},
+            text_box::{TextBox, TextBoxColors, TextBoxState},
             toggle::{ToggleColors, toggle_with_colors},
         },
+        pages::library::routes::search::{SearchMatcher, rank_by_fields, search_value},
         theme::Theme,
     },
 };
@@ -31,6 +33,7 @@ pub struct PluginsSection {
     catalog_error: Option<String>,
     install_notice: Option<String>,
     installing: Option<String>,
+    search: gpui::Entity<TextBoxState>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,7 +43,7 @@ enum PluginTab {
 }
 
 impl PluginsSection {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
             scroll_handle: ScrollHandle::new(),
             plugin_window: None,
@@ -51,6 +54,7 @@ impl PluginsSection {
             catalog_error: None,
             install_notice: None,
             installing: None,
+            search: cx.new(TextBoxState::new),
         }
     }
 
@@ -676,7 +680,24 @@ impl Render for PluginsSection {
 
         match self.active_tab {
             PluginTab::Installed => {
-                let plugins = manager.plugins();
+                let query = search_value(&self.search, cx);
+                let mut matcher = SearchMatcher::new(&query);
+                let plugins = rank_by_fields(
+                    &mut matcher,
+                    manager
+                        .plugins()
+                        .into_iter()
+                        .map(|plugin| {
+                            let fields = vec![
+                                plugin.id.clone(),
+                                plugin.name.clone(),
+                                plugin.author.clone().unwrap_or_default(),
+                                plugin.description.clone().unwrap_or_default(),
+                            ];
+                            (plugin, fields)
+                        })
+                        .collect(),
+                );
                 content = content.child(div().w_full().flex().flex_col().gap_3().children(
                     if plugins.is_empty() {
                         vec![
@@ -701,7 +722,25 @@ impl Render for PluginsSection {
                 ));
             }
             PluginTab::Discover => {
-                let plugins = self.catalog.clone().unwrap_or_default();
+                let query = search_value(&self.search, cx);
+                let mut matcher = SearchMatcher::new(&query);
+                let plugins = rank_by_fields(
+                    &mut matcher,
+                    self.catalog
+                        .clone()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|plugin| {
+                            let fields = vec![
+                                plugin.listing.id.clone(),
+                                plugin.listing.name.clone(),
+                                plugin.listing.author.clone().unwrap_or_default(),
+                                plugin.listing.description.clone().unwrap_or_default(),
+                            ];
+                            (plugin, fields)
+                        })
+                        .collect(),
+                );
                 let installed_ids = manager
                     .plugins()
                     .into_iter()
@@ -894,6 +933,31 @@ impl Render for PluginsSection {
                             &theme,
                             entity,
                         )),
+                ),
+            )
+            .child(
+                div().w_full().px_8().pb_3().flex().justify_end().child(
+                    div().w(px(240.0)).flex_shrink_0().child(
+                        TextBox::new(
+                            &self.search,
+                            "plugins_search",
+                            TextBoxColors {
+                                surface: theme.library_tracks_search_surface,
+                                border: theme.library_tracks_search_border,
+                                focused_border: theme.library_tracks_search_focused_border,
+                                text: theme.library_tracks_search_text,
+                                placeholder: theme.library_tracks_search_placeholder,
+                                caret: theme.library_tracks_search_caret,
+                                selection: theme.library_tracks_search_selection,
+                            },
+                        )
+                        .icon(Icons::Search)
+                        .placeholder("Search plugins")
+                        .on_change({
+                            let entity = cx.entity();
+                            move |_, _, cx| entity.update(cx, |_, cx| cx.notify())
+                        }),
+                    ),
                 ),
             )
             .child(content)
