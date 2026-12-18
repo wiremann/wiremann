@@ -97,6 +97,6 @@ license = false
 eula = false
 
 [workspace]
-members = [".", "crates/wiremann-plugin-api", "test-plugins/*"]
+members = [".", "crates/wiremann-plugin-api"]
 default-members = ["."]
 resolver = "3"
