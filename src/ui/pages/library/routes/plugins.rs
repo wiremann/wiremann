@@ -627,33 +627,38 @@ impl PluginsSection {
 
     fn tab_button(
         label: &'static str,
+        tab_icon: Icons,
         id: &'static str,
         active: bool,
         tab: PluginTab,
         theme: &Theme,
-        cx: &mut Context<Self>,
+        entity: gpui::Entity<Self>,
     ) -> impl IntoElement {
         div()
             .id(id)
             .px_3()
             .py_2()
-            .rounded_md()
-            .border_1()
-            .border_color(theme.library_plugins_discover_tab_border)
+            .flex()
+            .items_center()
+            .gap_2()
+            .rounded_full()
             .bg(if active {
-                theme.library_plugins_discover_tab_active_bg
+                theme.switcher_active_bg
             } else {
-                theme.library_plugins_discover_tab_bg
+                theme.switcher_bg
             })
             .text_sm()
             .text_color(if active {
-                theme.library_plugins_discover_tab_active_text
+                theme.switcher_text_active
             } else {
-                theme.library_plugins_discover_tab_text
+                theme.switcher_text
             })
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| Self::select_tab(tab, this, cx)))
-            .child(label)
+            .on_click(move |_, _, cx| {
+                entity.update(cx, |this, cx| Self::select_tab(tab, this, cx));
+            })
+            .child(icon(tab_icon).size_4())
+            .child(div().font_weight(FontWeight::MEDIUM).child(label))
     }
 }
 
@@ -814,6 +819,7 @@ impl Render for PluginsSection {
             );
         }
 
+        let entity = cx.entity();
         div()
             .w_full()
             .h_full()
@@ -845,28 +851,6 @@ impl Render for PluginsSection {
                     )
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(Self::tab_button(
-                                "Installed",
-                                "plugins-installed-tab",
-                                self.active_tab == PluginTab::Installed,
-                                PluginTab::Installed,
-                                &theme,
-                                cx,
-                            ))
-                            .child(Self::tab_button(
-                                "Discover",
-                                "plugins-discover-tab",
-                                self.active_tab == PluginTab::Discover,
-                                PluginTab::Discover,
-                                &theme,
-                                cx,
-                            )),
-                    )
-                    .child(
-                        div()
                             .id("refresh_plugins")
                             .size(px(32.0))
                             .rounded_md()
@@ -881,6 +865,36 @@ impl Render for PluginsSection {
                             .on_click(cx.listener(|this, _, _, cx| Self::refresh(this, cx)))
                             .child(icon(Icons::Scan).size_4().text_color(theme.settings_text)),
                     ),
+            )
+            .child(
+                div().w_full().flex().justify_center().px_8().pb_3().child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.switcher_bg)
+                        .p_1()
+                        .child(Self::tab_button(
+                            "Installed",
+                            Icons::MonitorDown,
+                            "plugins-installed-tab",
+                            self.active_tab == PluginTab::Installed,
+                            PluginTab::Installed,
+                            &theme,
+                            entity.clone(),
+                        ))
+                        .child(Self::tab_button(
+                            "Discover",
+                            Icons::SearchSparkles,
+                            "plugins-discover-tab",
+                            self.active_tab == PluginTab::Discover,
+                            PluginTab::Discover,
+                            &theme,
+                            entity,
+                        )),
+                ),
             )
             .child(content)
     }
