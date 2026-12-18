@@ -533,6 +533,20 @@ impl PluginsSection {
             "Install"
         };
         let install_plugin = (*plugin).clone();
+        let plugin_icon = plugin
+            .icon_url()
+            .map(|url| {
+                img(url)
+                    .object_fit(ObjectFit::Contain)
+                    .size_full()
+                    .into_any_element()
+            })
+            .unwrap_or_else(|| {
+                icon(Icons::Plugins)
+                    .size_6()
+                    .text_color(theme.library_plugins_icon)
+                    .into_any_element()
+            });
 
         div()
             .w_full()
@@ -552,14 +566,11 @@ impl PluginsSection {
                     .border_1()
                     .border_color(theme.library_plugins_icon_border)
                     .bg(theme.library_plugins_icon_bg)
+                    .overflow_hidden()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(
-                        icon(Icons::Plugins)
-                            .size_6()
-                            .text_color(theme.library_plugins_icon),
-                    ),
+                    .child(plugin_icon),
             )
             .child(
                 div()

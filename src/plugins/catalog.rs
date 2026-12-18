@@ -51,6 +51,8 @@ pub struct PluginListing {
     pub version: String,
     pub author: Option<String>,
     pub description: Option<String>,
+    #[serde(default)]
+    pub icon_url: Option<String>,
     pub source: PluginSource,
     pub wiremann_major: u64,
     pub artifacts: Vec<PluginArtifact>,
@@ -182,6 +184,15 @@ impl PluginCatalog {
                     plugin.id
                 )));
             }
+            if let Some(icon_url) = &plugin.icon_url {
+                if icon_url.len() > 2048 {
+                    return Err(PluginCatalogError::InvalidCatalog(format!(
+                        "plugin {} has an icon URL that exceeds the size limit",
+                        plugin.id
+                    )));
+                }
+                validate_https_url(icon_url).map_err(PluginCatalogError::InvalidCatalog)?;
+            }
             if !ids.insert(&plugin.id) {
                 return Err(PluginCatalogError::InvalidCatalog(format!(
                     "duplicate plugin ID {}",
@@ -235,6 +246,27 @@ impl PluginCatalog {
 }
 
 impl CompatiblePlugin {
+    #[must_use]
+    pub fn icon_url(&self) -> Option<String> {
+        self.listing.icon_url.clone().or_else(|| {
+            let artifact_url = reqwest::Url::parse(&self.artifact.url).ok()?;
+            if artifact_url.host_str() != Some("github.com") {
+                return None;
+            }
+            let mut segments = artifact_url.path_segments()?;
+            let owner = segments.next()?;
+            let repository = segments.next()?;
+            if segments.next()? != "releases" || segments.next()? != "download" {
+                return None;
+            }
+
+            Some(format!(
+                "https://raw.githubusercontent.com/{owner}/{repository}/v{}/plugin/icon.png",
+                self.listing.version
+            ))
+        })
+    }
+
     pub fn install(&self, plugin_root: &Path) -> Result<PathBuf, PluginCatalogError> {
         validate_id(&self.listing.id).map_err(PluginCatalogError::InvalidPackage)?;
         validate_version(&self.listing.version).map_err(PluginCatalogError::InvalidPackage)?;
