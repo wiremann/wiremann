@@ -8120,13 +8120,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wiremann-test-plugin"
-version = "1.0.0"
-dependencies = [
- "wiremann-plugin-api",
-]
-
-[[package]]
 name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

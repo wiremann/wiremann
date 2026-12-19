@@ -154,6 +154,11 @@ impl PluginsSection {
                         this.active_tab = PluginTab::Installed;
                     }
                     Err(error) => {
+                        tracing::error!(
+                            plugin = %plugin_id,
+                            error = %error,
+                            "plugin installation failed"
+                        );
                         if !was_disabled {
                             let store = cx.global_mut::<SettingsStore>();
                             store.settings.plugins.disabled.remove(&plugin_id);

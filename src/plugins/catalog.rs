@@ -559,9 +559,9 @@ fn validate_archive_path(
     }
     let count = path.components().count();
     if count == 0 || count > 2 {
-        return Err(PluginCatalogError::InvalidPackage(
-            "plugin archive contains an unexpected path".to_owned(),
-        ));
+        return Err(PluginCatalogError::InvalidPackage(format!(
+            "plugin archive contains an unexpected path: {path:?}"
+        )));
     }
     let allowed = path == Path::new("wiremann-plugin.toml")
         || path == Path::new("plugin-abi.json")
@@ -574,9 +574,9 @@ fn validate_archive_path(
                 == Some(std::env::consts::DLL_EXTENSION))
         || (entry_type == EntryType::Directory && path == Path::new("lib"));
     if !allowed {
-        return Err(PluginCatalogError::InvalidPackage(
-            "plugin archive contains an unexpected path".to_owned(),
-        ));
+        return Err(PluginCatalogError::InvalidPackage(format!(
+            "plugin archive contains an unexpected path: {path:?}"
+        )));
     }
     Ok(path.to_path_buf())
 }
