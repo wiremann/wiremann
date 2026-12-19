@@ -1,7 +1,7 @@
 use gpui::{
     AnyView, AppContext, Context, FontWeight, InteractiveElement, IntoElement, ObjectFit,
     ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage, Window,
-    WindowBounds, WindowHandle, WindowOptions, div, img, prelude::FluentBuilder, px, rems, size,
+    WindowBounds, WindowHandle, WindowOptions, div, img, prelude::FluentBuilder, px, size,
 };
 use std::collections::HashSet;
 
@@ -895,21 +895,32 @@ impl Render for PluginsSection {
                     .items_center()
                     .justify_between()
                     .child(
-                        div().flex().flex_col().justify_center().child(
-                            div()
-                                .text_size(rems(2.0))
-                                .font_weight(FontWeight::BOLD)
-                                .tracking_tight()
-                                .text_color(theme.library_plugins_section_title)
-                                .child("Plugins")
-                                .child(
-                                    div()
-                                        .h(px(2.0))
-                                        .w_16()
-                                        .mt_1()
-                                        .bg(theme.library_plugins_section_title),
-                                ),
-                        ),
+                        div()
+                            .flex()
+                            .gap_1()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(theme.switcher_bg)
+                            .p_1()
+                            .child(Self::tab_button(
+                                "Installed",
+                                Icons::MonitorDown,
+                                "plugins-installed-tab",
+                                self.active_tab == PluginTab::Installed,
+                                PluginTab::Installed,
+                                &theme,
+                                entity.clone(),
+                            ))
+                            .child(Self::tab_button(
+                                "Discover",
+                                Icons::SearchSparkles,
+                                "plugins-discover-tab",
+                                self.active_tab == PluginTab::Discover,
+                                PluginTab::Discover,
+                                &theme,
+                                entity,
+                            )),
                     )
                     .child(
                         div()
@@ -927,36 +938,6 @@ impl Render for PluginsSection {
                             .on_click(cx.listener(|this, _, _, cx| Self::refresh(this, cx)))
                             .child(icon(Icons::Scan).size_4().text_color(theme.settings_text)),
                     ),
-            )
-            .child(
-                div().w_full().flex().justify_center().px_8().pb_3().child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.switcher_bg)
-                        .p_1()
-                        .child(Self::tab_button(
-                            "Installed",
-                            Icons::MonitorDown,
-                            "plugins-installed-tab",
-                            self.active_tab == PluginTab::Installed,
-                            PluginTab::Installed,
-                            &theme,
-                            entity.clone(),
-                        ))
-                        .child(Self::tab_button(
-                            "Discover",
-                            Icons::SearchSparkles,
-                            "plugins-discover-tab",
-                            self.active_tab == PluginTab::Discover,
-                            PluginTab::Discover,
-                            &theme,
-                            entity,
-                        )),
-                ),
             )
             .child(
                 div().w_full().px_8().pb_3().flex().justify_end().child(
