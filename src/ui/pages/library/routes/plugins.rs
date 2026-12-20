@@ -372,6 +372,8 @@ impl PluginsSection {
         if let Some(error) = error {
             details = details.child(
                 div()
+                    .w_full()
+                    .min_w_0()
                     .text_xs()
                     .text_color(theme.library_plugins_error_text)
                     .child(error),
