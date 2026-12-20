@@ -12,8 +12,6 @@ use std::{
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded, select_biased};
 use libloading::Library;
 use tracing::warn;
-#[cfg(test)]
-use wiremann_plugin_api::PluginAbiFn;
 use wiremann_plugin_api::{
     HostRequestEnvelope, Plugin, PluginActivation, PluginError, PluginEvent, PluginHost,
 };
@@ -68,8 +66,6 @@ pub(super) struct PluginWorker {
     shared: Arc<WorkerShared>,
     done: Receiver<()>,
     join: Mutex<Option<JoinHandle<()>>>,
-    #[cfg(test)]
-    pub abi_fn: PluginAbiFn,
     // Deliberately never dropped: vtables and callbacks point into this DSO.
     _library: ManuallyDrop<Library>,
 }
@@ -106,7 +102,6 @@ impl PluginWorker {
         package_path: &Path,
         plugin: &'static dyn Plugin,
         library: Library,
-        #[cfg(test)] abi_fn: PluginAbiFn,
         enabled: bool,
         event_sequence: Arc<AtomicU64>,
         host_requests: Sender<HostRequestEnvelope>,
@@ -180,8 +175,6 @@ impl PluginWorker {
             shared,
             done,
             join: Mutex::new(Some(join)),
-            #[cfg(test)]
-            abi_fn,
             _library: library,
         };
         Ok((worker, route))

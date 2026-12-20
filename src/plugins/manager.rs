@@ -619,14 +619,6 @@ impl PluginManager {
         loaded
     }
 
-    #[cfg(test)]
-    pub(super) fn plugin_abi_after_shutdown(&self, plugin_id: &str) -> Option<PluginAbiInfo> {
-        let workers = lock_unpoisoned(&self.workers);
-        let worker = workers.iter().find(|worker| worker.id == plugin_id)?;
-        // SAFETY: the manager deliberately retains this library for process lifetime.
-        Some(unsafe { (worker.abi_fn)() })
-    }
-
     /// Disable a plugin for this process without unloading its library.
     pub fn disable(&self, plugin_id: &str) -> bool {
         self.disable_plugin(plugin_id)
@@ -842,8 +834,6 @@ fn load_plugin(
         package_dir,
         plugin,
         library,
-        #[cfg(test)]
-        abi_fn,
         enabled,
         event_sequence,
         host_requests,

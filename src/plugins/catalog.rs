@@ -51,6 +51,8 @@ pub struct PluginListing {
     pub version: String,
     pub author: Option<String>,
     pub description: Option<String>,
+    #[serde(default)]
+    pub icon_url: Option<String>,
     pub source: PluginSource,
     pub wiremann_major: u64,
     pub artifacts: Vec<PluginArtifact>,
@@ -182,6 +184,15 @@ impl PluginCatalog {
                     plugin.id
                 )));
             }
+            if let Some(icon_url) = &plugin.icon_url {
+                if icon_url.len() > 2048 {
+                    return Err(PluginCatalogError::InvalidCatalog(format!(
+                        "plugin {} has an icon URL that exceeds the size limit",
+                        plugin.id
+                    )));
+                }
+                validate_https_url(icon_url).map_err(PluginCatalogError::InvalidCatalog)?;
+            }
             if !ids.insert(&plugin.id) {
                 return Err(PluginCatalogError::InvalidCatalog(format!(
                     "duplicate plugin ID {}",
@@ -235,6 +246,27 @@ impl PluginCatalog {
 }
 
 impl CompatiblePlugin {
+    #[must_use]
+    pub fn icon_url(&self) -> Option<String> {
+        self.listing.icon_url.clone().or_else(|| {
+            let artifact_url = reqwest::Url::parse(&self.artifact.url).ok()?;
+            if artifact_url.host_str() != Some("github.com") {
+                return None;
+            }
+            let mut segments = artifact_url.path_segments()?;
+            let owner = segments.next()?;
+            let repository = segments.next()?;
+            if segments.next()? != "releases" || segments.next()? != "download" {
+                return None;
+            }
+
+            Some(format!(
+                "https://raw.githubusercontent.com/{owner}/{repository}/v{}/plugin/icon.png",
+                self.listing.version
+            ))
+        })
+    }
+
     pub fn install(&self, plugin_root: &Path) -> Result<PathBuf, PluginCatalogError> {
         validate_id(&self.listing.id).map_err(PluginCatalogError::InvalidPackage)?;
         validate_version(&self.listing.version).map_err(PluginCatalogError::InvalidPackage)?;
@@ -347,6 +379,7 @@ struct PackageManifest {
     abi_revision: u32,
     target: String,
     library: PathBuf,
+    icon: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -405,6 +438,15 @@ fn validate_package(
     if !package_dir.join(&manifest.library).is_file() {
         return Err(PluginCatalogError::InvalidPackage(
             "plugin library is missing from the archive".to_owned(),
+        ));
+    }
+    if manifest
+        .icon
+        .as_deref()
+        .is_some_and(|icon| icon != Path::new("icon.png") || !package_dir.join(icon).is_file())
+    {
+        return Err(PluginCatalogError::InvalidPackage(
+            "plugin icon must be included as icon.png in the archive".to_owned(),
         ));
     }
     Ok(())
@@ -472,6 +514,7 @@ fn extract_archive(bytes: &[u8], destination: &Path) -> Result<(), PluginCatalog
         match relative_string.as_ref() {
             "wiremann-plugin.toml" => has_manifest = true,
             "plugin-abi.json" => has_abi = true,
+            "icon.png" => {}
             _ if relative.parent() == Some(Path::new("lib")) => has_library = true,
             _ => {
                 return Err(PluginCatalogError::InvalidPackage(
@@ -516,12 +559,14 @@ fn validate_archive_path(
     }
     let count = path.components().count();
     if count == 0 || count > 2 {
-        return Err(PluginCatalogError::InvalidPackage(
-            "plugin archive contains an unexpected path".to_owned(),
-        ));
+        return Err(PluginCatalogError::InvalidPackage(format!(
+            "plugin archive contains an unexpected path: {}",
+            path.display()
+        )));
     }
     let allowed = path == Path::new("wiremann-plugin.toml")
         || path == Path::new("plugin-abi.json")
+        || path == Path::new("icon.png")
         || (path.components().count() == 2
             && path.parent() == Some(Path::new("lib"))
             && Path::new(path.file_name().unwrap_or_default())
@@ -530,9 +575,10 @@ fn validate_archive_path(
                 == Some(std::env::consts::DLL_EXTENSION))
         || (entry_type == EntryType::Directory && path == Path::new("lib"));
     if !allowed {
-        return Err(PluginCatalogError::InvalidPackage(
-            "plugin archive contains an unexpected path".to_owned(),
-        ));
+        return Err(PluginCatalogError::InvalidPackage(format!(
+            "plugin archive contains an unexpected path: {}",
+            path.display()
+        )));
     }
     Ok(path.to_path_buf())
 }

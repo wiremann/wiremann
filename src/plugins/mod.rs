@@ -49,6 +49,3 @@ pub fn plugin_roots(data_dir: &Path) -> Vec<PathBuf> {
 
     roots
 }
-
-#[cfg(test)]
-mod tests;

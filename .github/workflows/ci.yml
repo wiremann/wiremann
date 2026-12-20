@@ -186,3 +186,26 @@ jobs:
             echo "Published release assets do not match the validated package set and SHA256SUMS" >&2
             exit 1
           fi
+
+      - name: Notify official plugin repositories of the stable release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.PLUGIN_REPOSITORY_DISPATCH_TOKEN }}
+          WIREMANN_VERSION: ${{ env.APP_VERSION }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "Set the PLUGIN_REPOSITORY_DISPATCH_TOKEN Actions secret to a fine-grained token with Contents: write access to wiremann/plugin_template and wiremann/plugin_listenbrainz." >&2
+            exit 1
+          fi
+
+          dispatch_status=0
+          for repository in wiremann/plugin_template wiremann/plugin_listenbrainz; do
+            if ! gh api --method POST "repos/${repository}/dispatches" \
+              --field event_type=wiremann_release \
+              --field "client_payload[wiremann_version]=${WIREMANN_VERSION}"; then
+              echo "Failed to dispatch Wiremann v${WIREMANN_VERSION} to ${repository}." >&2
+              dispatch_status=1
+            fi
+          done
+          exit "$dispatch_status"

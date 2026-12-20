@@ -1,9 +1,10 @@
 use gpui::{
     AnyView, AppContext, Context, FontWeight, InteractiveElement, IntoElement, ObjectFit,
     ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled, StyledImage, Window,
-    WindowBounds, WindowHandle, WindowOptions, div, img, prelude::FluentBuilder, px, rems, size,
+    WindowBounds, WindowHandle, WindowOptions, div, img, prelude::FluentBuilder, px, size,
 };
 use std::collections::HashSet;
+use wgpui_motion::prelude::MotionExt;
 
 use crate::{
     app::AppPaths,
@@ -13,10 +14,13 @@ use crate::{
     },
     settings::SettingsStore,
     ui::{
+        animations::snappy_interaction_transition,
         components::{
             icons::{Icons, icon},
+            text_box::{TextBox, TextBoxColors, TextBoxState},
             toggle::{ToggleColors, toggle_with_colors},
         },
+        pages::library::routes::search::{SearchMatcher, rank_by_fields, search_value},
         theme::Theme,
     },
 };
@@ -31,6 +35,7 @@ pub struct PluginsSection {
     catalog_error: Option<String>,
     install_notice: Option<String>,
     installing: Option<String>,
+    search: gpui::Entity<TextBoxState>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,7 +45,7 @@ enum PluginTab {
 }
 
 impl PluginsSection {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
             scroll_handle: ScrollHandle::new(),
             plugin_window: None,
@@ -51,6 +56,7 @@ impl PluginsSection {
             catalog_error: None,
             install_notice: None,
             installing: None,
+            search: cx.new(TextBoxState::new),
         }
     }
 
@@ -150,6 +156,11 @@ impl PluginsSection {
                         this.active_tab = PluginTab::Installed;
                     }
                     Err(error) => {
+                        tracing::error!(
+                            plugin = %plugin_id,
+                            error = %error,
+                            "plugin installation failed"
+                        );
                         if !was_disabled {
                             let store = cx.global_mut::<SettingsStore>();
                             store.settings.plugins.disabled.remove(&plugin_id);
@@ -361,6 +372,8 @@ impl PluginsSection {
         if let Some(error) = error {
             details = details.child(
                 div()
+                    .w_full()
+                    .min_w_0()
                     .text_xs()
                     .text_color(theme.library_plugins_error_text)
                     .child(error),
@@ -529,6 +542,20 @@ impl PluginsSection {
             "Install"
         };
         let install_plugin = (*plugin).clone();
+        let plugin_icon = plugin.icon_url().map_or_else(
+            || {
+                icon(Icons::Plugins)
+                    .size_6()
+                    .text_color(theme.library_plugins_icon)
+                    .into_any_element()
+            },
+            |url| {
+                img(url)
+                    .object_fit(ObjectFit::Contain)
+                    .size_full()
+                    .into_any_element()
+            },
+        );
 
         div()
             .w_full()
@@ -548,14 +575,11 @@ impl PluginsSection {
                     .border_1()
                     .border_color(theme.library_plugins_icon_border)
                     .bg(theme.library_plugins_icon_bg)
+                    .overflow_hidden()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(
-                        icon(Icons::Plugins)
-                            .size_6()
-                            .text_color(theme.library_plugins_icon),
-                    ),
+                    .child(plugin_icon),
             )
             .child(
                 div()
@@ -627,33 +651,58 @@ impl PluginsSection {
 
     fn tab_button(
         label: &'static str,
+        tab_icon: Icons,
         id: &'static str,
         active: bool,
         tab: PluginTab,
         theme: &Theme,
-        cx: &mut Context<Self>,
+        entity: gpui::Entity<Self>,
     ) -> impl IntoElement {
+        let theme = *theme;
         div()
             .id(id)
             .px_3()
-            .py_2()
-            .rounded_md()
-            .border_1()
-            .border_color(theme.library_plugins_discover_tab_border)
+            .py(px(6.0))
+            .flex()
+            .items_center()
+            .gap_2()
+            .rounded_full()
             .bg(if active {
-                theme.library_plugins_discover_tab_active_bg
+                theme.switcher_active_bg
             } else {
-                theme.library_plugins_discover_tab_bg
+                theme.switcher_bg
             })
             .text_sm()
             .text_color(if active {
-                theme.library_plugins_discover_tab_active_text
+                theme.switcher_text_active
             } else {
-                theme.library_plugins_discover_tab_text
+                theme.switcher_text
             })
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| Self::select_tab(tab, this, cx)))
-            .child(label)
+            .on_click(move |_, _, cx| {
+                entity.update(cx, |this, cx| {
+                    if this.active_tab != tab {
+                        Self::select_tab(tab, this, cx);
+                    }
+                });
+            })
+            .motion(format!(
+                "plugins_tab_{}",
+                match tab {
+                    PluginTab::Installed => "installed",
+                    PluginTab::Discover => "discover",
+                }
+            ))
+            .transition(snappy_interaction_transition())
+            .while_hovered(move |style| {
+                if active {
+                    style
+                } else {
+                    style.text_color(theme.switcher_text_hover)
+                }
+            })
+            .child(icon(tab_icon).size_4())
+            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label))
     }
 }
 
@@ -671,7 +720,24 @@ impl Render for PluginsSection {
 
         match self.active_tab {
             PluginTab::Installed => {
-                let plugins = manager.plugins();
+                let query = search_value(&self.search, cx);
+                let mut matcher = SearchMatcher::new(&query);
+                let plugins = rank_by_fields(
+                    &mut matcher,
+                    manager
+                        .plugins()
+                        .into_iter()
+                        .map(|plugin| {
+                            let fields = vec![
+                                plugin.id.clone(),
+                                plugin.name.clone(),
+                                plugin.author.clone().unwrap_or_default(),
+                                plugin.description.clone().unwrap_or_default(),
+                            ];
+                            (plugin, fields)
+                        })
+                        .collect(),
+                );
                 content = content.child(div().w_full().flex().flex_col().gap_3().children(
                     if plugins.is_empty() {
                         vec![
@@ -696,7 +762,25 @@ impl Render for PluginsSection {
                 ));
             }
             PluginTab::Discover => {
-                let plugins = self.catalog.clone().unwrap_or_default();
+                let query = search_value(&self.search, cx);
+                let mut matcher = SearchMatcher::new(&query);
+                let plugins = rank_by_fields(
+                    &mut matcher,
+                    self.catalog
+                        .clone()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|plugin| {
+                            let fields = vec![
+                                plugin.listing.id.clone(),
+                                plugin.listing.name.clone(),
+                                plugin.listing.author.clone().unwrap_or_default(),
+                                plugin.listing.description.clone().unwrap_or_default(),
+                            ];
+                            (plugin, fields)
+                        })
+                        .collect(),
+                );
                 let installed_ids = manager
                     .plugins()
                     .into_iter()
@@ -709,6 +793,8 @@ impl Render for PluginsSection {
                     .gap_3()
                     .child(
                         div()
+                            .w_full()
+                            .min_w_0()
                             .px_4()
                             .py_3()
                             .rounded_lg()
@@ -717,7 +803,12 @@ impl Render for PluginsSection {
                             .bg(theme.library_plugins_discover_warning_bg)
                             .text_sm()
                             .text_color(theme.library_plugins_discover_warning_text)
-                            .child("Native plugins run code with Wiremann's permissions. Install only plugins you trust; SHA-256 checks the download but does not authenticate its publisher."),
+                            .child(
+                                div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .child("Native plugins run code with Wiremann's permissions. Install only plugins you trust; SHA-256 checks the download but does not authenticate its publisher."),
+                            ),
                     );
                 if self.catalog_loading {
                     discover = discover.child(
@@ -814,6 +905,7 @@ impl Render for PluginsSection {
             );
         }
 
+        let entity = cx.entity();
         div()
             .w_full()
             .h_full()
@@ -826,61 +918,96 @@ impl Render for PluginsSection {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(
-                        div().flex().flex_col().justify_center().child(
-                            div()
-                                .text_size(rems(2.0))
-                                .font_weight(FontWeight::BOLD)
-                                .tracking_tight()
-                                .text_color(theme.library_plugins_section_title)
-                                .child("Plugins")
-                                .child(
-                                    div()
-                                        .h(px(2.0))
-                                        .w_16()
-                                        .mt_1()
-                                        .bg(theme.library_plugins_section_title),
-                                ),
-                        ),
-                    )
+                    .child(div().flex_1())
                     .child(
                         div()
                             .flex()
-                            .items_center()
                             .gap_1()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(theme.switcher_bg)
+                            .p_1()
                             .child(Self::tab_button(
                                 "Installed",
+                                Icons::MonitorDown,
                                 "plugins-installed-tab",
                                 self.active_tab == PluginTab::Installed,
                                 PluginTab::Installed,
                                 &theme,
-                                cx,
+                                entity.clone(),
                             ))
                             .child(Self::tab_button(
                                 "Discover",
+                                Icons::SearchSparkles,
                                 "plugins-discover-tab",
                                 self.active_tab == PluginTab::Discover,
                                 PluginTab::Discover,
                                 &theme,
-                                cx,
+                                entity,
                             )),
                     )
                     .child(
                         div()
-                            .id("refresh_plugins")
-                            .size(px(32.0))
-                            .rounded_md()
-                            .border_1()
-                            .border_color(theme.settings_border)
-                            .bg(theme.settings_control_bg)
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.settings_control_bg_hover))
                             .flex()
                             .items_center()
-                            .justify_center()
-                            .on_click(cx.listener(|this, _, _, cx| Self::refresh(this, cx)))
-                            .child(icon(Icons::Scan).size_4().text_color(theme.settings_text)),
+                            .justify_end()
+                            .gap_3()
+                            .flex_1()
+                            .child(
+                                div().w(px(240.0)).flex_shrink_0().child(
+                                    TextBox::new(
+                                        &self.search,
+                                        "plugins_search",
+                                        TextBoxColors {
+                                            surface: theme.library_tracks_search_surface,
+                                            border: theme.library_tracks_search_border,
+                                            focused_border: theme
+                                                .library_tracks_search_focused_border,
+                                            text: theme.library_tracks_search_text,
+                                            placeholder: theme.library_tracks_search_placeholder,
+                                            caret: theme.library_tracks_search_caret,
+                                            selection: theme.library_tracks_search_selection,
+                                        },
+                                    )
+                                    .icon(Icons::Search)
+                                    .placeholder("Search plugins")
+                                    .on_change({
+                                        let entity = cx.entity();
+                                        move |_, _, cx| entity.update(cx, |_, cx| cx.notify())
+                                    }),
+                                ),
+                            ),
                     ),
+            )
+            .child(
+                div().w_full().px_8().pb_3().flex().justify_end().child(
+                    div()
+                        .id("refresh_plugins")
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(theme.settings_border)
+                        .bg(theme.settings_control_bg)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.settings_control_bg_hover))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .on_click(cx.listener(|this, _, _, cx| Self::refresh(this, cx)))
+                        .child(
+                            icon(Icons::RefreshCw)
+                                .size_4()
+                                .text_color(theme.settings_text),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.settings_text)
+                                .child("Refresh"),
+                        ),
+                ),
             )
             .child(content)
     }
