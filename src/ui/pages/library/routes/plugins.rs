@@ -542,20 +542,20 @@ impl PluginsSection {
             "Install"
         };
         let install_plugin = (*plugin).clone();
-        let plugin_icon = plugin
-            .icon_url()
-            .map(|url| {
-                img(url)
-                    .object_fit(ObjectFit::Contain)
-                    .size_full()
-                    .into_any_element()
-            })
-            .unwrap_or_else(|| {
+        let plugin_icon = plugin.icon_url().map_or_else(
+            || {
                 icon(Icons::Plugins)
                     .size_6()
                     .text_color(theme.library_plugins_icon)
                     .into_any_element()
-            });
+            },
+            |url| {
+                img(url)
+                    .object_fit(ObjectFit::Contain)
+                    .size_full()
+                    .into_any_element()
+            },
+        );
 
         div()
             .w_full()

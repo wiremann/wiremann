@@ -560,7 +560,8 @@ fn validate_archive_path(
     let count = path.components().count();
     if count == 0 || count > 2 {
         return Err(PluginCatalogError::InvalidPackage(format!(
-            "plugin archive contains an unexpected path: {path:?}"
+            "plugin archive contains an unexpected path: {}",
+            path.display()
         )));
     }
     let allowed = path == Path::new("wiremann-plugin.toml")
@@ -575,7 +576,8 @@ fn validate_archive_path(
         || (entry_type == EntryType::Directory && path == Path::new("lib"));
     if !allowed {
         return Err(PluginCatalogError::InvalidPackage(format!(
-            "plugin archive contains an unexpected path: {path:?}"
+            "plugin archive contains an unexpected path: {}",
+            path.display()
         )));
     }
     Ok(path.to_path_buf())
