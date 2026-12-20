@@ -977,28 +977,37 @@ impl Render for PluginsSection {
                                         move |_, _, cx| entity.update(cx, |_, cx| cx.notify())
                                     }),
                                 ),
-                            )
-                            .child(
-                                div()
-                                    .id("refresh_plugins")
-                                    .size(px(32.0))
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme.settings_border)
-                                    .bg(theme.settings_control_bg)
-                                    .cursor_pointer()
-                                    .hover(|style| style.bg(theme.settings_control_bg_hover))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .on_click(cx.listener(|this, _, _, cx| Self::refresh(this, cx)))
-                                    .child(
-                                        icon(Icons::RefreshCw)
-                                            .size_4()
-                                            .text_color(theme.settings_text),
-                                    ),
                             ),
                     ),
+            )
+            .child(
+                div().w_full().px_8().pb_3().flex().justify_end().child(
+                    div()
+                        .id("refresh_plugins")
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(theme.settings_border)
+                        .bg(theme.settings_control_bg)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.settings_control_bg_hover))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .on_click(cx.listener(|this, _, _, cx| Self::refresh(this, cx)))
+                        .child(
+                            icon(Icons::RefreshCw)
+                                .size_4()
+                                .text_color(theme.settings_text),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.settings_text)
+                                .child("Refresh"),
+                        ),
+                ),
             )
             .child(content)
     }
