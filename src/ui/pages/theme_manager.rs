@@ -60,7 +60,7 @@ impl ThemeManagerView {
                 ThemeManagerTab::Discover => "theme_manager_discover_tab",
             })
             .px_3()
-            .py_2()
+            .py(px(6.0))
             .flex()
             .items_center()
             .gap_2()

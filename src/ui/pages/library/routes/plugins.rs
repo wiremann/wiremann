@@ -4,6 +4,7 @@ use gpui::{
     WindowBounds, WindowHandle, WindowOptions, div, img, prelude::FluentBuilder, px, size,
 };
 use std::collections::HashSet;
+use wgpui_motion::prelude::MotionExt;
 
 use crate::{
     app::AppPaths,
@@ -13,6 +14,7 @@ use crate::{
     },
     settings::SettingsStore,
     ui::{
+        animations::snappy_interaction_transition,
         components::{
             icons::{Icons, icon},
             text_box::{TextBox, TextBoxColors, TextBoxState},
@@ -654,10 +656,11 @@ impl PluginsSection {
         theme: &Theme,
         entity: gpui::Entity<Self>,
     ) -> impl IntoElement {
+        let theme = *theme;
         div()
             .id(id)
             .px_3()
-            .py_2()
+            .py(px(6.0))
             .flex()
             .items_center()
             .gap_2()
@@ -675,7 +678,26 @@ impl PluginsSection {
             })
             .cursor_pointer()
             .on_click(move |_, _, cx| {
-                entity.update(cx, |this, cx| Self::select_tab(tab, this, cx));
+                entity.update(cx, |this, cx| {
+                    if this.active_tab != tab {
+                        Self::select_tab(tab, this, cx);
+                    }
+                });
+            })
+            .motion(format!(
+                "plugins_tab_{}",
+                match tab {
+                    PluginTab::Installed => "installed",
+                    PluginTab::Discover => "discover",
+                }
+            ))
+            .transition(snappy_interaction_transition())
+            .while_hovered(move |style| {
+                if active {
+                    style
+                } else {
+                    style.text_color(theme.switcher_text_hover)
+                }
             })
             .child(icon(tab_icon).size_4())
             .child(div().font_weight(FontWeight::MEDIUM).child(label))
@@ -891,66 +913,37 @@ impl Render for PluginsSection {
                 div()
                     .py_4()
                     .px_8()
+                    .relative()
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .justify_center()
                     .child(
                         div()
                             .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap_1()
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(theme.switcher_bg)
-                                    .p_1()
-                                    .child(Self::tab_button(
-                                        "Installed",
-                                        Icons::MonitorDown,
-                                        "plugins-installed-tab",
-                                        self.active_tab == PluginTab::Installed,
-                                        PluginTab::Installed,
-                                        &theme,
-                                        entity.clone(),
-                                    ))
-                                    .child(Self::tab_button(
-                                        "Discover",
-                                        Icons::SearchSparkles,
-                                        "plugins-discover-tab",
-                                        self.active_tab == PluginTab::Discover,
-                                        PluginTab::Discover,
-                                        &theme,
-                                        entity,
-                                    )),
-                            )
-                            .child(
-                                div().w(px(240.0)).flex_shrink_0().child(
-                                    TextBox::new(
-                                        &self.search,
-                                        "plugins_search",
-                                        TextBoxColors {
-                                            surface: theme.library_tracks_search_surface,
-                                            border: theme.library_tracks_search_border,
-                                            focused_border: theme
-                                                .library_tracks_search_focused_border,
-                                            text: theme.library_tracks_search_text,
-                                            placeholder: theme.library_tracks_search_placeholder,
-                                            caret: theme.library_tracks_search_caret,
-                                            selection: theme.library_tracks_search_selection,
-                                        },
-                                    )
-                                    .icon(Icons::Search)
-                                    .placeholder("Search plugins")
-                                    .on_change({
-                                        let entity = cx.entity();
-                                        move |_, _, cx| entity.update(cx, |_, cx| cx.notify())
-                                    }),
-                                ),
-                            ),
+                            .gap_1()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(theme.switcher_bg)
+                            .p_1()
+                            .child(Self::tab_button(
+                                "Installed",
+                                Icons::MonitorDown,
+                                "plugins-installed-tab",
+                                self.active_tab == PluginTab::Installed,
+                                PluginTab::Installed,
+                                &theme,
+                                entity.clone(),
+                            ))
+                            .child(Self::tab_button(
+                                "Discover",
+                                Icons::SearchSparkles,
+                                "plugins-discover-tab",
+                                self.active_tab == PluginTab::Discover,
+                                PluginTab::Discover,
+                                &theme,
+                                entity,
+                            )),
                     )
                     .child(
                         div()
@@ -965,9 +958,36 @@ impl Render for PluginsSection {
                             .flex()
                             .items_center()
                             .justify_center()
+                            .absolute()
+                            .right(px(32.0))
                             .on_click(cx.listener(|this, _, _, cx| Self::refresh(this, cx)))
                             .child(icon(Icons::Scan).size_4().text_color(theme.settings_text)),
                     ),
+            )
+            .child(
+                div().w_full().px_8().pb_3().flex().justify_end().child(
+                    div().w(px(240.0)).flex_shrink_0().child(
+                        TextBox::new(
+                            &self.search,
+                            "plugins_search",
+                            TextBoxColors {
+                                surface: theme.library_tracks_search_surface,
+                                border: theme.library_tracks_search_border,
+                                focused_border: theme.library_tracks_search_focused_border,
+                                text: theme.library_tracks_search_text,
+                                placeholder: theme.library_tracks_search_placeholder,
+                                caret: theme.library_tracks_search_caret,
+                                selection: theme.library_tracks_search_selection,
+                            },
+                        )
+                        .icon(Icons::Search)
+                        .placeholder("Search plugins")
+                        .on_change({
+                            let entity = cx.entity();
+                            move |_, _, cx| entity.update(cx, |_, cx| cx.notify())
+                        }),
+                    ),
+                ),
             )
             .child(content)
     }
