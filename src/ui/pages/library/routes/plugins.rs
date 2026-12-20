@@ -700,7 +700,7 @@ impl PluginsSection {
                 }
             })
             .child(icon(tab_icon).size_4())
-            .child(div().font_weight(FontWeight::MEDIUM).child(label))
+            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label))
     }
 }
 
