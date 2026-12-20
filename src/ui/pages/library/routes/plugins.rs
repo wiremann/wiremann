@@ -993,7 +993,9 @@ impl Render for PluginsSection {
                                     .justify_center()
                                     .on_click(cx.listener(|this, _, _, cx| Self::refresh(this, cx)))
                                     .child(
-                                        icon(Icons::Scan).size_4().text_color(theme.settings_text),
+                                        icon(Icons::RefreshCw)
+                                            .size_4()
+                                            .text_color(theme.settings_text),
                                     ),
                             ),
                     ),
